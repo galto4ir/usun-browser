@@ -3,8 +3,8 @@ import Foundation
 /// End-to-end smoke test settings, read from the environment:
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
-/// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check or
-/// devtools; default page).
+/// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check,
+/// devtools or devtools-dock; default page).
 public struct SmokeConfig: Sendable, Equatable {
     /// What the smoke run does (USUN_SMOKE_SCENARIO, default "page").
     public enum Scenario: String, Sendable, Equatable {
@@ -26,9 +26,13 @@ public struct SmokeConfig: Sendable, Equatable {
         /// the shown tab's title is `expectedTitle`.
         case profilesCheck = "profiles-check"
         /// Load `url`; once its title is `expectedTitle`, open DevTools for the tab. Pass
-        /// when the engine reports the DevTools browser (in its own window, in the tab's
-        /// profile, not a tab); the app then quits with DevTools still open.
+        /// when they are docked right of the page inside the window (nonzero size, loaded
+        /// and connected, in the tab's profile, not a tab); the app then quits with them open.
         case devtools
+        /// Like devtools, then move them: DevTools' own Dock side (bottom), ⇧⌘D (separate
+        /// window), Dock side again (left), Open in Separate Window; each move keeps the same
+        /// DevTools and is remembered. The app quits with the DevTools window open.
+        case devtoolsDock = "devtools-dock"
     }
 
     public struct Result: Codable, Equatable, Sendable {

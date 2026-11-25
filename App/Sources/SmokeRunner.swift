@@ -19,6 +19,14 @@ final class SmokeRunner {
     private var openedSecondTab = false
     private var startedProfiles = false
     private var openedDevTools = false
+    /// devtools-dock: the step it is on, and the DevTools view seen first (every move must
+    /// keep the same DevTools browser, never reopen it).
+    private var dockStep = 0
+    private weak var firstDevToolsView: NSView?
+    /// devtools: the tab it inspects first, and the second tab's DevTools.
+    private var firstTabID: String?
+    private weak var secondTab: UBTab?
+    private weak var secondDevToolsView: NSView?
     /// nil until the cookie check has run: "ok" or what went wrong.
     private var cookieResult: String?
 
@@ -72,32 +80,139 @@ final class SmokeRunner {
                 cookieResult == "ok" ? finish(ok: true) : fail(cookieResult)
             }
         case .devtools:
+            checkDevToolsStep(selected, title: title)
+        case .devtoolsDock:
             guard let tab = selected.tab else { return }
-            if !openedDevTools, title == config.expectedTitle {
-                openedDevTools = true
-                tab.showDevTools()
-            } else if openedDevTools, tab.hasDevTools, let devToolsWindow = tab.devToolsWindow,
-                      devToolsWindow.isVisible, devToolsWindow.identifier != nil,
-                      devToolsWindow.title == devToolsTitle {
-                // The engine has set the window up (identifier, then title).
-                if let problem = devToolsProblem(tab) { return fail(problem) }
-                finish(ok: true)  // quits with DevTools still open
-            }
+            checkDockStep(tab, title: title)
         }
+    }
+
+    /// devtools: DevTools open docked right of the page without adding a tab. They leave
+    /// the window with their tab: a second tab shows instead (and gets DevTools of its own),
+    /// and they come back when their tab is selected again. Closing the second tab closes
+    /// its DevTools. The app then quits with the first tab's DevTools docked.
+    private func checkDevToolsStep(_ selected: TabViewModel, title: String) {
+        guard let tab = selected.tab else { return }
+        switch dockStep {
+        case 0:
+            guard title == config.expectedTitle else { return }
+            firstTabID = selected.id
+            tab.showDevTools()
+        case 1:
+            guard dockedProblem(tab, side: .right) == nil else { return }
+            guard state.list.all.count == 1 else { return fail("opening DevTools added a tab") }
+            firstDevToolsView = tab.dockedDevToolsView
+            state.newTab(url: secondPageURL)
+        case 2:
+            guard selected.id != firstTabID, title == "Usun Tab Two" else { return }
+            guard firstDevToolsView?.window == nil else { return fail("DevTools stayed with another tab shown") }
+            secondTab = tab
+            tab.showDevTools()
+        case 3:
+            guard dockedProblem(tab, side: .right) == nil, tab.dockedDevToolsView !== firstDevToolsView else { return }
+            secondDevToolsView = tab.dockedDevToolsView
+            if let firstTabID { state.select(firstTabID) }
+        case 4:
+            guard selected.id == firstTabID, dockedProblem(tab, side: .right) == nil else { return }
+            guard tab.dockedDevToolsView === firstDevToolsView else { return fail("the first tab's DevTools were reopened") }
+            guard secondDevToolsView?.window == nil else { return fail("the second tab's DevTools stayed in the window") }
+            if let id = state.list.all.map(\.id).first(where: { $0 != firstTabID }) { state.closeTab(id) }
+        case 5:
+            // Closing a tab closes its DevTools (the view goes when the browser has closed).
+            guard state.list.all.count == 1, secondTab?.hasDevTools != true, secondDevToolsView?.superview == nil,
+                  dockedProblem(tab, side: .right) == nil else { return }
+            finish(ok: true)  // quits with DevTools docked
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: devtools step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// devtools-dock: docked right, then DevTools' own Dock side picks bottom, ⇧⌘D puts it
+    /// in a separate window, its Dock side docks it left, and the menu's Open in Separate
+    /// Window undocks it again; the app then quits with that window open. Each move must
+    /// be remembered as the app's choice.
+    private func checkDockStep(_ tab: UBTab, title: String) {
+        let remembered = DevToolsSettings.shared.layout.dock
+        // Every move keeps the same DevTools browser (its view), never reopens it.
+        if let first = firstDevToolsView, tab.dockedDevToolsView ?? tab.devToolsWindow?.contentView?.subviews.first !== first {
+            return fail("DevTools were reopened")
+        }
+        switch dockStep {
+        case 0:
+            guard title == config.expectedTitle else { return }
+            tab.showDevTools()
+        case 1:
+            guard dockedProblem(tab, side: .right) == nil else { return }
+            firstDevToolsView = tab.dockedDevToolsView
+            tab.chooseDevToolsDock(inFrontend: .bottom)
+        case 2:
+            guard dockedProblem(tab, side: .bottom) == nil, remembered == .bottom else { return }
+            BrowserWindowController.toggleDock(of: tab)  // ⇧⌘D
+        case 3:
+            guard undockedProblem(tab) == nil, remembered == .undocked else { return }
+            tab.chooseDevToolsDock(inFrontend: .left)
+        case 4:
+            guard dockedProblem(tab, side: .left) == nil, remembered == .left else { return }
+            DevToolsSettings.shared.choose(.undocked)  // Open in Separate Window
+            tab.moveDevTools(to: .undocked)
+        case 5:
+            guard undockedProblem(tab) == nil else { return }
+            finish(ok: true)  // quits with the DevTools window open
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: devtools-dock step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// Why `tab`'s DevTools are not (yet) docked on `side` of the page inside the window,
+    /// loaded and connected, in the tab's profile; nil when they are.
+    private func dockedProblem(_ tab: UBTab, side: DevToolsDock) -> String? {
+        guard tab.hasDevTools else { return "DevTools are not open" }
+        guard DevToolsDock(tab.devToolsDock) == side else { return "DevTools are not docked \(side)" }
+        guard let view = tab.dockedDevToolsView else { return "no docked DevTools view" }
+        guard tab.devToolsWindow == nil else { return "a DevTools window is open while docked" }
+        guard view.window === window, !view.isHiddenOrHasHiddenAncestor else { return "the DevTools view is not in the window" }
+        guard view.frame.width > 100, view.frame.height > 100 else { return "the DevTools view is \(view.frame.size)" }
+        guard let browser = view.subviews.first, browser.frame.width > 100, browser.frame.height > 100 else {
+            return "the DevTools browser view is missing or empty"
+        }
+        let page = tab.view
+        guard page.superview === view.superview, page.frame.width > 100, page.frame.height > 100 else {
+            return "the page is not shown next to DevTools"
+        }
+        let placed = switch side {
+        case .right: view.frame.minX >= page.frame.maxX
+        case .left: view.frame.maxX <= page.frame.minX
+        case .bottom, .undocked: view.frame.maxY <= page.frame.minY
+        }
+        guard placed else { return "DevTools \(view.frame) are not \(side) of the page \(page.frame)" }
+        return commonDevToolsProblem(tab)
+    }
+
+    /// Why `tab`'s DevTools are not (yet) in their own titled window; nil when they are.
+    private func undockedProblem(_ tab: UBTab) -> String? {
+        guard tab.hasDevTools else { return "DevTools are not open" }
+        guard tab.dockedDevToolsView == nil else { return "DevTools are still docked" }
+        guard let devToolsWindow = tab.devToolsWindow, devToolsWindow.isVisible else { return "no DevTools window" }
+        guard devToolsWindow.identifier?.rawValue == UBTab.devToolsWindowIdentifier,
+              devToolsWindow.title == devToolsTitle else { return "the DevTools window is not set up" }
+        guard let content = devToolsWindow.contentView, let view = content.subviews.first,
+              view.frame.width > 100, view.frame.height > 100 else { return "the DevTools window is empty" }
+        return commonDevToolsProblem(tab)
+    }
+
+    private func commonDevToolsProblem(_ tab: UBTab) -> String? {
+        guard tab.devToolsIsConnected else { return "DevTools are not connected to the page" }
+        guard tab.devToolsSharesProfile else { return "DevTools do not use the tab's profile" }
+        return nil
     }
 
     private var devToolsTitle: String { "DevTools \u{2014} \(config.expectedTitle)" }
-
-    /// devtools: the DevTools window must be CEF's own window, titled after the page, and
-    /// in the tab's profile.
-    private func devToolsProblem(_ tab: UBTab) -> String? {
-        guard let window = tab.devToolsWindow else { return "no DevTools window" }
-        guard window.identifier?.rawValue == UBTab.devToolsWindowIdentifier else {
-            return "the DevTools window has no DevTools identifier"
-        }
-        guard tab.devToolsSharesProfile else { return "DevTools does not use the tab's profile" }
-        return nil
-    }
 
     private var secondPageURL: URL {
         config.url.deletingLastPathComponent().appendingPathComponent(Self.secondPageName)
@@ -205,10 +320,12 @@ final class SmokeRunner {
         timer?.invalidate()
         // Only this window may be on screen: anything else is a stray popup. The devtools
         // run's DevTools window is expected (and checked above).
-        let devToolsWindow = config.scenario == .devtools ? state.selected?.tab?.devToolsWindow : nil
-        if config.scenario == .devtools, !ok {
-            NSLog("Usun smoke: DevTools opened: \(state.selected?.tab?.hasDevTools ?? false), "
-                + "window: \(devToolsWindow.map { "\"\($0.title)\" \($0.identifier?.rawValue ?? "no id")" } ?? "none")")
+        let isDevToolsRun = [.devtools, .devtoolsDock].contains(config.scenario)
+        let devToolsWindow = isDevToolsRun ? state.selected?.tab?.devToolsWindow : nil
+        if isDevToolsRun, !ok, let tab = state.selected?.tab {
+            let side = DevToolsDock(tab.devToolsDock)
+            let problem = side.isDocked ? dockedProblem(tab, side: side) : undockedProblem(tab)
+            NSLog("Usun smoke: DevTools (\(side), step \(dockStep)): \(problem ?? "fine")")
         }
         let strays = NSApp.windows.filter { $0.isVisible && $0 !== window && $0 !== devToolsWindow }
         if !strays.isEmpty {
@@ -217,7 +334,7 @@ final class SmokeRunner {
         // A page run opens exactly one tab: popup.html's gesture-less popups must not add
         // any. Nor may DevTools count as a tab.
         let urls = state.list.all.map(\.url)
-        let tabsOK = ![.page, .devtools].contains(config.scenario) || urls.count == 1
+        let tabsOK = ![.page, .devtools, .devtoolsDock].contains(config.scenario) || urls.count == 1
         if !tabsOK {
             NSLog("Usun smoke: expected 1 tab, found \(urls.count): \(urls)")
         }
