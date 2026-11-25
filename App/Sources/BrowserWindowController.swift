@@ -385,9 +385,11 @@ final class EdgeHoverView: NSView {
 final class HoverTracker: NSObject {
     var onExit: (() -> Void)?
 
-    @objc func mouseEntered(with event: NSEvent) {}
+    // Explicit selectors: on a plain NSObject, `@objc func mouseEntered(with:)` would be
+    // `mouseEnteredWith:`, and AppKit's `mouseEntered:` would raise "unrecognized selector".
+    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) {}
 
-    @objc func mouseExited(with event: NSEvent) {
+    @objc(mouseExited:) func mouseExited(with event: NSEvent) {
         onExit?()
     }
 }
