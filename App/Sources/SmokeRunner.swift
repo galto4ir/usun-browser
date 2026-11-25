@@ -53,6 +53,9 @@ final class SmokeRunner {
             } else if openedSecondTab, title == config.expectedTitle {
                 finish(ok: true)
             }
+        case .profilesWrite, .profilesCheck:
+            // Not implemented until the SmokeRunner rewrite (Plan 2B Tasks 7 and 8).
+            finish(ok: false)
         }
     }
 
