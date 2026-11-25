@@ -18,7 +18,7 @@ CEF is the prebuilt 158.0.3 minimal distribution. It is downloaded and checked a
 - CEF 158.0.3 (Chromium 158.0.8127.18, macosarm64)
 - CMake and XcodeGen
 - XCTest
-- macOS 13+ on arm64
+- macOS 14+ on arm64
 
 **Spec:** `docs/superpowers/specs/2026-11-24-usun-browser-design.md`
 
@@ -30,7 +30,7 @@ CEF is the prebuilt 158.0.3 minimal distribution. It is downloaded and checked a
 |---|---|---|
 | **1** | **Foundation (this plan)** | CEF window, sidebar shell, one tab, sandbox, smoke test |
 | 2 | Profiles and sidebar tabs | SQLite store, multiple Profiles with isolated contexts, Pinned/Today/archived tabs, ⌘T/⌘W/⌘1–9, Profile switcher and swipe, Profile editor, session restore, isolation test |
-| 3 | Command bar, history and bookmarks | History and bookmarks stores (FTS5), the ⌘T/⌘L command bar with ranking and commands, search engine setting |
+| 3 | Command bar, history and bookmarks | History and bookmarks stores (FTS5), the ⌘T/⌘L command bar with ranking and commands, search engine setting. **Address resolution follow-ups from the Task 2–4 review:** check TLDs against a bundled IANA list (`node.js` becomes a search), IPv6 `[::1]:8080`, trailing dot, `intranet:8080`, spaces in paths, `/abs/path` to `file://`, `view-source:` inner scheme, `mailto:` and internal `usun://` pages, `SearchEngine` in its own file |
 | 4 | Split view | ⌘D/⌘⇧D, 2–4 panes, dividers, grouped sidebar item, pane focus |
 | 5 | Importer | Arc, Chromium-family and Firefox readers, cookie decryption, import UI and summary |
 | 6 | Polish | EN/МН localization, error and crash pages, stress test, About window, README |
@@ -268,7 +268,7 @@ import PackageDescription
 
 let package = Package(
     name: "UsunCore",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v14)],
     products: [
         .library(name: "UsunCore", targets: ["UsunCore"]),
     ],
@@ -311,6 +311,15 @@ final class AppPathsTests: XCTestCase {
         XCTAssertEqual(paths.database.path, "/r/app.sqlite")
         XCTAssertEqual(paths.cefLog.path, "/r/cef.log")
     }
+
+    func testProfileIDValidation() {
+        for ok in ["default", "A1_b-2", UUID().uuidString, String(repeating: "a", count: 64)] {
+            XCTAssertTrue(AppPaths.isValidProfileID(ok), ok)
+        }
+        for bad in ["", "../x", "a/b", ".", "a b", "münchen", String(repeating: "a", count: 65)] {
+            XCTAssertFalse(AppPaths.isValidProfileID(bad), bad)
+        }
+    }
 }
 ```
 
@@ -351,8 +360,16 @@ public struct AppPaths: Sendable, Equatable {
         root.appendingPathComponent("Profiles", isDirectory: true)
     }
 
+    /// Profile ids become directory names, so only a safe subset is allowed.
+    public static func isValidProfileID(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 64 && id.utf8.allSatisfy { b in
+            (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x2D || b == 0x5F
+        }
+    }
+
     public func profileDirectory(id: String) -> URL {
-        profilesDirectory.appendingPathComponent(id, isDirectory: true)
+        precondition(AppPaths.isValidProfileID(id), "invalid profile id: \(id)")
+        return profilesDirectory.appendingPathComponent(id, isDirectory: true)
     }
 
     public var database: URL {
@@ -457,6 +474,33 @@ final class AddressResolverTests: XCTestCase {
         XCTAssertEqual(brave?.host, "search.brave.com")
         XCTAssertEqual(searchQuery(brave), "cats")
     }
+
+    func testPlusIsEncodedInSearch() {
+        let url = resolver.resolve("c++ tutorial")
+        XCTAssertEqual(url?.absoluteString, "https://www.google.com/search?q=c%2B%2B%20tutorial")
+        XCTAssertEqual(searchQuery(url), "c++ tutorial")
+    }
+
+    func testUnicodeHostBecomesPunycode() {
+        XCTAssertEqual(resolver.resolve("münchen.de")?.host, "xn--mnchen-3ya.de")
+    }
+
+    func testHostlessHTTPGoesToSearch() {
+        for input in ["http:", "http://", "https:/x"] {
+            let url = resolver.resolve(input)
+            XCTAssertEqual(url?.host, "www.google.com", input)
+            XCTAssertEqual(searchQuery(url), input, input)
+        }
+        XCTAssertEqual(resolver.resolve("HTTPS://Example.com/a")?.absoluteString, "HTTPS://Example.com/a")
+    }
+
+    func testJavaScriptSchemeIsNeverReturned() {
+        for input in ["javascript:alert(1)", "JavaScript:alert(1)"] {
+            let url = resolver.resolve(input)
+            XCTAssertEqual(url?.host, "www.google.com", input)
+            XCTAssertEqual(url?.scheme, "https", input)
+        }
+    }
 }
 ```
 
@@ -483,6 +527,7 @@ public enum SearchEngine: String, Sendable, CaseIterable {
         case .brave: components = URLComponents(string: "https://search.brave.com/search")!
         }
         components.queryItems = [URLQueryItem(name: "q", value: query)]
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return components.url!
     }
 }
@@ -505,7 +550,9 @@ public struct AddressResolver: Sendable {
         if let colon = input.firstIndex(of: ":"),
            Self.schemes.contains(input[..<colon].lowercased()),
            let url = URL(string: input) {
-            return url
+            let scheme = input[..<colon].lowercased()
+            let needsHost = scheme == "http" || scheme == "https"
+            if !needsHost || !(url.host ?? "").isEmpty { return url }
         }
 
         if !input.contains(where: \.isWhitespace) {
@@ -605,9 +652,18 @@ final class SmokeConfigTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).timeout, 5)
     }
 
+    func testInvalidTimeoutsFallBackToDefault() throws {
+        for bad in ["abc", "-5", "0", "inf", "nan"] {
+            var env = full
+            env["USUN_SMOKE_TIMEOUT"] = bad
+            XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).timeout, 30, bad)
+        }
+    }
+
     func testWritesSortedJSON() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         var env = full
         env["USUN_SMOKE_OUT"] = dir.appendingPathComponent("r.json").path
         let config = try XCTUnwrap(SmokeConfig(environment: env))
@@ -661,7 +717,8 @@ public struct SmokeConfig: Sendable, Equatable {
         self.url = url
         self.expectedTitle = title
         self.output = URL(fileURLWithPath: out)
-        self.timeout = environment["USUN_SMOKE_TIMEOUT"].flatMap(TimeInterval.init) ?? 30
+        self.timeout = environment["USUN_SMOKE_TIMEOUT"].flatMap(TimeInterval.init)
+            .flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 30
     }
 
     public func write(_ result: Result) throws {
@@ -804,7 +861,7 @@ This task builds a launchable bundle with the CEF framework and the five sandbox
 name: UsunBrowser
 options:
   deploymentTarget:
-    macOS: "13.0"
+    macOS: "14.0"
   createIntermediateGroups: true
 packages:
   UsunCore:
@@ -812,7 +869,7 @@ packages:
 settings:
   base:
     ARCHS: arm64
-    MACOSX_DEPLOYMENT_TARGET: "13.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
@@ -2403,7 +2460,7 @@ no AI unless you turn it on, and your data stays on your Mac.
 
 ## Getting started
 
-**Requirements:** macOS 13+ on Apple Silicon, Xcode 27+. No Homebrew needed.
+**Requirements:** macOS 14+ on Apple Silicon, Xcode 27+. No Homebrew needed.
 
 ```bash
 make tools    # download pinned cmake + xcodegen into vendor/tools (SHA-256 checked)

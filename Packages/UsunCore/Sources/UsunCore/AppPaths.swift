@@ -27,8 +27,16 @@ public struct AppPaths: Sendable, Equatable {
         root.appendingPathComponent("Profiles", isDirectory: true)
     }
 
+    /// Profile ids become directory names, so only a safe subset is allowed.
+    public static func isValidProfileID(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 64 && id.utf8.allSatisfy { b in
+            (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x2D || b == 0x5F
+        }
+    }
+
     public func profileDirectory(id: String) -> URL {
-        profilesDirectory.appendingPathComponent(id, isDirectory: true)
+        precondition(AppPaths.isValidProfileID(id), "invalid profile id: \(id)")
+        return profilesDirectory.appendingPathComponent(id, isDirectory: true)
     }
 
     public var database: URL {

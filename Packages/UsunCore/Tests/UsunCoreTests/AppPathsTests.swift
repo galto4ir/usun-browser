@@ -27,4 +27,13 @@ final class AppPathsTests: XCTestCase {
         XCTAssertEqual(paths.database.path, "/r/app.sqlite")
         XCTAssertEqual(paths.cefLog.path, "/r/cef.log")
     }
+
+    func testProfileIDValidation() {
+        for ok in ["default", "A1_b-2", UUID().uuidString, String(repeating: "a", count: 64)] {
+            XCTAssertTrue(AppPaths.isValidProfileID(ok), ok)
+        }
+        for bad in ["", "../x", "a/b", ".", "a b", "münchen", String(repeating: "a", count: 65)] {
+            XCTAssertFalse(AppPaths.isValidProfileID(bad), bad)
+        }
+    }
 }

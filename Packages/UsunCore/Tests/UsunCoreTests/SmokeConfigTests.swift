@@ -27,9 +27,18 @@ final class SmokeConfigTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).timeout, 5)
     }
 
+    func testInvalidTimeoutsFallBackToDefault() throws {
+        for bad in ["abc", "-5", "0", "inf", "nan"] {
+            var env = full
+            env["USUN_SMOKE_TIMEOUT"] = bad
+            XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).timeout, 30, bad)
+        }
+    }
+
     func testWritesSortedJSON() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         var env = full
         env["USUN_SMOKE_OUT"] = dir.appendingPathComponent("r.json").path
         let config = try XCTUnwrap(SmokeConfig(environment: env))

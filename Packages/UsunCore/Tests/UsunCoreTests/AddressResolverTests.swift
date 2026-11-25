@@ -66,4 +66,31 @@ final class AddressResolverTests: XCTestCase {
         XCTAssertEqual(brave?.host, "search.brave.com")
         XCTAssertEqual(searchQuery(brave), "cats")
     }
+
+    func testPlusIsEncodedInSearch() {
+        let url = resolver.resolve("c++ tutorial")
+        XCTAssertEqual(url?.absoluteString, "https://www.google.com/search?q=c%2B%2B%20tutorial")
+        XCTAssertEqual(searchQuery(url), "c++ tutorial")
+    }
+
+    func testUnicodeHostBecomesPunycode() {
+        XCTAssertEqual(resolver.resolve("münchen.de")?.host, "xn--mnchen-3ya.de")
+    }
+
+    func testHostlessHTTPGoesToSearch() {
+        for input in ["http:", "http://", "https:/x"] {
+            let url = resolver.resolve(input)
+            XCTAssertEqual(url?.host, "www.google.com", input)
+            XCTAssertEqual(searchQuery(url), input, input)
+        }
+        XCTAssertEqual(resolver.resolve("HTTPS://Example.com/a")?.absoluteString, "HTTPS://Example.com/a")
+    }
+
+    func testJavaScriptSchemeIsNeverReturned() {
+        for input in ["javascript:alert(1)", "JavaScript:alert(1)"] {
+            let url = resolver.resolve(input)
+            XCTAssertEqual(url?.host, "www.google.com", input)
+            XCTAssertEqual(url?.scheme, "https", input)
+        }
+    }
 }

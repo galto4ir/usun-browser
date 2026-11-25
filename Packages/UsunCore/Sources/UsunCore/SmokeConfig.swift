@@ -31,7 +31,8 @@ public struct SmokeConfig: Sendable, Equatable {
         self.url = url
         self.expectedTitle = title
         self.output = URL(fileURLWithPath: out)
-        self.timeout = environment["USUN_SMOKE_TIMEOUT"].flatMap(TimeInterval.init) ?? 30
+        self.timeout = environment["USUN_SMOKE_TIMEOUT"].flatMap(TimeInterval.init)
+            .flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 30
     }
 
     public func write(_ result: Result) throws {

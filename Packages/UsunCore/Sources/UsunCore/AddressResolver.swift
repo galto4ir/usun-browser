@@ -13,6 +13,7 @@ public enum SearchEngine: String, Sendable, CaseIterable {
         case .brave: components = URLComponents(string: "https://search.brave.com/search")!
         }
         components.queryItems = [URLQueryItem(name: "q", value: query)]
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return components.url!
     }
 }
@@ -35,7 +36,9 @@ public struct AddressResolver: Sendable {
         if let colon = input.firstIndex(of: ":"),
            Self.schemes.contains(input[..<colon].lowercased()),
            let url = URL(string: input) {
-            return url
+            let scheme = input[..<colon].lowercased()
+            let needsHost = scheme == "http" || scheme == "https"
+            if !needsHost || !(url.host ?? "").isEmpty { return url }
         }
 
         if !input.contains(where: \.isWhitespace) {
