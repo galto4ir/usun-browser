@@ -5,6 +5,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Chromium's preset zoom steps (the same ones as Chrome's ⌘+ / ⌘- / ⌘0).
+typedef NS_ENUM(NSInteger, UBZoomCommand) {
+  UBZoomCommandZoomOut,
+  UBZoomCommandResetZoom,
+  UBZoomCommandZoomIn,
+};
+
 @protocol UBTabDelegate <NSObject>
 /// Called on the main thread whenever url, title, loading, history, favicon or crash
 /// state changes.
@@ -19,11 +26,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// ⌘-click and middle-click. If this is not implemented, the URL loads in this tab.
 - (void)tab:(UBTab*)tab wantsNewTabWithURL:(NSString*)url background:(BOOL)background;
 /// The page's renderer process ended unexpectedly (crash, killed, out of memory).
-/// `isCrashed` stays YES until `reload` brings the page back.
+/// `isCrashed` stays YES until the next reload or navigation (loadURL, back, forward).
 - (void)tabRendererDidCrash:(UBTab*)tab;
 @end
 
 /// One Chromium browser. Put `view` in a window; it fills whatever frame you give it.
+/// A background tab is simply a tab whose view is not in a window: windowed browsers have
+/// no separate "hidden" switch (CefBrowserHost::WasHidden is for off-screen rendering only).
 @interface UBTab : NSObject
 
 - (instancetype)initWithURL:(NSString*)url
@@ -41,9 +50,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL isClosed;
 /// The page's icon, or nil until the page has one.
 @property(nonatomic, readonly, nullable) NSImage* favicon;
-/// YES after the renderer crashed, until the next reload.
+/// YES after the renderer crashed, until the next reload or navigation.
 @property(nonatomic, readonly) BOOL isCrashed;
 
+/// loadURL, goBack and goForward also clear `isCrashed`: the page loads in a new renderer.
 - (void)loadURL:(NSString*)url;
 - (void)goBack;
 - (void)goForward;
@@ -56,13 +66,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Closes the browser without asking the page (window closing, quit, archiving).
 /// Safe to call more than once.
 - (void)close;
-/// Background tabs should be hidden: Chromium then stops painting and throttles them.
-- (void)setHidden:(BOOL)hidden;
 /// Gives keyboard focus to the page, e.g. after the user typed an address.
 - (void)focusPage;
-- (void)zoomIn;
-- (void)zoomOut;
-- (void)resetZoom;
+/// NO while the browser doesn't exist yet, or when the page is already at that limit
+/// (fully zoomed in or out, or already at the default size for UBZoomCommandResetZoom).
+- (BOOL)canZoom:(UBZoomCommand)command;
+- (void)zoom:(UBZoomCommand)command;
 
 @end
 

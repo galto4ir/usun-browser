@@ -1,13 +1,10 @@
 #import "UBTabClient.h"
+#import "UBStrings.h"
 #import "UBTab+Internal.h"
 
 #include "include/cef_parser.h"
 
 namespace {
-NSString* ToNSString(const CefString& value) {
-  return [NSString stringWithUTF8String:value.ToString().c_str()] ?: @"";
-}
-
 /// Only web pages (and a blank page) may be opened from a popup request.
 bool IsAllowedPopupURL(const CefString& url) {
   if (url == "about:blank") {
@@ -21,6 +18,24 @@ bool IsAllowedPopupURL(const CefString& url) {
   return scheme == "http" || scheme == "https";
 }
 }  // namespace
+
+bool UBTabClient::RequestNewTab(CefRefPtr<CefBrowser> browser,
+                                const CefString& target_url,
+                                WindowOpenDisposition target_disposition,
+                                bool user_gesture) {
+  if (!user_gesture || target_url.empty() || !IsAllowedPopupURL(target_url) ||
+      !IsOwnBrowser(browser)) {
+    return false;
+  }
+  const BOOL background = target_disposition == CEF_WOD_NEW_BACKGROUND_TAB;
+  NSString* url = ToNSString(target_url);
+  UBTab* tab = tab_;
+  // Not from inside CEF's callback: the new tab creates another browser.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [tab popupRequestedWithURL:url background:background];
+  });
+  return true;
+}
 
 bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
@@ -38,16 +53,7 @@ bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
   // Never let CEF create a native popup: by default it would share this client, and a
   // second browser here would break the one-browser-per-tab model. A popup the user
   // asked for becomes a request for a new tab; anything else is just blocked.
-  if (user_gesture && !target_url.empty() && IsAllowedPopupURL(target_url) &&
-      IsOwnBrowser(browser)) {
-    const BOOL background = target_disposition == CEF_WOD_NEW_BACKGROUND_TAB;
-    NSString* url = ToNSString(target_url);
-    UBTab* tab = tab_;
-    // Not from inside CEF's callback: the new tab creates another browser.
-    dispatch_async(dispatch_get_main_queue(), ^{
-      [tab popupRequestedWithURL:url background:background];
-    });
-  }
+  RequestNewTab(browser, target_url, target_disposition, user_gesture);
   return true;  // cancel the native popup
 }
 
@@ -120,6 +126,23 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   tab_.canGoBack = canGoBack;
   tab_.canGoForward = canGoForward;
   [tab_ stateChanged];
+}
+
+bool UBTabClient::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
+                                   CefRefPtr<CefFrame> frame,
+                                   const CefString& target_url,
+                                   WindowOpenDisposition target_disposition,
+                                   bool user_gesture) {
+  // ⌘-click and middle-click on a link arrive here, not in OnBeforePopup. Only the
+  // "somewhere else" dispositions become new tabs; anything else navigates this tab.
+  switch (target_disposition) {
+    case CEF_WOD_NEW_FOREGROUND_TAB:
+    case CEF_WOD_NEW_BACKGROUND_TAB:
+    case CEF_WOD_NEW_WINDOW:
+      return RequestNewTab(browser, target_url, target_disposition, user_gesture);
+    default:
+      return false;
+  }
 }
 
 void UBTabClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,

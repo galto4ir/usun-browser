@@ -32,10 +32,9 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
 
     /// Creates the browser if it doesn't exist yet. Returns false if Chromium could not.
     @discardableResult
-    func load(in profile: UBProfileContext, hidden: Bool) -> Bool {
+    func load(in profile: UBProfileContext) -> Bool {
         if let tab { return !tab.isClosed }
         let tab = UBTab(url: record.url.isEmpty ? "about:blank" : record.url, profile: profile)
-        tab.setHidden(hidden)
         tab.delegate = self
         self.tab = tab
         return !tab.isClosed

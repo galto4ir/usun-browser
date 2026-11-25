@@ -152,9 +152,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunGoBack(_ sender: Any?) { state.selected?.tab?.goBack() }
     @objc func usunGoForward(_ sender: Any?) { state.selected?.tab?.goForward() }
     @objc func usunReload(_ sender: Any?) { state.selected?.tab?.reload() }
-    @objc func usunZoomIn(_ sender: Any?) { state.selected?.tab?.zoomIn() }
-    @objc func usunZoomOut(_ sender: Any?) { state.selected?.tab?.zoomOut() }
-    @objc func usunResetZoom(_ sender: Any?) { state.selected?.tab?.resetZoom() }
+    @objc func usunZoomIn(_ sender: Any?) { state.selected?.tab?.zoom(.zoomIn) }
+    @objc func usunZoomOut(_ sender: Any?) { state.selected?.tab?.zoom(.zoomOut) }
+    @objc func usunResetZoom(_ sender: Any?) { state.selected?.tab?.zoom(.resetZoom) }
 
     @objc func usunSelectTabNumber(_ sender: NSMenuItem) {
         state.selectTab(number: sender.tag)
@@ -176,9 +176,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return tab?.canGoBack ?? false
         case #selector(usunGoForward(_:)):
             return tab?.canGoForward ?? false
-        case #selector(usunReload(_:)), #selector(usunZoomIn(_:)), #selector(usunZoomOut(_:)),
-             #selector(usunResetZoom(_:)):
+        case #selector(usunReload(_:)):
             return tab?.isLoaded ?? false
+        case #selector(usunZoomIn(_:)):
+            return tab?.tab?.canZoom(.zoomIn) ?? false
+        case #selector(usunZoomOut(_:)):
+            return tab?.tab?.canZoom(.zoomOut) ?? false
+        case #selector(usunResetZoom(_:)):
+            return tab?.tab?.canZoom(.resetZoom) ?? false
         case #selector(usunReopenClosedTab(_:)):
             return state.canReopenClosedTab
         case #selector(usunNextTab(_:)), #selector(usunPreviousTab(_:)):

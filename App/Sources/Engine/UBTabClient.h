@@ -9,6 +9,8 @@
 /// Receives CEF callbacks for one UBTab and forwards them to it.
 /// It serves exactly one browser: the first one created with it. Callbacks for any
 /// other browser are ignored (popups are always cancelled, so there should never be one).
+/// Requests to open a page elsewhere (target=_blank, window.open, ⌘-click, middle-click)
+/// become new-tab requests to the UBTab.
 class UBTabClient : public CefClient,
                     public CefLifeSpanHandler,
                     public CefLoadHandler,
@@ -58,6 +60,11 @@ class UBTabClient : public CefClient,
                             bool canGoForward) override;
 
   // CefRequestHandler
+  bool OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
+                        CefRefPtr<CefFrame> frame,
+                        const CefString& target_url,
+                        WindowOpenDisposition target_disposition,
+                        bool user_gesture) override;
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
                                  TerminationStatus status,
                                  int error_code,
@@ -68,6 +75,13 @@ class UBTabClient : public CefClient,
   bool IsOwnBrowser(CefRefPtr<CefBrowser> browser) const {
     return browser_id_ != 0 && browser->GetIdentifier() == browser_id_;
   }
+
+  /// Asks the tab (on the next run-loop turn) to open `target_url` in a new tab, if the
+  /// user asked for it and the URL may be opened. Returns true if it asked.
+  bool RequestNewTab(CefRefPtr<CefBrowser> browser,
+                     const CefString& target_url,
+                     WindowOpenDisposition target_disposition,
+                     bool user_gesture);
 
   __weak UBTab* tab_;
   int browser_id_ = 0;  // CEF browser ids start at 1; 0 = not created yet

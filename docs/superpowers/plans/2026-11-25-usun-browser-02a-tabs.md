@@ -17,10 +17,9 @@
   - value types for the tab rules: `TabList` (sidebar order), `ClosedTabStack` (⌘⇧T) and `TabArchiver` (12-hour rule). All of these are unit-tested.
 - **Engine bridge:** gains:
   - graceful close (`CloseBrowser(false)`, which runs onbeforeunload);
-  - hiding for background tabs;
   - page focus;
-  - zoom;
-  - popup → new-tab requests;
+  - zoom (Chromium's preset steps);
+  - popup, ⌘-click and middle-click → new-tab requests;
   - crash notifications;
   - favicon downloads.
 - **App:**
@@ -56,7 +55,7 @@ This plan covers these follow-ups recorded in Plan 1:
 ## Decisions (read before starting)
 
 - **Data folder of the first profile:** the first profile's id is `personal`, so the folder `Profiles/personal` (with the logins from Plan 1) keeps working. New profiles (Plan 2B) will use `p-<random>` ids.
-- **Lazy restore:** restored tabs get no Chromium browser until they are first selected. Tabs opened in the background (⌘-click) load at once, hidden.
+- **Lazy restore:** restored tabs get no Chromium browser until they are first selected. Tabs opened in the background (⌘-click) load at once, off screen: a background tab's view is simply not in the window, and its page sees `document.visibilityState == "hidden"`. (`CefBrowserHost::WasHidden` is for off-screen rendering only, so windowed browsers don't use it.)
 - **Closing a tab (⌘W, ×, middle-click):** this calls `requestClose` → `CloseBrowser(false)`. The page may show "Leave site?". The tab leaves the sidebar only when `tabDidClose:` arrives.
 - **Closing the window or quitting:** the session is saved first (`WindowState.shutDown()`), then the browsers are force-closed. There is no beforeunload prompt here; it would need a per-window close protocol, which is out of scope.
 - **Windows:**
@@ -88,9 +87,11 @@ Packages/UsunCore/Tests/UsunCoreTests/
   ClosedTabStackTests.swift, TabArchiverTests.swift   NEW
   SmokeConfigTests.swift  MOD
 App/Sources/Engine/
-  UBTab.h, UBTab+Internal.h, UBTab.mm                 MOD  requestClose, hidden, focus, zoom,
+  UBTab.h, UBTab+Internal.h, UBTab.mm                 MOD  requestClose, focus, zoom,
                                                            favicon, crash, popup → delegate
-  UBTabClient.h, UBTabClient.mm                       MOD  request handler, favicon URLs, popups
+  UBTabClient.h, UBTabClient.mm                       MOD  request handler, favicon URLs, popups,
+                                                           ⌘-click / middle-click
+  UBStrings.h             NEW  ToNSString(CefString), shared by the engine files
 App/Sources/
   TabViewModel.swift      REWRITE  lazy browser, record, favicon/crash state
   WindowState.swift       NEW      tabs + selection + save + archive for one window
@@ -1765,13 +1766,16 @@ git commit -m "feat(core): smoke scenarios for session save and restore"
 
 ---
 
-### Task 6: Engine — graceful close, hiding, focus, zoom, favicons, crashes, new-tab requests
+### Task 6: Engine — graceful close, focus, zoom, favicons, crashes, new-tab requests
 
 **Files:**
+- Create: `App/Sources/Engine/UBStrings.h`
 - Modify (full replacement): `App/Sources/Engine/UBTab.h`, `App/Sources/Engine/UBTab+Internal.h`, `App/Sources/Engine/UBTab.mm`, `App/Sources/Engine/UBTabClient.h`, `App/Sources/Engine/UBTabClient.mm`
 
 These APIs were checked against the CEF 158 headers:
-- `CefBrowserHost::CloseBrowser(bool)`, `WasHidden`, `SetFocus`, `GetZoomLevel` / `SetZoomLevel`;
+- `CefBrowserHost::CloseBrowser(bool)`, `SetFocus`, `CanZoom` / `Zoom(cef_zoom_command_t)` (Chromium's preset zoom steps);
+- `CefBrowserHost::WasHidden` is **not** used: `cef_browser.h` says it is "only used when window rendering is disabled". Our browsers are windowed; a background tab's view is just removed from the window, and Chromium then reports the page as hidden;
+- `CefRequestHandler::OnOpenURLFromTab(browser, frame, target_url, WindowOpenDisposition, bool user_gesture)`: ⌘-click and middle-click on a link arrive here, not in `OnBeforePopup`;
 - `DownloadImage(url, is_favicon, max_image_size, bypass_cache, CefDownloadImageCallback)`, whose callback runs on the UI thread;
 - `CefImage::IsEmpty` / `GetAsPNG(scale, transparency, w&, h&)`;
 - `CefDisplayHandler::OnFaviconURLChange(browser, const std::vector<CefString>&)`;
@@ -1780,7 +1784,22 @@ These APIs were checked against the CEF 158 headers:
 
 The app keeps building after this task, because Swift still uses only the old API. Task 7 uses the new one.
 
-- [ ] **Step 1: Replace `UBTab.h`**
+- [ ] **Step 1: Create `UBStrings.h`** (one string helper, shared by the engine files)
+
+```objc
+#pragma once
+
+#import <Foundation/Foundation.h>
+
+#include "include/internal/cef_string.h"
+
+/// A CEF string as an NSString (empty if it is not valid UTF-8).
+inline NSString* ToNSString(const CefString& value) {
+  return [NSString stringWithUTF8String:value.ToString().c_str()] ?: @"";
+}
+```
+
+- [ ] **Step 2: Replace `UBTab.h`**
 
 ```objc
 #import <AppKit/AppKit.h>
@@ -1789,6 +1808,13 @@ The app keeps building after this task, because Swift still uses only the old AP
 @class UBTab;
 
 NS_ASSUME_NONNULL_BEGIN
+
+/// Chromium's preset zoom steps (the same ones as Chrome's ⌘+ / ⌘- / ⌘0).
+typedef NS_ENUM(NSInteger, UBZoomCommand) {
+  UBZoomCommandZoomOut,
+  UBZoomCommandResetZoom,
+  UBZoomCommandZoomIn,
+};
 
 @protocol UBTabDelegate <NSObject>
 /// Called on the main thread whenever url, title, loading, history, favicon or crash
@@ -1804,11 +1830,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// ⌘-click and middle-click. If this is not implemented, the URL loads in this tab.
 - (void)tab:(UBTab*)tab wantsNewTabWithURL:(NSString*)url background:(BOOL)background;
 /// The page's renderer process ended unexpectedly (crash, killed, out of memory).
-/// `isCrashed` stays YES until `reload` brings the page back.
+/// `isCrashed` stays YES until the next reload or navigation (loadURL, back, forward).
 - (void)tabRendererDidCrash:(UBTab*)tab;
 @end
 
 /// One Chromium browser. Put `view` in a window; it fills whatever frame you give it.
+/// A background tab is simply a tab whose view is not in a window: windowed browsers have
+/// no separate "hidden" switch (CefBrowserHost::WasHidden is for off-screen rendering only).
 @interface UBTab : NSObject
 
 - (instancetype)initWithURL:(NSString*)url
@@ -1826,9 +1854,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL isClosed;
 /// The page's icon, or nil until the page has one.
 @property(nonatomic, readonly, nullable) NSImage* favicon;
-/// YES after the renderer crashed, until the next reload.
+/// YES after the renderer crashed, until the next reload or navigation.
 @property(nonatomic, readonly) BOOL isCrashed;
 
+/// loadURL, goBack and goForward also clear `isCrashed`: the page loads in a new renderer.
 - (void)loadURL:(NSString*)url;
 - (void)goBack;
 - (void)goForward;
@@ -1841,20 +1870,19 @@ NS_ASSUME_NONNULL_BEGIN
 /// Closes the browser without asking the page (window closing, quit, archiving).
 /// Safe to call more than once.
 - (void)close;
-/// Background tabs should be hidden: Chromium then stops painting and throttles them.
-- (void)setHidden:(BOOL)hidden;
 /// Gives keyboard focus to the page, e.g. after the user typed an address.
 - (void)focusPage;
-- (void)zoomIn;
-- (void)zoomOut;
-- (void)resetZoom;
+/// NO while the browser doesn't exist yet, or when the page is already at that limit
+/// (fully zoomed in or out, or already at the default size for UBZoomCommandResetZoom).
+- (BOOL)canZoom:(UBZoomCommand)command;
+- (void)zoom:(UBZoomCommand)command;
 
 @end
 
 NS_ASSUME_NONNULL_END
 ```
 
-- [ ] **Step 2: Replace `UBTab+Internal.h`**
+- [ ] **Step 3: Replace `UBTab+Internal.h`**
 
 ```objc
 #import "UBTab.h"
@@ -1890,12 +1918,13 @@ NS_ASSUME_NONNULL_BEGIN
 NS_ASSUME_NONNULL_END
 ```
 
-- [ ] **Step 3: Replace `UBTab.mm`**
+- [ ] **Step 4: Replace `UBTab.mm`**
 
 ```objc
 #import "UBTab+Internal.h"
 #import "UBEngine+Internal.h"
 #import "UBProfileContext+Internal.h"
+#import "UBStrings.h"
 #import "UBTabClient.h"
 
 #include "include/cef_image.h"
@@ -1903,11 +1932,16 @@ NS_ASSUME_NONNULL_END
 
 namespace {
 
-/// One zoom step. Chromium zoom levels: scale factor = 1.2 ^ level.
-constexpr double kZoomStep = 0.5;
-
-NSString* ToNSString(const CefString& value) {
-  return [NSString stringWithUTF8String:value.ToString().c_str()] ?: @"";
+cef_zoom_command_t ToCefZoomCommand(UBZoomCommand command) {
+  switch (command) {
+    case UBZoomCommandZoomOut:
+      return CEF_ZOOM_COMMAND_OUT;
+    case UBZoomCommandResetZoom:
+      return CEF_ZOOM_COMMAND_RESET;
+    case UBZoomCommandZoomIn:
+      return CEF_ZOOM_COMMAND_IN;
+  }
+  return CEF_ZOOM_COMMAND_RESET;
 }
 
 /// Favicons are fetched only from the web or inline data, never from local files.
@@ -1960,7 +1994,6 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   NSString* _pendingURL;
   NSString* _faviconURL;  // icon being shown or downloaded
   BOOL _closing;
-  BOOL _hidden;
 }
 
 @synthesize url = _url;
@@ -1995,6 +2028,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 
 - (void)loadURL:(NSString*)url {
   if (_browser) {
+    [self clearCrashed];
     _browser->GetMainFrame()->LoadURL(url.UTF8String);
   } else {
     _pendingURL = [url copy];
@@ -2002,22 +2036,33 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 }
 
 - (void)goBack {
-  if (_browser) _browser->GoBack();
+  if (_browser && _browser->CanGoBack()) {
+    [self clearCrashed];
+    _browser->GoBack();
+  }
 }
 
 - (void)goForward {
-  if (_browser) _browser->GoForward();
+  if (_browser && _browser->CanGoForward()) {
+    [self clearCrashed];
+    _browser->GoForward();
+  }
 }
 
 - (void)reload {
   if (!_browser) {
     return;
   }
+  [self clearCrashed];
+  _browser->Reload();
+}
+
+/// A navigation brings a crashed page back in a new renderer.
+- (void)clearCrashed {
   if (self.isCrashed) {
     self.isCrashed = NO;
     [self stateChanged];
   }
-  _browser->Reload();
 }
 
 - (void)stopLoading {
@@ -2048,36 +2093,19 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   // Not created yet: browserCreated: closes it as soon as it exists.
 }
 
-- (void)setHidden:(BOOL)hidden {
-  _hidden = hidden;
-  if (_browser) {
-    _browser->GetHost()->WasHidden(hidden);
-  }
-}
-
 - (void)focusPage {
   if (_browser) {
     _browser->GetHost()->SetFocus(true);
   }
 }
 
-- (void)zoomIn {
-  if (_browser) {
-    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
-    host->SetZoomLevel(host->GetZoomLevel() + kZoomStep);
-  }
+- (BOOL)canZoom:(UBZoomCommand)command {
+  return _browser && _browser->GetHost()->CanZoom(ToCefZoomCommand(command));
 }
 
-- (void)zoomOut {
+- (void)zoom:(UBZoomCommand)command {
   if (_browser) {
-    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
-    host->SetZoomLevel(host->GetZoomLevel() - kZoomStep);
-  }
-}
-
-- (void)resetZoom {
-  if (_browser) {
-    _browser->GetHost()->SetZoomLevel(0.0);
+    _browser->GetHost()->Zoom(ToCefZoomCommand(command));
   }
 }
 
@@ -2096,9 +2124,6 @@ class UBFaviconCallback : public CefDownloadImageCallback {
       pending->GetHost()->CloseBrowser(true);
     });
     return;
-  }
-  if (_hidden) {
-    browser->GetHost()->WasHidden(true);
   }
   if (_pendingURL) {
     _browser->GetMainFrame()->LoadURL(_pendingURL.UTF8String);
@@ -2189,7 +2214,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 
 Note: `url` is still `readonly` in `UBTab.h`, and the internal header no longer redeclares it. `@synthesize url = _url;` gives the `_url` ivar that `mainFrameURLChanged:` sets directly.
 
-- [ ] **Step 4: Replace `UBTabClient.h`**
+- [ ] **Step 5: Replace `UBTabClient.h`**
 
 ```objc
 #pragma once
@@ -2203,6 +2228,8 @@ Note: `url` is still `readonly` in `UBTab.h`, and the internal header no longer 
 /// Receives CEF callbacks for one UBTab and forwards them to it.
 /// It serves exactly one browser: the first one created with it. Callbacks for any
 /// other browser are ignored (popups are always cancelled, so there should never be one).
+/// Requests to open a page elsewhere (target=_blank, window.open, ⌘-click, middle-click)
+/// become new-tab requests to the UBTab.
 class UBTabClient : public CefClient,
                     public CefLifeSpanHandler,
                     public CefLoadHandler,
@@ -2252,6 +2279,11 @@ class UBTabClient : public CefClient,
                             bool canGoForward) override;
 
   // CefRequestHandler
+  bool OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
+                        CefRefPtr<CefFrame> frame,
+                        const CefString& target_url,
+                        WindowOpenDisposition target_disposition,
+                        bool user_gesture) override;
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
                                  TerminationStatus status,
                                  int error_code,
@@ -2263,25 +2295,29 @@ class UBTabClient : public CefClient,
     return browser_id_ != 0 && browser->GetIdentifier() == browser_id_;
   }
 
+  /// Asks the tab (on the next run-loop turn) to open `target_url` in a new tab, if the
+  /// user asked for it and the URL may be opened. Returns true if it asked.
+  bool RequestNewTab(CefRefPtr<CefBrowser> browser,
+                     const CefString& target_url,
+                     WindowOpenDisposition target_disposition,
+                     bool user_gesture);
+
   __weak UBTab* tab_;
   int browser_id_ = 0;  // CEF browser ids start at 1; 0 = not created yet
   IMPLEMENT_REFCOUNTING(UBTabClient);
 };
 ```
 
-- [ ] **Step 5: Replace `UBTabClient.mm`**
+- [ ] **Step 6: Replace `UBTabClient.mm`**
 
 ```objc
 #import "UBTabClient.h"
+#import "UBStrings.h"
 #import "UBTab+Internal.h"
 
 #include "include/cef_parser.h"
 
 namespace {
-NSString* ToNSString(const CefString& value) {
-  return [NSString stringWithUTF8String:value.ToString().c_str()] ?: @"";
-}
-
 /// Only web pages (and a blank page) may be opened from a popup request.
 bool IsAllowedPopupURL(const CefString& url) {
   if (url == "about:blank") {
@@ -2295,6 +2331,24 @@ bool IsAllowedPopupURL(const CefString& url) {
   return scheme == "http" || scheme == "https";
 }
 }  // namespace
+
+bool UBTabClient::RequestNewTab(CefRefPtr<CefBrowser> browser,
+                                const CefString& target_url,
+                                WindowOpenDisposition target_disposition,
+                                bool user_gesture) {
+  if (!user_gesture || target_url.empty() || !IsAllowedPopupURL(target_url) ||
+      !IsOwnBrowser(browser)) {
+    return false;
+  }
+  const BOOL background = target_disposition == CEF_WOD_NEW_BACKGROUND_TAB;
+  NSString* url = ToNSString(target_url);
+  UBTab* tab = tab_;
+  // Not from inside CEF's callback: the new tab creates another browser.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [tab popupRequestedWithURL:url background:background];
+  });
+  return true;
+}
 
 bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
@@ -2312,16 +2366,7 @@ bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
   // Never let CEF create a native popup: by default it would share this client, and a
   // second browser here would break the one-browser-per-tab model. A popup the user
   // asked for becomes a request for a new tab; anything else is just blocked.
-  if (user_gesture && !target_url.empty() && IsAllowedPopupURL(target_url) &&
-      IsOwnBrowser(browser)) {
-    const BOOL background = target_disposition == CEF_WOD_NEW_BACKGROUND_TAB;
-    NSString* url = ToNSString(target_url);
-    UBTab* tab = tab_;
-    // Not from inside CEF's callback: the new tab creates another browser.
-    dispatch_async(dispatch_get_main_queue(), ^{
-      [tab popupRequestedWithURL:url background:background];
-    });
-  }
+  RequestNewTab(browser, target_url, target_disposition, user_gesture);
   return true;  // cancel the native popup
 }
 
@@ -2396,6 +2441,23 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   [tab_ stateChanged];
 }
 
+bool UBTabClient::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
+                                   CefRefPtr<CefFrame> frame,
+                                   const CefString& target_url,
+                                   WindowOpenDisposition target_disposition,
+                                   bool user_gesture) {
+  // ⌘-click and middle-click on a link arrive here, not in OnBeforePopup. Only the
+  // "somewhere else" dispositions become new tabs; anything else navigates this tab.
+  switch (target_disposition) {
+    case CEF_WOD_NEW_FOREGROUND_TAB:
+    case CEF_WOD_NEW_BACKGROUND_TAB:
+    case CEF_WOD_NEW_WINDOW:
+      return RequestNewTab(browser, target_url, target_disposition, user_gesture);
+    default:
+      return false;
+  }
+}
+
 void UBTabClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
                                             TerminationStatus status,
                                             int error_code,
@@ -2409,7 +2471,7 @@ void UBTabClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
 }
 ```
 
-- [ ] **Step 6: Build and run the existing smoke test**
+- [ ] **Step 7: Build and run the existing smoke test**
 
 Run: `make build 2>&1 | grep -E "error|warning:" | grep -v appintents; make smoke`
 Expected:
@@ -2418,11 +2480,11 @@ Expected:
 
 If `@synthesize url = _url;` causes a "property already synthesized" warning, remove that line. The ivar is then synthesized as `_url` automatically, and `mainFrameURLChanged:` still compiles.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add App/Sources/Engine
-git commit -m "feat(engine): graceful close, hidden tabs, focus, zoom, favicons, crash and new-tab requests"
+git commit -m "feat(engine): graceful close, focus, zoom, favicons, crash and new-tab requests"
 ```
 
 ---
@@ -2472,10 +2534,9 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
 
     /// Creates the browser if it doesn't exist yet. Returns false if Chromium could not.
     @discardableResult
-    func load(in profile: UBProfileContext, hidden: Bool) -> Bool {
+    func load(in profile: UBProfileContext) -> Bool {
         if let tab { return !tab.isClosed }
         let tab = UBTab(url: record.url.isEmpty ? "about:blank" : record.url, profile: profile)
-        tab.setHidden(hidden)
         tab.delegate = self
         self.tab = tab
         return !tab.isClosed
@@ -2614,7 +2675,8 @@ final class WindowState: ObservableObject {
         if shouldSelect {
             select(model.id)
         } else {
-            model.load(in: profile, hidden: true)
+            // Loads in the background: its view stays out of the window until selected.
+            model.load(in: profile)
         }
         scheduleSave()
         return model
@@ -2634,14 +2696,12 @@ final class WindowState: ObservableObject {
         guard let model = models[id] else { return }
         if id == selectedID, model.isLoaded { return }
         if let previous = selected, previous.id != id {
-            previous.tab?.setHidden(true)
             previous.touch(now())
         }
         selectedID = id
-        if !model.load(in: profile, hidden: false) {
+        if !model.load(in: profile) {
             NSLog("Usun: could not create a browser for %@", model.url)
         }
-        model.tab?.setHidden(false)
         model.touch(now())
         // Re-render whoever observes the window when the selected tab changes.
         selectedSink = model.objectWillChange.sink { [weak self] _ in
@@ -3395,9 +3455,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunGoBack(_ sender: Any?) { state.selected?.tab?.goBack() }
     @objc func usunGoForward(_ sender: Any?) { state.selected?.tab?.goForward() }
     @objc func usunReload(_ sender: Any?) { state.selected?.tab?.reload() }
-    @objc func usunZoomIn(_ sender: Any?) { state.selected?.tab?.zoomIn() }
-    @objc func usunZoomOut(_ sender: Any?) { state.selected?.tab?.zoomOut() }
-    @objc func usunResetZoom(_ sender: Any?) { state.selected?.tab?.resetZoom() }
+    @objc func usunZoomIn(_ sender: Any?) { state.selected?.tab?.zoom(.zoomIn) }
+    @objc func usunZoomOut(_ sender: Any?) { state.selected?.tab?.zoom(.zoomOut) }
+    @objc func usunResetZoom(_ sender: Any?) { state.selected?.tab?.zoom(.resetZoom) }
 
     @objc func usunSelectTabNumber(_ sender: NSMenuItem) {
         state.selectTab(number: sender.tag)
@@ -3419,9 +3479,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return tab?.canGoBack ?? false
         case #selector(usunGoForward(_:)):
             return tab?.canGoForward ?? false
-        case #selector(usunReload(_:)), #selector(usunZoomIn(_:)), #selector(usunZoomOut(_:)),
-             #selector(usunResetZoom(_:)):
+        case #selector(usunReload(_:)):
             return tab?.isLoaded ?? false
+        case #selector(usunZoomIn(_:)):
+            return tab?.tab?.canZoom(.zoomIn) ?? false
+        case #selector(usunZoomOut(_:)):
+            return tab?.tab?.canZoom(.zoomOut) ?? false
+        case #selector(usunResetZoom(_:)):
+            return tab?.tab?.canZoom(.resetZoom) ?? false
         case #selector(usunReopenClosedTab(_:)):
             return state.canReopenClosedTab
         case #selector(usunNextTab(_:)), #selector(usunPreviousTab(_:)):

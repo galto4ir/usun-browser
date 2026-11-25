@@ -1,6 +1,7 @@
 #import "UBTab+Internal.h"
 #import "UBEngine+Internal.h"
 #import "UBProfileContext+Internal.h"
+#import "UBStrings.h"
 #import "UBTabClient.h"
 
 #include "include/cef_image.h"
@@ -8,11 +9,16 @@
 
 namespace {
 
-/// One zoom step. Chromium zoom levels: scale factor = 1.2 ^ level.
-constexpr double kZoomStep = 0.5;
-
-NSString* ToNSString(const CefString& value) {
-  return [NSString stringWithUTF8String:value.ToString().c_str()] ?: @"";
+cef_zoom_command_t ToCefZoomCommand(UBZoomCommand command) {
+  switch (command) {
+    case UBZoomCommandZoomOut:
+      return CEF_ZOOM_COMMAND_OUT;
+    case UBZoomCommandResetZoom:
+      return CEF_ZOOM_COMMAND_RESET;
+    case UBZoomCommandZoomIn:
+      return CEF_ZOOM_COMMAND_IN;
+  }
+  return CEF_ZOOM_COMMAND_RESET;
 }
 
 /// Favicons are fetched only from the web or inline data, never from local files.
@@ -65,7 +71,6 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   NSString* _pendingURL;
   NSString* _faviconURL;  // icon being shown or downloaded
   BOOL _closing;
-  BOOL _hidden;
 }
 
 @synthesize url = _url;
@@ -100,6 +105,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 
 - (void)loadURL:(NSString*)url {
   if (_browser) {
+    [self clearCrashed];
     _browser->GetMainFrame()->LoadURL(url.UTF8String);
   } else {
     _pendingURL = [url copy];
@@ -107,22 +113,33 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 }
 
 - (void)goBack {
-  if (_browser) _browser->GoBack();
+  if (_browser && _browser->CanGoBack()) {
+    [self clearCrashed];
+    _browser->GoBack();
+  }
 }
 
 - (void)goForward {
-  if (_browser) _browser->GoForward();
+  if (_browser && _browser->CanGoForward()) {
+    [self clearCrashed];
+    _browser->GoForward();
+  }
 }
 
 - (void)reload {
   if (!_browser) {
     return;
   }
+  [self clearCrashed];
+  _browser->Reload();
+}
+
+/// A navigation brings a crashed page back in a new renderer.
+- (void)clearCrashed {
   if (self.isCrashed) {
     self.isCrashed = NO;
     [self stateChanged];
   }
-  _browser->Reload();
 }
 
 - (void)stopLoading {
@@ -153,36 +170,19 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   // Not created yet: browserCreated: closes it as soon as it exists.
 }
 
-- (void)setHidden:(BOOL)hidden {
-  _hidden = hidden;
-  if (_browser) {
-    _browser->GetHost()->WasHidden(hidden);
-  }
-}
-
 - (void)focusPage {
   if (_browser) {
     _browser->GetHost()->SetFocus(true);
   }
 }
 
-- (void)zoomIn {
-  if (_browser) {
-    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
-    host->SetZoomLevel(host->GetZoomLevel() + kZoomStep);
-  }
+- (BOOL)canZoom:(UBZoomCommand)command {
+  return _browser && _browser->GetHost()->CanZoom(ToCefZoomCommand(command));
 }
 
-- (void)zoomOut {
+- (void)zoom:(UBZoomCommand)command {
   if (_browser) {
-    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
-    host->SetZoomLevel(host->GetZoomLevel() - kZoomStep);
-  }
-}
-
-- (void)resetZoom {
-  if (_browser) {
-    _browser->GetHost()->SetZoomLevel(0.0);
+    _browser->GetHost()->Zoom(ToCefZoomCommand(command));
   }
 }
 
@@ -201,9 +201,6 @@ class UBFaviconCallback : public CefDownloadImageCallback {
       pending->GetHost()->CloseBrowser(true);
     });
     return;
-  }
-  if (_hidden) {
-    browser->GetHost()->WasHidden(true);
   }
   if (_pendingURL) {
     _browser->GetMainFrame()->LoadURL(_pendingURL.UTF8String);

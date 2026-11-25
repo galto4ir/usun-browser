@@ -85,7 +85,8 @@ final class WindowState: ObservableObject {
         if shouldSelect {
             select(model.id)
         } else {
-            model.load(in: profile, hidden: true)
+            // Loads in the background: its view stays out of the window until selected.
+            model.load(in: profile)
         }
         scheduleSave()
         return model
@@ -105,14 +106,12 @@ final class WindowState: ObservableObject {
         guard let model = models[id] else { return }
         if id == selectedID, model.isLoaded { return }
         if let previous = selected, previous.id != id {
-            previous.tab?.setHidden(true)
             previous.touch(now())
         }
         selectedID = id
-        if !model.load(in: profile, hidden: false) {
+        if !model.load(in: profile) {
             NSLog("Usun: could not create a browser for %@", model.url)
         }
-        model.tab?.setHidden(false)
         model.touch(now())
         // Re-render whoever observes the window when the selected tab changes.
         selectedSink = model.objectWillChange.sink { [weak self] _ in
