@@ -98,12 +98,18 @@ final class WindowSession: ObservableObject {
     }
 
     /// The profile was deleted: its tabs close without saving. If it was shown, the window
-    /// switches to the first other profile first.
-    func removeProfile(_ id: String) {
-        if current.profileRecord.id == id, let other = profiles.profiles.first(where: { $0.id != id }) {
-            switchTo(other.id)
+    /// first switches to another profile, trying each in turn (those it already shows in
+    /// the background first, as they can't fail). Returns false if it was shown and no
+    /// other profile could be shown: the window is left on a dead state and must close.
+    func removeProfile(_ id: String) -> Bool {
+        var stillShowsAProfile = true
+        if current.profileRecord.id == id {
+            let others = profiles.profiles.map(\.id).filter { $0 != id }
+            let ordered = others.filter { states[$0] != nil } + others.filter { states[$0] == nil }
+            stillShowsAProfile = ordered.contains { switchTo($0) }
         }
         states.removeValue(forKey: id)?.discard()
+        return stillShowsAProfile
     }
 
     /// Saves every profile's tabs and freezes them (window closing or app quitting).

@@ -253,18 +253,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    /// Closes the profile's tabs in every window (without saving), then deletes it.
+    /// Deletes the profile from the store; only then closes its tabs in every window
+    /// (without saving). If the store refuses, nothing changes. A window that showed it
+    /// and can't show any other profile closes (the main window: a fatal alert, then quit).
     private func deleteProfile(_ id: String) {
         guard let profiles = profileManager, profiles.profiles.count > 1 else { return }
-        for controller in windowControllers {
-            withAnimation(.easeInOut(duration: 0.25)) {
-                controller.session.removeProfile(id)
-            }
-        }
         do {
             try profiles.delete(id)
         } catch {
             showWarning("The profile could not be deleted", detail: "\(error)")
+            return
+        }
+        var stranded: [BrowserWindowController] = []
+        for controller in windowControllers {
+            var stillShowsAProfile = true
+            withAnimation(.easeInOut(duration: 0.25)) {
+                stillShowsAProfile = controller.session.removeProfile(id)
+            }
+            if !stillShowsAProfile { stranded.append(controller) }
+        }
+        if stranded.contains(where: { $0.session.isSaved }) {
+            showFatalAlert(
+                "Usun Browser could not open another profile",
+                detail: "The profile was deleted, but no other profile's folder could be opened:\n"
+                    + paths.profilesDirectory.path
+            )
+            return
+        }
+        for controller in stranded {
+            controller.close()
         }
     }
 
