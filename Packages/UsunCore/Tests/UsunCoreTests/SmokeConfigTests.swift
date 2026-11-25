@@ -1,0 +1,42 @@
+import XCTest
+@testable import UsunCore
+
+final class SmokeConfigTests: XCTestCase {
+    private let full = [
+        "USUN_SMOKE_URL": "file:///tmp/smoke.html",
+        "USUN_SMOKE_TITLE": "Usun Smoke OK",
+        "USUN_SMOKE_OUT": "/tmp/out.json",
+    ]
+
+    func testNilWhenNotConfigured() {
+        XCTAssertNil(SmokeConfig(environment: [:]))
+        XCTAssertNil(SmokeConfig(environment: ["USUN_SMOKE_URL": "file:///tmp/x.html"]))
+    }
+
+    func testParsesEnvironment() throws {
+        let config = try XCTUnwrap(SmokeConfig(environment: full))
+        XCTAssertEqual(config.url.absoluteString, "file:///tmp/smoke.html")
+        XCTAssertEqual(config.expectedTitle, "Usun Smoke OK")
+        XCTAssertEqual(config.output.path, "/tmp/out.json")
+        XCTAssertEqual(config.timeout, 30)
+    }
+
+    func testCustomTimeout() throws {
+        var env = full
+        env["USUN_SMOKE_TIMEOUT"] = "5"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).timeout, 5)
+    }
+
+    func testWritesSortedJSON() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var env = full
+        env["USUN_SMOKE_OUT"] = dir.appendingPathComponent("r.json").path
+        let config = try XCTUnwrap(SmokeConfig(environment: env))
+
+        try config.write(.init(ok: true, title: "Usun Smoke OK", url: "file:///tmp/smoke.html", elapsedMs: 42))
+
+        let text = try String(contentsOf: config.output, encoding: .utf8)
+        XCTAssertEqual(text, #"{"elapsedMs":42,"ok":true,"title":"Usun Smoke OK","url":"file:\/\/\/tmp\/smoke.html"}"#)
+    }
+}
