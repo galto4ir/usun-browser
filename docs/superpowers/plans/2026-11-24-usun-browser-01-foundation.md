@@ -2512,6 +2512,15 @@ if pgrep -fl "$APP/Contents/Frameworks/Usun Browser Helper" >&2; then
   exit 1
 fi
 grep -q '"ok":true' "$OUT"
+
+# Pages also load in an in-memory profile, so check that Chromium really stored the
+# profile on disk ("Preferences" is written only for an on-disk profile).
+PROFILE="$WORK/data/Profiles/personal"
+if [ ! -f "$PROFILE/Preferences" ]; then
+  echo "Profile was not persisted (in-memory profile?)" >&2
+  ls -la "$PROFILE" >&2 2>/dev/null || echo "($PROFILE does not exist)" >&2
+  exit 1
+fi
 echo "SMOKE PASS"
 ```
 
@@ -2624,6 +2633,6 @@ git commit -m "docs: README with build steps and architecture"
 ## Done when
 
 - `make test`: 26 core tests pass.
-- `make smoke`: prints `SMOKE PASS`, which proves CEF starts, the sandboxed renderer runs JavaScript and quitting leaves no helper processes behind.
+- `make smoke`: prints `SMOKE PASS`, which proves CEF starts, the sandboxed renderer runs JavaScript, the profile is stored on disk (not in memory) and quitting leaves no helper processes behind.
 - `make run`: a Usun-styled window browses the web, and the address field resolves URLs and searches.
 - All 7 manual checks in Task 8, Step 10 pass.

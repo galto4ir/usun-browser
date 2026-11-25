@@ -51,4 +51,13 @@ if pgrep -fl "$APP/Contents/Frameworks/Usun Browser Helper" >&2; then
   exit 1
 fi
 grep -q '"ok":true' "$OUT"
+
+# Pages also load in an in-memory profile, so check that Chromium really stored the
+# profile on disk ("Preferences" is written only for an on-disk profile).
+PROFILE="$WORK/data/Profiles/personal"
+if [ ! -f "$PROFILE/Preferences" ]; then
+  echo "Profile was not persisted (in-memory profile?)" >&2
+  ls -la "$PROFILE" >&2 2>/dev/null || echo "($PROFILE does not exist)" >&2
+  exit 1
+fi
 echo "SMOKE PASS"
