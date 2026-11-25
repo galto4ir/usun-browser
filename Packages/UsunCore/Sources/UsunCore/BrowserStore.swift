@@ -204,16 +204,45 @@ public final class BrowserStore {
     }
 
     /// Deletes a profile with its tabs (open and archived, by ON DELETE CASCADE) and its
-    /// settings. Its Chromium folder is removed separately, at the next launch
-    /// (`AppPaths.orphanProfileFolders`).
+    /// settings, and records its id in `pendingProfileDeletions` in the same transaction:
+    /// its Chromium folder is removed at the next launch, and only because of that record
+    /// (`AppPaths.profileFoldersToRemove`). Throws `noSuchProfile`, changing nothing, if
+    /// there is no such profile.
     public func deleteProfile(id: String) throws {
         try database.transaction {
             try database.query("DELETE FROM profiles WHERE id = ?", [.text(id)])
+            guard database.changes == 1 else { throw BrowserStoreError.noSuchProfile(id) }
             try setSetting(SettingKey.selectedTab(profileID: id), to: nil)
             if try setting(SettingKey.currentProfile) == id {
                 try setSetting(SettingKey.currentProfile, to: nil)
             }
+            var pending = try pendingProfileDeletions()
+            if !pending.contains(id) { pending.append(id) }
+            try setPendingProfileDeletions(pending)
         }
+    }
+
+    /// Ids of deleted profiles whose folders haven't been removed yet, oldest first.
+    /// An unreadable value counts as none (so nothing is removed).
+    public func pendingProfileDeletions() throws -> [String] {
+        guard let value = try setting(SettingKey.pendingProfileDeletions) else { return [] }
+        guard let ids = try? JSONDecoder().decode([String].self, from: Data(value.utf8)) else {
+            NSLog("Usun: ignored an unreadable %@ setting", SettingKey.pendingProfileDeletions)
+            return []
+        }
+        return ids
+    }
+
+    /// Forgets `ids` (their folders are gone) and keeps the other pending deletions.
+    public func clearPendingProfileDeletions(_ ids: Set<String>) throws {
+        try database.transaction {
+            try setPendingProfileDeletions(try pendingProfileDeletions().filter { !ids.contains($0) })
+        }
+    }
+
+    private func setPendingProfileDeletions(_ ids: [String]) throws {
+        let value = ids.isEmpty ? nil : String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+        try setSetting(SettingKey.pendingProfileDeletions, to: value)
     }
 
     /// The profiles, after creating the first one ("Personal") if there are none.

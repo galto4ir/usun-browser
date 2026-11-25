@@ -66,9 +66,10 @@ final class ProfileManager: ObservableObject {
         }
     }
 
-    /// Deletes a profile with its tabs and settings. Windows must have closed its tabs
-    /// first. Its folder is removed at the next launch (`removeOrphanFolders`), once
-    /// Chromium has let go of its files. The last profile can't be deleted.
+    /// Deletes a profile with its tabs and settings, and records it for folder removal.
+    /// If this throws nothing changed. On success the caller closes the profile's tabs in
+    /// every window. Its folder is removed at the next launch (`removeDeletedProfileFolders`),
+    /// once Chromium has let go of its files. The last profile can't be deleted.
     func delete(_ id: String) throws {
         precondition(profiles.count > 1, "the last profile can't be deleted")
         try store.deleteProfile(id: id)
@@ -76,16 +77,48 @@ final class ProfileManager: ObservableObject {
         contexts[id] = nil
     }
 
-    /// Removes the folders of deleted profiles. Call at launch, before any context exists.
-    func removeOrphanFolders() {
+    /// Removes the folders of profiles deleted earlier (only those `BrowserStore.deleteProfile`
+    /// recorded; never a folder just because its profile has no row), then forgets them.
+    /// Call at launch, before any context exists.
+    func removeDeletedProfileFolders() {
         let files = FileManager.default
-        let names = (try? files.contentsOfDirectory(atPath: paths.profilesDirectory.path)) ?? []
-        for name in AppPaths.orphanProfileFolders(existingIDs: Set(profiles.map(\.id)), folderNames: names) {
+        let pending: [String]
+        do {
+            pending = try store.pendingProfileDeletions()
+        } catch {
+            NSLog("Usun: could not read the deleted profiles: %@", "\(error)")
+            return
+        }
+        guard !pending.isEmpty else { return }
+        let names: [String]
+        if files.fileExists(atPath: paths.profilesDirectory.path) {
+            do {
+                names = try files.contentsOfDirectory(atPath: paths.profilesDirectory.path)
+            } catch {
+                NSLog("Usun: could not list %@: %@", paths.profilesDirectory.path, "\(error)")
+                return
+            }
+        } else {
+            names = []
+        }
+        let toRemove = AppPaths.profileFoldersToRemove(
+            pendingDeletions: pending, existingIDs: Set(profiles.map(\.id)), folderNames: names
+        )
+        // Settled: no folder left to remove (removed now, already gone, or the id is a live
+        // profile's and must never be removed). A folder that couldn't be removed stays pending.
+        var settled = Set(pending).subtracting(toRemove)
+        for name in toRemove {
             do {
                 try files.removeItem(at: paths.profilesDirectory.appendingPathComponent(name, isDirectory: true))
+                settled.insert(name)
             } catch {
                 NSLog("Usun: could not remove the folder of a deleted profile %@: %@", name, "\(error)")
             }
+        }
+        do {
+            try store.clearPendingProfileDeletions(settled)
+        } catch {
+            NSLog("Usun: could not forget the removed profile folders: %@", "\(error)")
         }
     }
 

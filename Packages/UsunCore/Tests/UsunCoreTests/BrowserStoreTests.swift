@@ -93,6 +93,58 @@ final class BrowserStoreTests: XCTestCase {
         XCTAssertEqual(try store.setting(SettingKey.selectedTab(profileID: "personal")), "mine")
     }
 
+    func testDeleteProfileRecordsItForFolderRemoval() throws {
+        let store = try storeWithTwoProfiles()
+        try store.insertProfile(ProfileRecord(id: "p-00000two", name: "Two", icon: "⚡", color: "#f5a524", position: 2))
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+
+        try store.deleteProfile(id: "p-0000work")
+        try store.deleteProfile(id: "p-00000two")
+
+        XCTAssertEqual(try store.pendingProfileDeletions(), ["p-0000work", "p-00000two"])
+    }
+
+    func testDeletingAnUnknownProfileThrowsAndRecordsNothing() throws {
+        let store = try storeWithTwoProfiles()
+        XCTAssertThrowsError(try store.deleteProfile(id: "p-nobody00")) { error in
+            XCTAssertEqual(error as? BrowserStoreError, .noSuchProfile("p-nobody00"))
+        }
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+        XCTAssertEqual(try store.profiles().count, 2)
+    }
+
+    func testAFailedDeleteRecordsNoPendingDeletion() throws {
+        let store = try storeWithTwoProfiles()
+        // Make the settings write fail inside deleteProfile's transaction.
+        try store.database.execute("""
+            CREATE TRIGGER no_tombstones BEFORE INSERT ON settings
+            WHEN NEW.key = '\(SettingKey.pendingProfileDeletions)'
+            BEGIN SELECT RAISE(ABORT, 'refused'); END;
+            """)
+        XCTAssertThrowsError(try store.deleteProfile(id: "p-0000work"))
+        XCTAssertEqual(try store.profiles().map(\.id), ["personal", "p-0000work"], "the delete rolled back")
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+    }
+
+    func testClearingPendingDeletionsKeepsTheOthers() throws {
+        let store = try storeWithTwoProfiles()
+        try store.insertProfile(ProfileRecord(id: "p-00000two", name: "Two", icon: "⚡", color: "#f5a524", position: 2))
+        try store.deleteProfile(id: "p-0000work")
+        try store.deleteProfile(id: "p-00000two")
+
+        try store.clearPendingProfileDeletions(["p-0000work", "p-notthere"])
+        XCTAssertEqual(try store.pendingProfileDeletions(), ["p-00000two"])
+        try store.clearPendingProfileDeletions(["p-00000two"])
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+        XCTAssertNil(try store.setting(SettingKey.pendingProfileDeletions))
+    }
+
+    func testAResetStoreHasNoPendingDeletions() throws {
+        // A reset database knows nothing about deleted profiles, so no folder is removed.
+        let store = try makeStore()
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+    }
+
     func testSchemaV2RecolorsTheDefaultAmberFirstProfileOnly() throws {
         let db = try Database(path: ":memory:")
         do {

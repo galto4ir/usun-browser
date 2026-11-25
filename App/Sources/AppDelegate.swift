@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         // Folders of profiles deleted last time (Chromium had them open then).
-        profiles.removeOrphanFolders()
+        profiles.removeDeletedProfileFolders()
         profileManager = profiles
 
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)

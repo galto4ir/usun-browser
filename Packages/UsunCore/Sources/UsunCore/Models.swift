@@ -98,4 +98,8 @@ public enum SettingKey {
 
     /// The profile the main window shows (restored at launch).
     public static let currentProfile = "currentProfile"
+
+    /// Ids of deleted profiles whose folders are still on disk (a JSON array), removed at
+    /// the next launch. See `BrowserStore.deleteProfile` and `AppPaths.profileFoldersToRemove`.
+    public static let pendingProfileDeletions = "pendingProfileDeletions"
 }

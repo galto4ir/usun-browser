@@ -109,6 +109,14 @@ if want profiles; then
     echo "No p-* profile folder after profiles-write" >&2
     exit 1
   fi
+  work_folders=$(cd "$WORK/profiles/Profiles" && ls -d p-*)
   run_app profiles-check smoke.html profiles-check "Usun Tab Two" "$WORK/profiles" tab-two.html
+  # The launch cleanup removes only deleted profiles' folders: a live profile's must stay.
+  for folder in $work_folders; do
+    if [ ! -d "$WORK/profiles/Profiles/$folder" ]; then
+      echo "Profile folder $folder was removed by the relaunch" >&2
+      exit 1
+    fi
+  done
 fi
 echo "SMOKE PASS"
