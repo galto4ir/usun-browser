@@ -23,17 +23,45 @@ final class AppPathsTests: XCTestCase {
     func testChildPathsLiveInsideRoot() {
         let paths = AppPaths(root: URL(fileURLWithPath: "/r", isDirectory: true))
         XCTAssertEqual(paths.profilesDirectory.path, "/r/Profiles")
-        XCTAssertEqual(paths.profileDirectory(id: "default").path, "/r/Profiles/default")
+        XCTAssertEqual(paths.profileDirectory(id: "personal").path, "/r/Profiles/personal")
         XCTAssertEqual(paths.database.path, "/r/app.sqlite")
         XCTAssertEqual(paths.cefLog.path, "/r/cef.log")
     }
 
+    func testCEFRootIsTheProfilesFolder() {
+        let paths = AppPaths(root: URL(fileURLWithPath: "/r", isDirectory: true))
+        XCTAssertEqual(paths.cefRootCachePath.path, "/r/Profiles")
+        // CEF only persists a profile whose folder is a direct child of its root.
+        XCTAssertEqual(
+            paths.profileDirectory(id: "personal").deletingLastPathComponent().path,
+            paths.cefRootCachePath.path
+        )
+    }
+
     func testProfileIDValidation() {
-        for ok in ["default", "A1_b-2", UUID().uuidString, String(repeating: "a", count: 64)] {
+        for ok in ["personal", "work", "A1_b-2", "profiles", "profile_x", "defaults", UUID().uuidString, String(repeating: "a", count: 64)] {
             XCTAssertTrue(AppPaths.isValidProfileID(ok), ok)
         }
         for bad in ["", "../x", "a/b", ".", "a b", "münchen", String(repeating: "a", count: 65)] {
             XCTAssertFalse(AppPaths.isValidProfileID(bad), bad)
+        }
+    }
+
+    func testChromiumFolderNamesAreReserved() {
+        let reserved = [
+            "default", "Default", "DEFAULT", "guest", "System",
+            "Profile1", "profile-2", "PROFILE-10",
+            "Dictionaries", "Variations", "BrowserMetrics", "Crashpad",
+            "ShaderCache", "GrShaderCache", "GraphiteDawnCache", "SODA",
+            "component_crx_cache", "extensions_crx_cache", "segmentation_platform",
+            "optimization_guide_model_store", "hyphen-data", "OnDeviceHeadSuggestModel",
+            "CertificateRevocation", "ChromeFeatureState", "GPUPersistentCache",
+            "NativeMessagingHosts", "OptGuidePredictionModels", "OptimizationGuideModelsManifest",
+            // Contain spaces, so already rejected by the character rule.
+            "System Profile", "Guest Profile", "Profile 1", "Safe Browsing",
+        ]
+        for id in reserved {
+            XCTAssertFalse(AppPaths.isValidProfileID(id), id)
         }
     }
 }

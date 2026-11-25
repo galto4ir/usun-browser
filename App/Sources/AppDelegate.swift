@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func engineDidBecomeReady() {
         // Plan 2 replaces this single profile with the ProfileStore.
         // Not "default": Chromium keeps its own "Default" profile in the same folder,
-        // and APFS is case-insensitive.
+        // and APFS is case-insensitive (AppPaths.isValidProfileID rejects it).
         let profile = UBProfileContext(cachePath: paths.profileDirectory(id: "personal").path)
         self.profile = profile
 

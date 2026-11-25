@@ -18,7 +18,7 @@ app.delegate = delegate
 // 3. Start CEF; windows open once its context is ready.
 //    CEF's root is the Profiles folder: Chromium only gives a profile its own disk storage
 //    when its folder is a direct child of the root (otherwise it silently goes in-memory).
-let started = UBEngine.start(withRootCachePath: paths.profilesDirectory.path, logFile: paths.cefLog.path) {
+let started = UBEngine.start(withRootCachePath: paths.cefRootCachePath.path, logFile: paths.cefLog.path) {
     delegate.engineDidBecomeReady()
 }
 guard started else {

@@ -1,7 +1,8 @@
 import Foundation
 
 /// Where Usun Browser keeps its data on disk.
-/// Everything lives under one root so CEF's `root_cache_path` can contain every profile.
+/// App data (database, CEF log) lives in `root`; each profile is a folder in `Profiles/`,
+/// which is also CEF's `root_cache_path` (see `cefRootCachePath`).
 public struct AppPaths: Sendable, Equatable {
     public static let appFolderName = "Usun Browser"
     /// Environment variable that moves all data elsewhere (used by tests and the smoke test).
@@ -27,11 +28,39 @@ public struct AppPaths: Sendable, Equatable {
         root.appendingPathComponent("Profiles", isDirectory: true)
     }
 
-    /// Profile ids become directory names, so only a safe subset is allowed.
+    /// CEF's `root_cache_path`. CEF only stores a profile on disk when the profile's folder
+    /// is a direct child of this path (otherwise the profile silently stays in memory),
+    /// so profiles live in `Profiles/` and the root is `Profiles/` itself.
+    public var cefRootCachePath: URL { profilesDirectory }
+
+    /// Folder names Chromium itself uses inside `cefRootCachePath` (lowercased; APFS
+    /// compares names case-insensitively). Names with spaces ("System Profile",
+    /// "Safe Browsing", ...) can't collide because ids never contain spaces.
+    static let reservedProfileIDs: Set<String> = [
+        "default", "guest", "system",
+        "dictionaries", "variations", "browsermetrics", "crashpad",
+        "shadercache", "grshadercache", "graphitedawncache", "soda",
+        "component_crx_cache", "extensions_crx_cache", "segmentation_platform",
+        "optimization_guide_model_store", "hyphen-data", "ondeviceheadsuggestmodel",
+        "certificaterevocation", "chromefeaturestate", "gpupersistentcache",
+        "nativemessaginghosts", "optguidepredictionmodels", "optimizationguidemodelsmanifest",
+    ]
+
+    /// Profile ids become directory names, so only a safe subset is allowed:
+    /// 1–64 characters from `[A-Za-z0-9_-]`, not one of Chromium's own folder names,
+    /// and not shaped like Chromium's multi-profile folders ("Profile 1", "Profile-2", ...).
     public static func isValidProfileID(_ id: String) -> Bool {
-        !id.isEmpty && id.utf8.count <= 64 && id.utf8.allSatisfy { b in
+        guard !id.isEmpty, id.utf8.count <= 64, id.utf8.allSatisfy({ b in
             (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x2D || b == 0x5F
+        }) else { return false }
+        let lower = id.lowercased()
+        if reservedProfileIDs.contains(lower) { return false }
+        if lower.hasPrefix("profile") {
+            var rest = lower.dropFirst("profile".count)
+            if rest.first == "-" { rest = rest.dropFirst() }
+            if !rest.isEmpty && rest.allSatisfy({ $0.isASCII && $0.isNumber }) { return false }
         }
+        return true
     }
 
     public func profileDirectory(id: String) -> URL {

@@ -308,17 +308,45 @@ final class AppPathsTests: XCTestCase {
     func testChildPathsLiveInsideRoot() {
         let paths = AppPaths(root: URL(fileURLWithPath: "/r", isDirectory: true))
         XCTAssertEqual(paths.profilesDirectory.path, "/r/Profiles")
-        XCTAssertEqual(paths.profileDirectory(id: "default").path, "/r/Profiles/default")
+        XCTAssertEqual(paths.profileDirectory(id: "personal").path, "/r/Profiles/personal")
         XCTAssertEqual(paths.database.path, "/r/app.sqlite")
         XCTAssertEqual(paths.cefLog.path, "/r/cef.log")
     }
 
+    func testCEFRootIsTheProfilesFolder() {
+        let paths = AppPaths(root: URL(fileURLWithPath: "/r", isDirectory: true))
+        XCTAssertEqual(paths.cefRootCachePath.path, "/r/Profiles")
+        // CEF only persists a profile whose folder is a direct child of its root.
+        XCTAssertEqual(
+            paths.profileDirectory(id: "personal").deletingLastPathComponent().path,
+            paths.cefRootCachePath.path
+        )
+    }
+
     func testProfileIDValidation() {
-        for ok in ["default", "A1_b-2", UUID().uuidString, String(repeating: "a", count: 64)] {
+        for ok in ["personal", "work", "A1_b-2", "profiles", "profile_x", "defaults", UUID().uuidString, String(repeating: "a", count: 64)] {
             XCTAssertTrue(AppPaths.isValidProfileID(ok), ok)
         }
         for bad in ["", "../x", "a/b", ".", "a b", "münchen", String(repeating: "a", count: 65)] {
             XCTAssertFalse(AppPaths.isValidProfileID(bad), bad)
+        }
+    }
+
+    func testChromiumFolderNamesAreReserved() {
+        let reserved = [
+            "default", "Default", "DEFAULT", "guest", "System",
+            "Profile1", "profile-2", "PROFILE-10",
+            "Dictionaries", "Variations", "BrowserMetrics", "Crashpad",
+            "ShaderCache", "GrShaderCache", "GraphiteDawnCache", "SODA",
+            "component_crx_cache", "extensions_crx_cache", "segmentation_platform",
+            "optimization_guide_model_store", "hyphen-data", "OnDeviceHeadSuggestModel",
+            "CertificateRevocation", "ChromeFeatureState", "GPUPersistentCache",
+            "NativeMessagingHosts", "OptGuidePredictionModels", "OptimizationGuideModelsManifest",
+            // Contain spaces, so already rejected by the character rule.
+            "System Profile", "Guest Profile", "Profile 1", "Safe Browsing",
+        ]
+        for id in reserved {
+            XCTAssertFalse(AppPaths.isValidProfileID(id), id)
         }
     }
 }
@@ -335,7 +363,8 @@ Expected: a compile error, `cannot find 'AppPaths' in scope`.
 import Foundation
 
 /// Where Usun Browser keeps its data on disk.
-/// Everything lives under one root so CEF's `root_cache_path` can contain every profile.
+/// App data (database, CEF log) lives in `root`; each profile is a folder in `Profiles/`,
+/// which is also CEF's `root_cache_path` (see `cefRootCachePath`).
 public struct AppPaths: Sendable, Equatable {
     public static let appFolderName = "Usun Browser"
     /// Environment variable that moves all data elsewhere (used by tests and the smoke test).
@@ -361,11 +390,39 @@ public struct AppPaths: Sendable, Equatable {
         root.appendingPathComponent("Profiles", isDirectory: true)
     }
 
-    /// Profile ids become directory names, so only a safe subset is allowed.
+    /// CEF's `root_cache_path`. CEF only stores a profile on disk when the profile's folder
+    /// is a direct child of this path (otherwise the profile silently stays in memory),
+    /// so profiles live in `Profiles/` and the root is `Profiles/` itself.
+    public var cefRootCachePath: URL { profilesDirectory }
+
+    /// Folder names Chromium itself uses inside `cefRootCachePath` (lowercased; APFS
+    /// compares names case-insensitively). Names with spaces ("System Profile",
+    /// "Safe Browsing", ...) can't collide because ids never contain spaces.
+    static let reservedProfileIDs: Set<String> = [
+        "default", "guest", "system",
+        "dictionaries", "variations", "browsermetrics", "crashpad",
+        "shadercache", "grshadercache", "graphitedawncache", "soda",
+        "component_crx_cache", "extensions_crx_cache", "segmentation_platform",
+        "optimization_guide_model_store", "hyphen-data", "ondeviceheadsuggestmodel",
+        "certificaterevocation", "chromefeaturestate", "gpupersistentcache",
+        "nativemessaginghosts", "optguidepredictionmodels", "optimizationguidemodelsmanifest",
+    ]
+
+    /// Profile ids become directory names, so only a safe subset is allowed:
+    /// 1–64 characters from `[A-Za-z0-9_-]`, not one of Chromium's own folder names,
+    /// and not shaped like Chromium's multi-profile folders ("Profile 1", "Profile-2", ...).
     public static func isValidProfileID(_ id: String) -> Bool {
-        !id.isEmpty && id.utf8.count <= 64 && id.utf8.allSatisfy { b in
+        guard !id.isEmpty, id.utf8.count <= 64, id.utf8.allSatisfy({ b in
             (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x2D || b == 0x5F
+        }) else { return false }
+        let lower = id.lowercased()
+        if reservedProfileIDs.contains(lower) { return false }
+        if lower.hasPrefix("profile") {
+            var rest = lower.dropFirst("profile".count)
+            if rest.first == "-" { rest = rest.dropFirst() }
+            if !rest.isEmpty && rest.allSatisfy({ $0.isASCII && $0.isNumber }) { return false }
         }
+        return true
     }
 
     public func profileDirectory(id: String) -> URL {
@@ -386,7 +443,7 @@ public struct AppPaths: Sendable, Equatable {
 - [ ] **Step 5: Run the tests to verify they pass**
 
 Run: `swift test --filter AppPathsTests`
-Expected: `Executed 4 tests, with 0 failures`
+Expected: `Executed 7 tests, with 0 failures`
 
 - [ ] **Step 6: Commit**
 
@@ -733,7 +790,7 @@ public struct SmokeConfig: Sendable, Equatable {
 - [ ] **Step 4: Run the full core test suite**
 
 Run: `swift test`
-Expected: `Executed 26 tests, with 0 failures`
+Expected: `Executed 28 tests, with 0 failures`
 
 - [ ] **Step 5: Commit**
 
@@ -2233,7 +2290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func engineDidBecomeReady() {
         // Plan 2 replaces this single profile with the ProfileStore.
         // Not "default": Chromium keeps its own "Default" profile in the same folder,
-        // and APFS is case-insensitive.
+        // and APFS is case-insensitive (AppPaths.isValidProfileID rejects it).
         let profile = UBProfileContext(cachePath: paths.profileDirectory(id: "personal").path)
         self.profile = profile
 
@@ -2339,7 +2396,7 @@ app.delegate = delegate
 // 3. Start CEF; windows open once its context is ready.
 //    CEF's root is the Profiles folder: Chromium only gives a profile its own disk storage
 //    when its folder is a direct child of the root (otherwise it silently goes in-memory).
-let started = UBEngine.start(withRootCachePath: paths.profilesDirectory.path, logFile: paths.cefLog.path) {
+let started = UBEngine.start(withRootCachePath: paths.cefRootCachePath.path, logFile: paths.cefLog.path) {
     delegate.engineDidBecomeReady()
 }
 guard started else {
@@ -2555,7 +2612,7 @@ included**. See [TRADEMARKS.md](TRADEMARKS.md).
 - [ ] **Step 2: Run the full check and commit**
 
 Run: `make test && make smoke`
-Expected: `Executed 26 tests, with 0 failures` and then `SMOKE PASS`.
+Expected: `Executed 28 tests, with 0 failures` and then `SMOKE PASS`.
 
 ```bash
 git add README.md
