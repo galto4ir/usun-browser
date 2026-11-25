@@ -7,7 +7,7 @@ enum MainMenu {
 
         let app = submenu(in: main, title: "Usun Browser")
         app.addItem(withTitle: "About Usun Browser",
-                    action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+                    action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Usun Browser", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Hide Others",

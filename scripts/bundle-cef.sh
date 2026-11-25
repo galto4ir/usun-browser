@@ -51,4 +51,7 @@ for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   plutil -replace CFBundleIdentifier -string "$bundle_id" "$dst/Contents/Info.plist"
   codesign --force --sign - --timestamp=none "$dst"
 done
+# Chromium's third-party license notices, linked from the About window.
+cp "${SRCROOT}/vendor/cef/CREDITS.html" "$APP/Contents/Resources/Chromium Credits.html"
+
 echo "Bundled CEF framework and 5 helpers into $APP"

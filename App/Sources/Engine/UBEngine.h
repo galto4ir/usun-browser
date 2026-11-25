@@ -41,6 +41,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Shuts CEF down. Call after runMessageLoop returns.
 + (void)shutdown;
 
+/// Chromium version this build embeds, e.g. "158.0.8127.18" (for the About window).
+@property(class, nonatomic, readonly, copy) NSString* chromiumVersion;
+
+/// CEF version this build embeds, e.g. "158.0.3".
+@property(class, nonatomic, readonly, copy) NSString* cefVersion;
+
 @end
 
 NS_ASSUME_NONNULL_END

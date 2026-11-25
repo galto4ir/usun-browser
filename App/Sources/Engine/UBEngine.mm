@@ -6,6 +6,7 @@
 #include <string>
 
 #include "include/cef_app.h"
+#include "include/cef_version.h"
 #include "include/wrapper/cef_library_loader.h"
 
 namespace {
@@ -90,6 +91,16 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 }  // namespace
 
 @implementation UBEngine
+
++ (NSString*)chromiumVersion {
+  return [NSString stringWithFormat:@"%d.%d.%d.%d", CHROME_VERSION_MAJOR, CHROME_VERSION_MINOR,
+                                    CHROME_VERSION_BUILD, CHROME_VERSION_PATCH];
+}
+
++ (NSString*)cefVersion {
+  return [NSString stringWithFormat:@"%d.%d.%d", CEF_VERSION_MAJOR, CEF_VERSION_MINOR,
+                                    CEF_VERSION_PATCH];
+}
 
 + (BOOL)loadLibrary {
   g_library_loader = std::make_unique<CefScopedLibraryLoader>();

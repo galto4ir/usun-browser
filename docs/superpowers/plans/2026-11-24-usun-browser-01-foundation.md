@@ -33,7 +33,7 @@ CEF is the prebuilt 158.0.3 minimal distribution. It is downloaded and checked a
 | 3 | Command bar, history and bookmarks | History and bookmarks stores (FTS5), the ⌘T/⌘L command bar with ranking and commands, search engine setting. **Address resolution follow-ups from the Task 2–4 review:** check TLDs against a bundled IANA list (`node.js` becomes a search), IPv6 `[::1]:8080`, trailing dot, `intranet:8080`, spaces in paths, `/abs/path` to `file://`, `view-source:` inner scheme, `mailto:` and internal `usun://` pages, `SearchEngine` in its own file |
 | 4 | Split view | ⌘D/⌘⇧D, 2–4 panes, dividers, grouped sidebar item, pane focus |
 | 5 | Importer | Arc, Chromium-family and Firefox readers, cookie decryption, import UI and summary |
-| 6 | Polish | EN/МН localization, error and crash pages, stress test, About window, README; NetLog idle test proving no calls home; permission and download handlers; session-cookie persistence tied to a restore setting; Developer ID signing, hardened runtime, notarization (sign Libraries/*.dylib, real identity in bundle-cef.sh), CEF SHA-256 pin, CONFIG var for Release |
+| 6 | Polish | EN/МН localization, error and crash pages, stress test, README (About window done early, 2026-11-25); NetLog idle test proving no calls home; permission and download handlers; session-cookie persistence tied to a restore setting; Developer ID signing, hardened runtime, notarization (sign Libraries/*.dylib, real identity in bundle-cef.sh), CEF SHA-256 pin, CONFIG var for Release |
 
 Each plan ends with an app that works.
 

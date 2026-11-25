@@ -23,6 +23,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openFirstWindowIfReady()
     }
 
+    /// "About Usun Browser" menu item (reached through the responder chain).
+    @objc func showAbout(_ sender: Any?) {
+        AboutWindowController.shared.show()
+    }
+
     /// Called by UBEngine once CEF's context is ready; only now may tabs be created.
     func engineDidBecomeReady() {
         engineIsReady = true
