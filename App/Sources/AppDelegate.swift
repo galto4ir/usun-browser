@@ -225,9 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 try profiles.update(record)
             } else {
                 let created = try profiles.create(name: name, icon: icon, color: color)
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    _ = controller?.session.switchTo(created.id)
-                }
+                controller?.switchProfile(to: created.id)
             }
         } catch {
             showWarning("The profile could not be saved", detail: "\(error)")

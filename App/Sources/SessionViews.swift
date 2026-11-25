@@ -1,59 +1,110 @@
 import SwiftUI
 import UsunCore
 
-/// The window frame, tinted with the shown profile's color (the tint fades on a switch).
+/// The window frame, tinted with the shown profile's color; during a profile slide the
+/// tint blends toward the profile coming in.
 struct SessionBackground: View {
-    @ObservedObject var session: WindowSession
-    @ObservedObject var profiles: ProfileManager
+    @ObservedObject var slide: ProfileSlide
 
     var body: some View {
-        ProfileBackground(accent: Color(profileHex: session.currentProfile.color))
-            .animation(.easeInOut(duration: 0.3), value: session.currentProfile.color)
+        SlideTint(slide: slide, fadesBase: false) { ProfileBackground(accent: $0) }
     }
 }
 
 /// A window's sidebar: one rounded translucent panel, tinted with the shown profile's
-/// color and lightly grained, holding the profile's tabs (sliding in from the side on a
-/// switch) above the row of profile icons. Under the panel lies the same tint as the
-/// window frame, so the sidebar can also slide out over the page while it is hidden.
+/// color and lightly grained, holding the profile's tabs above the row of profile icons.
+/// On a profile switch the tabs slide sideways with the neighbour's sidebar beside them
+/// (ProfileSlide). Under the panel lies the same tint as the window frame, so the
+/// sidebar can also slide out over the page while it is hidden.
 struct SessionSidebar: View {
-    @ObservedObject var session: WindowSession
-    @ObservedObject var profiles: ProfileManager
+    @ObservedObject var slide: ProfileSlide
     let onNewProfile: () -> Void
     let onEditProfile: (String) -> Void
     let onDeleteProfile: (String) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var session: WindowSession { slide.session }
+
     var body: some View {
-        let accent = Color(profileHex: session.currentProfile.color)
         VStack(spacing: 0) {
-            ZStack {
-                SidebarView(
-                    state: session.current,
-                    profile: session.currentProfile,
-                    onEditProfile: { onEditProfile(session.current.profileRecord.id) }
-                )
-                .id(session.current.profileRecord.id)
-                .transition(.push(from: session.slideEdge))
+            GeometryReader { proxy in
+                let width = proxy.size.width
+                ZStack(alignment: .topLeading) {
+                    if !reduceMotion {
+                        peek(.leading, x: (slide.position - 1) * width)
+                        peek(.trailing, x: (slide.position + 1) * width)
+                    }
+                    SidebarView(
+                        state: session.current,
+                        profile: session.currentProfile,
+                        onEditProfile: { onEditProfile(session.current.profileRecord.id) }
+                    )
+                    .id(session.current.profileRecord.id)
+                    .transition(reduceMotion ? .opacity : .identity)
+                    .offset(x: slide.position * width)
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
 
             ProfileBar(
-                profiles: profiles,
+                profiles: session.profiles,
                 currentID: session.current.profileRecord.id,
-                onSelect: { id in
-                    withAnimation(.easeInOut(duration: 0.25)) { _ = session.switchTo(id) }
-                },
+                onSelect: { slide.show($0) },
                 onNew: onNewProfile,
                 onEdit: onEditProfile,
                 onDelete: onDeleteProfile
             )
         }
-        .background(SidebarPanel(accent: accent))
+        .background(SlideTint(slide: slide, fadesBase: true) { SidebarPanel(accent: $0) })
         .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
         .padding(Theme.contentInset)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-        .background(ProfileBackground(accent: accent))
+        .background(SlideTint(slide: slide, fadesBase: false) { ProfileBackground(accent: $0) })
+        .coordinateSpace(name: sidebarCoordinateSpace)
+        .onPreferenceChange(SwipeExclusionKey.self) { slide.swipeExclusions = $0 }
+    }
+
+    /// The neighbour's still sidebar on `side`, `x` points from the shown one's place.
+    /// The frame that moves is always there, so a click's slide starts beside the panel;
+    /// the picture inside is drawn only while it can be seen.
+    private func peek(_ side: ProfileSlide.Side, x: CGFloat) -> some View {
+        ZStack {
+            if let id = slide.neighbour(side), slide.weight(side) > 0 {
+                SidebarPeek(snapshot: slide.peek(id))
+                    .transition(.identity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .offset(x: x)
+    }
+}
+
+/// A tint layer in the shown profile's color, with the neighbours' colors over it as
+/// far as they have slid in. `fadesBase` fades the base out as they come in (for
+/// translucent layers, so a fully slid-in neighbour looks exactly like itself).
+struct SlideTint<Layer: View>: View {
+    @ObservedObject var slide: ProfileSlide
+    let fadesBase: Bool
+    @ViewBuilder let layer: (Color) -> Layer
+
+    var body: some View {
+        let leading = slide.weight(.leading)
+        let trailing = slide.weight(.trailing)
+        ZStack {
+            // A new id on a switch: with Reduce Motion the switch is animated, and the old
+            // tint cross-fades into the new one.
+            layer(slide.color(nil))
+                .opacity(fadesBase ? 1 - max(leading, trailing) : 1)
+                .id(slide.currentID)
+                .transition(.opacity)
+            if let id = slide.neighbour(.leading) {
+                layer(slide.color(id)).opacity(leading)
+            }
+            if let id = slide.neighbour(.trailing) {
+                layer(slide.color(id)).opacity(trailing)
+            }
+        }
     }
 }
 

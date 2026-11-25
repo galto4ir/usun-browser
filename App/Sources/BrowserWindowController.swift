@@ -9,6 +9,8 @@ import UsunCore
 /// rebinds on every switch.
 final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     let session: WindowSession
+    /// How the sidebar moves between profiles (swipe, click, shortcuts).
+    let slide: ProfileSlide
     /// The shown profile's tabs (menu actions act on these).
     var state: WindowState { session.current }
 
@@ -31,11 +33,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var sidebarSink: AnyCancellable?
     private weak var boundState: WindowState?
     private var swipeMonitor: Any?
-    private var swipeDistance: CGFloat = 0
+    private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
 
     init(session: WindowSession) {
         self.session = session
+        slide = ProfileSlide(session: session)
         emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak session] in
             session?.current.newTabForTyping()
         })
@@ -74,8 +77,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
         session.onSwitch = { [weak self] state in self?.bind(state) }
         bind(session.current)
+        swipe.isInSwipeArea = { [weak self] event in self?.isInSwipeArea(event) ?? false }
+        swipe.onBegan = { [weak self] in self?.slide.swipeBegan() }
+        swipe.onChanged = { [weak self] distance in self?.slide.swipeChanged(distance) }
+        swipe.onEnded = { [weak self] velocity in self?.slide.swipeEnded(velocity: velocity) }
+        swipe.onCancelled = { [weak self] in self?.slide.swipeCancelled() }
         swipeMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            self?.handleScroll(event) ?? event
+            self?.swipe.handle(event) ?? event
         }
     }
 
@@ -86,10 +94,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private func makeContent() -> NSView {
         let root = NSView()
-        let background = NSHostingView(rootView: SessionBackground(session: session, profiles: session.profiles))
+        let background = NSHostingView(rootView: SessionBackground(slide: slide))
         let sidebar = NSHostingView(rootView: SessionSidebar(
-            session: session,
-            profiles: session.profiles,
+            slide: slide,
             onNewProfile: { [weak self] in self?.onNewProfile?() },
             onEditProfile: { [weak self] id in self?.onEditProfile?(id) },
             onDeleteProfile: { [weak self] id in self?.onDeleteProfile?(id) }
@@ -228,39 +235,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: Profiles
 
-    private func switchProfile(to id: String) {
-        withAnimation(.easeInOut(duration: 0.25)) {
-            _ = session.switchTo(id)
-        }
+    /// Slides the sidebar to `id`'s tabs and shows them (click, shortcuts, new profile).
+    func switchProfile(to id: String) {
+        slide.show(id)
     }
 
-    /// A two-finger horizontal swipe on the sidebar switches profile: fingers moving left
-    /// show the next profile, right the previous one. Mostly-horizontal trackpad scrolls on
-    /// the sidebar are taken; everything else passes on.
-    private func handleScroll(_ event: NSEvent) -> NSEvent? {
-        guard event.window === window, event.hasPreciseScrollingDeltas, let sidebarHost,
-              sidebarHost.frame.width > 0,
-              sidebarHost.bounds.contains(sidebarHost.convert(event.locationInWindow, from: nil))
-        else { return event }
-        // Movement of the fingers, whatever the "natural scrolling" setting is.
-        let fingers = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
-        switch event.phase {
-        case .began:
-            swipeDistance = 0
-        case .changed:
-            swipeDistance += fingers
-        case .ended:
-            if abs(swipeDistance) > 50, let id = session.profileID(offset: swipeDistance < 0 ? 1 : -1) {
-                switchProfile(to: id)
-            }
-            swipeDistance = 0
-        case .cancelled:
-            swipeDistance = 0
-        default:
-            break
-        }
-        let horizontal = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
-        return horizontal ? nil : event
+    /// A two-finger swipe that begins here switches profile (SidebarSwipeTracker): over
+    /// the visible sidebar, but not over views that scroll sideways themselves (the
+    /// address field, the row of profile icons).
+    private func isInSwipeArea(_ event: NSEvent) -> Bool {
+        guard event.window === window, let sidebarHost, sidebarHost.frame.width > 0 else { return false }
+        let point = sidebarHost.convert(event.locationInWindow, from: nil)
+        guard sidebarHost.bounds.contains(point) else { return false }
+        // SwiftUI frames are measured from the top-left.
+        let swiftUIPoint = CGPoint(x: point.x, y: sidebarHost.isFlipped ? point.y : sidebarHost.bounds.height - point.y)
+        return !slide.swipeExclusions.contains { $0.contains(swiftUIPoint) }
     }
 
     // MARK: Menu actions (reached through the responder chain)

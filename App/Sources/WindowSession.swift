@@ -12,8 +12,6 @@ final class WindowSession: ObservableObject {
     let isSaved: Bool
 
     @Published private(set) var current: WindowState
-    /// Where the next profile's sidebar slides in from (trailing: a later profile).
-    @Published private(set) var slideEdge: Edge = .trailing
     private(set) var states: [String: WindowState] = [:]
 
     /// The shown profile changed: the window rebinds to `current`.
@@ -74,10 +72,6 @@ final class WindowSession: ObservableObject {
             next = made
             created = true
         }
-        let order = profiles.profiles.map(\.id)
-        let from = order.firstIndex(of: previous.profileRecord.id) ?? 0
-        let to = order.firstIndex(of: profileID) ?? 0
-        slideEdge = to >= from ? .trailing : .leading
         next.sidebarVisible = previous.sidebarVisible
         current = next
         onSwitch?(next)

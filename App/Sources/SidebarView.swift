@@ -12,8 +12,18 @@ struct SidebarView: View {
     @State private var address = ""
     @FocusState private var addressFocused: Bool
     @State private var renamingID: String?
+    @Namespace private var selectionPill
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selected: TabViewModel? { state.selected }
+
+    /// New rows slide in from the left and fade in; closed rows fade out while the rows
+    /// below move up into their place. With Reduce Motion: fades only.
+    private var rowTransition: AnyTransition {
+        reduceMotion
+            ? .opacity
+            : .asymmetric(insertion: .opacity.combined(with: .offset(x: -14)), removal: .opacity)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -73,6 +83,9 @@ struct SidebarView: View {
                     NewTabRow { state.newTabForTyping() }
                         .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: nil, section: .today))
                 }
+                // The selection pill glides to the new row; rows open, close and move.
+                .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: state.selectedID)
+                .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: state.list.all.map(\.id))
             }
         }
         .padding(.horizontal, 8)
@@ -100,6 +113,7 @@ struct SidebarView: View {
                 isSelected: state.selectedID == record.id,
                 isRenaming: renamingID == record.id,
                 isPinned: record.section == .pinned,
+                selectionPill: reduceMotion ? nil : selectionPill,
                 onSelect: { state.select(record.id) },
                 onClose: { state.closeTab(record.id) },
                 onTogglePin: { state.togglePin(record.id) },
@@ -110,6 +124,7 @@ struct SidebarView: View {
                 }
             )
             .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: record.id, section: record.section))
+            .transition(rowTransition)
         }
     }
 
@@ -197,6 +212,8 @@ private struct TabRowView: View {
     let isSelected: Bool
     let isRenaming: Bool
     let isPinned: Bool
+    /// Shared by the rows, so the selection pill moves between them (nil: it fades).
+    let selectionPill: Namespace.ID?
     let onSelect: () -> Void
     let onClose: () -> Void
     let onTogglePin: () -> Void
@@ -255,7 +272,12 @@ private struct TabRowView: View {
         .frame(height: Theme.tabRowHeight)
         .background {
             if isSelected {
-                RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.selectionFill)
+                let pill = RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.selectionFill)
+                if let selectionPill {
+                    pill.matchedGeometryEffect(id: "selection", in: selectionPill)
+                } else {
+                    pill
+                }
             } else if hovering {
                 RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.rowHover)
             }
