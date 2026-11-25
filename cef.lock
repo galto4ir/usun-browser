@@ -1,0 +1,5 @@
+# Pinned CEF build. To update: pick a new "stable" macosarm64 "minimal" entry from
+# https://cef-builds.spotifycdn.com/index.json, change these three lines, run `make cef`.
+CEF_VERSION="158.0.3+g8c29be2+chromium-158.0.8127.18"
+CEF_FILE="cef_binary_158.0.3+g8c29be2+chromium-158.0.8127.18_macosarm64_minimal.tar.bz2"
+CEF_SHA1="25c8a98f652214b852f06ec943b504415d115e74"
