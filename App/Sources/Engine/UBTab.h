@@ -8,6 +8,10 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol UBTabDelegate <NSObject>
 /// Called on the main thread whenever url, title, loading or history state changes.
 - (void)tabDidChangeState:(UBTab*)tab;
+@optional
+/// Called on the main thread once the browser has closed, for any reason (tab closed,
+/// app quitting, or Chromium closing it). The tab is dead afterwards.
+- (void)tabDidClose:(UBTab*)tab;
 @end
 
 /// One Chromium browser. Put `view` in a window; it fills whatever frame you give it.

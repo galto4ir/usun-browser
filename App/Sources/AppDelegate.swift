@@ -7,6 +7,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowControllers: [BrowserWindowController] = []
     private var smokeRunner: SmokeRunner?
 
+    // The first window opens once both have happened, in either order.
+    private var didFinishLaunching = false
+    private var engineIsReady = false
+    private var didOpenFirstWindow = false
+
     init(paths: AppPaths) {
         self.paths = paths
         super.init()
@@ -14,10 +19,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.make()
+        didFinishLaunching = true
+        openFirstWindowIfReady()
     }
 
     /// Called by UBEngine once CEF's context is ready; only now may tabs be created.
     func engineDidBecomeReady() {
+        engineIsReady = true
+        openFirstWindowIfReady()
+    }
+
+    private func openFirstWindowIfReady() {
+        guard didFinishLaunching, engineIsReady, !didOpenFirstWindow else { return }
+        didOpenFirstWindow = true
+
         // Plan 2 replaces this single profile with the ProfileStore.
         // Not "default": Chromium keeps its own "Default" profile in the same folder,
         // and APFS is case-insensitive (AppPaths.isValidProfileID rejects it).
@@ -28,8 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.profile = profile
 
+        // about:blank so launching the app connects to nothing; typed searches still work.
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
-        let startURL = smoke?.url ?? URL(string: "https://www.google.com")!
+        let startURL = smoke?.url ?? URL(string: "about:blank")!
 
         let controller = BrowserWindowController(
             profile: profile,
@@ -54,6 +70,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func bringToFront() {
         NSApp.activate(ignoringOtherApps: true)
         windowControllers.first?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Called by main.swift after the message loop ends and before CEF shuts down:
+    /// everything that holds a browser or request context must be gone by then.
+    func tearDown() {
+        smokeRunner = nil
+        for controller in windowControllers {
+            controller.onClose = nil
+            controller.close()
+        }
+        windowControllers.removeAll()
+        profile = nil
     }
 
     private func failToOpenProfile() {

@@ -56,6 +56,7 @@ Each plan ends with an app that works.
   - *Quit:* a 3 s watchdog in `closeAllTabsAndQuit` logs the stuck tabs and ends the loop anyway, and `CefQuitMessageLoop` is called only once. A tab created during quit closes right away.
   - *Profile failure:* `UBProfileContext` returns nil if `CreateContext` fails, and the app shows an alert and quits. It never falls back to the in-memory global context.
   - *Second launch:* `OnAlreadyRunningAppRelaunch` returns `true` and brings the running app forward. The new process gets `false` from `CefInitialize` with `CefGetExitCode() == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED` and exits 0. Without this, CEF opens a Chrome-styled window.
+  - *App shell:* `UBTabDelegate` gains optional `tabDidClose:`; if a tab dies on its own while its window is open and the app isn't quitting, the window closes. `UBApplication.terminate:` asks `applicationShouldTerminate:` first and treats `NSTerminateLater` as now. After the loop, main.swift posts `willTerminateNotification` and calls `tearDown()` (drops windows, tabs and the profile) before `CefShutdown`. The first window opens once both `applicationDidFinishLaunching` and `engineDidBecomeReady` have happened. The start page is `about:blank`. `SmokeRunner` and `windowWillClose` defer their work one run-loop turn. `isMovableByWindowBackground` is off so it can't steal drags from web content.
   - *Privacy:* one merged `--disable-features=MediaRouter,DialMediaRouteProvider,PrivacySandboxAdsAPIs,OptimizationHints,InterestFeedContentSuggestions`, appended to any existing value.
 
 ## File map
@@ -1338,8 +1339,16 @@ There is no unit-test harness for this layer. It is verified by building in Step
   [super sendEvent:event];
 }
 
-/// Quit must close every browser first; CEF then ends the message loop.
+/// Quit must close every browser first; CEF then ends the message loop, and main.swift
+/// posts willTerminate and tears down. The delegate may cancel quit first.
+/// NSTerminateLater is treated as NSTerminateNow: nothing in the app defers quit yet,
+/// and supporting it would need replyToApplicationShouldTerminate: as well.
 - (void)terminate:(id)sender {
+  id<NSApplicationDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(applicationShouldTerminate:)] &&
+      [delegate applicationShouldTerminate:self] == NSTerminateCancel) {
+    return;
+  }
   [UBEngine closeAllTabsAndQuit];
 }
 
@@ -1688,6 +1697,10 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol UBTabDelegate <NSObject>
 /// Called on the main thread whenever url, title, loading or history state changes.
 - (void)tabDidChangeState:(UBTab*)tab;
+@optional
+/// Called on the main thread once the browser has closed, for any reason (tab closed,
+/// app quitting, or Chromium closing it). The tab is dead afterwards.
+- (void)tabDidClose:(UBTab*)tab;
 @end
 
 /// One Chromium browser. Put `view` in a window; it fills whatever frame you give it.
@@ -2011,6 +2024,10 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   _client = nullptr;
   _isClosed = YES;
   [UBEngine tabDidClose:self];
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tabDidClose:)]) {
+    [delegate tabDidClose:self];
+  }
 }
 
 - (void)stateChanged {
@@ -2125,6 +2142,9 @@ final class TabViewModel: NSObject, ObservableObject, UBTabDelegate {
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
 
+    /// Called once the tab's browser has closed (it can no longer show anything).
+    var onTabClosed: (() -> Void)?
+
     init(tab: UBTab) {
         self.tab = tab
         super.init()
@@ -2138,6 +2158,10 @@ final class TabViewModel: NSObject, ObservableObject, UBTabDelegate {
 
     func tabDidChangeState(_ tab: UBTab) {
         refresh()
+    }
+
+    func tabDidClose(_ tab: UBTab) {
+        onTabClosed?()
     }
 
     private func refresh() {
@@ -2285,6 +2309,7 @@ import UsunCore
 final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let tabModel: TabViewModel
     var onClose: (() -> Void)?
+    private var windowIsOpen = true
 
     init(profile: UBProfileContext, startURL: URL, resolver: AddressResolver) {
         let tab = UBTab(url: startURL.absoluteString, profile: profile)
@@ -2299,7 +2324,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         window.title = "Usun Browser"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
         window.backgroundColor = Theme.nsBackground
         window.appearance = NSAppearance(named: .darkAqua)
         window.minSize = NSSize(width: 640, height: 400)
@@ -2307,6 +2331,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
         super.init(window: window)
         window.delegate = self
+        // Plan 1 has one tab per window: if its browser dies on its own, the window goes too.
+        tabModel.onTabClosed = { [weak self] in
+            DispatchQueue.main.async { self?.tabDidDie() }
+        }
         window.contentView = makeContent(tab: tab, resolver: resolver)
         window.setFrameAutosaveName("UsunBrowserWindow")
         if !window.setFrameUsingName("UsunBrowserWindow") {
@@ -2360,11 +2388,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     @objc func usunGoForward(_ sender: Any?) { tabModel.tab.goForward() }
     @objc func usunReload(_ sender: Any?) { tabModel.tab.reload() }
 
+    private func tabDidDie() {
+        guard windowIsOpen, !UBEngine.isQuitting else { return }
+        window?.close()
+    }
+
     // MARK: NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        windowIsOpen = false
         tabModel.tab.close()
-        onClose?()
+        // Let AppKit finish closing before the owner drops this controller.
+        DispatchQueue.main.async { [weak self] in
+            self?.onClose?()
+        }
     }
 }
 ```
@@ -2443,6 +2480,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowControllers: [BrowserWindowController] = []
     private var smokeRunner: SmokeRunner?
 
+    // The first window opens once both have happened, in either order.
+    private var didFinishLaunching = false
+    private var engineIsReady = false
+    private var didOpenFirstWindow = false
+
     init(paths: AppPaths) {
         self.paths = paths
         super.init()
@@ -2450,10 +2492,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.make()
+        didFinishLaunching = true
+        openFirstWindowIfReady()
     }
 
     /// Called by UBEngine once CEF's context is ready; only now may tabs be created.
     func engineDidBecomeReady() {
+        engineIsReady = true
+        openFirstWindowIfReady()
+    }
+
+    private func openFirstWindowIfReady() {
+        guard didFinishLaunching, engineIsReady, !didOpenFirstWindow else { return }
+        didOpenFirstWindow = true
+
         // Plan 2 replaces this single profile with the ProfileStore.
         // Not "default": Chromium keeps its own "Default" profile in the same folder,
         // and APFS is case-insensitive (AppPaths.isValidProfileID rejects it).
@@ -2464,8 +2516,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.profile = profile
 
+        // about:blank so launching the app connects to nothing; typed searches still work.
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
-        let startURL = smoke?.url ?? URL(string: "https://www.google.com")!
+        let startURL = smoke?.url ?? URL(string: "about:blank")!
 
         let controller = BrowserWindowController(
             profile: profile,
@@ -2490,6 +2543,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func bringToFront() {
         NSApp.activate(ignoringOtherApps: true)
         windowControllers.first?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Called by main.swift after the message loop ends and before CEF shuts down:
+    /// everything that holds a browser or request context must be gone by then.
+    func tearDown() {
+        smokeRunner = nil
+        for controller in windowControllers {
+            controller.onClose = nil
+            controller.close()
+        }
+        windowControllers.removeAll()
+        profile = nil
     }
 
     private func failToOpenProfile() {
@@ -2555,7 +2620,10 @@ final class SmokeRunner {
         } catch {
             NSLog("Usun smoke: could not write result: \(error)")
         }
-        NSApp.terminate(nil)
+        // Not from inside the publisher callback: quit on the next run-loop turn.
+        DispatchQueue.main.async {
+            NSApp.terminate(nil)
+        }
     }
 }
 ```
@@ -2602,13 +2670,18 @@ guard started else {
 
 // 4. Run until quit (⌘Q closes every tab first), then shut CEF down.
 UBEngine.runMessageLoop()
+
+// 5. AppKit's own terminate: never ran (UBApplication ends the loop instead), so do its
+//    last steps here: tell observers, release every window, tab and profile, then stop CEF.
+NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: app)
+delegate.tearDown()
 UBEngine.shutdown()
 ```
 
 - [ ] **Step 9: Build and run**
 
 Run: `make run`
-Expected: a dark Usun window opens with the amber-tinted frame and the sidebar (traffic lights, then ‹ › ⟳ on the right). Google loads in the inset, rounded web view, and the tab row shows "Google".
+Expected: a dark Usun window opens with the amber-tinted frame and the sidebar (traffic lights, then ‹ › ⟳ on the right). The inset, rounded web view shows a blank page (`about:blank`: launching connects to nothing), and the tab row shows "about:blank".
 
 - [ ] **Step 10: Manual checks** (record the results in the commit message body)
 
@@ -2619,6 +2692,8 @@ Expected: a dark Usun window opens with the amber-tinted frame and the sidebar (
 5. ⌘C / ⌘V work in the address field and on web text.
 6. Press ⌘Q. The app quits within about a second. Then `pgrep -fl "Usun Browser Helper"` prints nothing, and `ls ~/Library/Logs/DiagnosticReports | grep -i usun` shows no new crash reports.
 7. Relaunch with `make run`. The window reopens at the same size and position.
+8. With the app running, run `make run` again. No second window or Chrome-styled window appears; the running app comes forward.
+9. Drag inside the web page (select text). The window does not move; only the title-bar strip drags it.
 
 - [ ] **Step 11: Commit**
 

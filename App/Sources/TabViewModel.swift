@@ -10,6 +10,9 @@ final class TabViewModel: NSObject, ObservableObject, UBTabDelegate {
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
 
+    /// Called once the tab's browser has closed (it can no longer show anything).
+    var onTabClosed: (() -> Void)?
+
     init(tab: UBTab) {
         self.tab = tab
         super.init()
@@ -23,6 +26,10 @@ final class TabViewModel: NSObject, ObservableObject, UBTabDelegate {
 
     func tabDidChangeState(_ tab: UBTab) {
         refresh()
+    }
+
+    func tabDidClose(_ tab: UBTab) {
+        onTabClosed?()
     }
 
     private func refresh() {

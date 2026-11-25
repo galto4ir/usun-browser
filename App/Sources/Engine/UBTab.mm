@@ -100,6 +100,10 @@
   _client = nullptr;
   _isClosed = YES;
   [UBEngine tabDidClose:self];
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tabDidClose:)]) {
+    [delegate tabDidClose:self];
+  }
 }
 
 - (void)stateChanged {

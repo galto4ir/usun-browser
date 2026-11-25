@@ -37,4 +37,9 @@ guard started else {
 
 // 4. Run until quit (⌘Q closes every tab first), then shut CEF down.
 UBEngine.runMessageLoop()
+
+// 5. AppKit's own terminate: never ran (UBApplication ends the loop instead), so do its
+//    last steps here: tell observers, release every window, tab and profile, then stop CEF.
+NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: app)
+delegate.tearDown()
 UBEngine.shutdown()

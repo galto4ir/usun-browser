@@ -6,6 +6,7 @@ import UsunCore
 final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let tabModel: TabViewModel
     var onClose: (() -> Void)?
+    private var windowIsOpen = true
 
     init(profile: UBProfileContext, startURL: URL, resolver: AddressResolver) {
         let tab = UBTab(url: startURL.absoluteString, profile: profile)
@@ -20,7 +21,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         window.title = "Usun Browser"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
         window.backgroundColor = Theme.nsBackground
         window.appearance = NSAppearance(named: .darkAqua)
         window.minSize = NSSize(width: 640, height: 400)
@@ -28,6 +28,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
         super.init(window: window)
         window.delegate = self
+        // Plan 1 has one tab per window: if its browser dies on its own, the window goes too.
+        tabModel.onTabClosed = { [weak self] in
+            DispatchQueue.main.async { self?.tabDidDie() }
+        }
         window.contentView = makeContent(tab: tab, resolver: resolver)
         window.setFrameAutosaveName("UsunBrowserWindow")
         if !window.setFrameUsingName("UsunBrowserWindow") {
@@ -81,10 +85,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     @objc func usunGoForward(_ sender: Any?) { tabModel.tab.goForward() }
     @objc func usunReload(_ sender: Any?) { tabModel.tab.reload() }
 
+    private func tabDidDie() {
+        guard windowIsOpen, !UBEngine.isQuitting else { return }
+        window?.close()
+    }
+
     // MARK: NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        windowIsOpen = false
         tabModel.tab.close()
-        onClose?()
+        // Let AppKit finish closing before the owner drops this controller.
+        DispatchQueue.main.async { [weak self] in
+            self?.onClose?()
+        }
     }
 }

@@ -41,6 +41,9 @@ final class SmokeRunner {
         } catch {
             NSLog("Usun smoke: could not write result: \(error)")
         }
-        NSApp.terminate(nil)
+        // Not from inside the publisher callback: quit on the next run-loop turn.
+        DispatchQueue.main.async {
+            NSApp.terminate(nil)
+        }
     }
 }
