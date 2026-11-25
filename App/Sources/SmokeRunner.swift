@@ -30,8 +30,13 @@ final class SmokeRunner {
     private func finish(ok: Bool, title: String) {
         guard !finished else { return }
         finished = true
+        // Only the tab's own window may be on screen: anything else is a stray popup.
+        let strays = NSApp.windows.filter { $0.isVisible && $0 !== tab.tab.view.window }
+        if !strays.isEmpty {
+            NSLog("Usun smoke: \(strays.count) unexpected window(s) open: \(strays.map { $0.frame })")
+        }
         let result = SmokeConfig.Result(
-            ok: ok,
+            ok: ok && strays.isEmpty,
             title: title,
             url: tab.url,
             elapsedMs: Int(Date().timeIntervalSince(started) * 1000)

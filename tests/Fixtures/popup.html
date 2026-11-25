@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Loading</title>
+</head>
+<body>
+  <p>Usun Browser popup smoke test</p>
+  <script>
+    // Two popups without a user gesture. The tab must cancel both, keep showing this
+    // page, and still quit cleanly. (A popup that took over the tab would change the
+    // reported URL or leave a browser open at quit.)
+    window.open("about:blank");
+
+    const a = document.createElement("a");
+    a.href = "about:blank#second";
+    a.target = "_blank";
+    document.body.appendChild(a);
+    a.click();
+
+    // Give any popup time to be created before reporting success.
+    setTimeout(() => { document.title = "Usun Smoke OK"; }, 500);
+  </script>
+</body>
+</html>

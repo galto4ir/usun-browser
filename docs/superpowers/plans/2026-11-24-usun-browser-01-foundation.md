@@ -57,6 +57,7 @@ Each plan ends with an app that works.
   - *Profile failure:* `UBProfileContext` returns nil if `CreateContext` fails, and the app shows an alert and quits. It never falls back to the in-memory global context.
   - *Second launch:* `OnAlreadyRunningAppRelaunch` returns `true` and brings the running app forward. The new process gets `false` from `CefInitialize` with `CefGetExitCode() == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED` and exits 0. Without this, CEF opens a Chrome-styled window.
   - *App shell:* `UBTabDelegate` gains optional `tabDidClose:`; if a tab dies on its own while its window is open and the app isn't quitting, the window closes. `UBApplication.terminate:` asks `applicationShouldTerminate:` first and treats `NSTerminateLater` as now. After the loop, main.swift posts `willTerminateNotification` and calls `tearDown()` (drops windows, tabs and the profile) before `CefShutdown`. The first window opens once both `applicationDidFinishLaunching` and `engineDidBecomeReady` have happened. The start page is `about:blank`. `SmokeRunner` and `windowWillClose` defer their work one run-loop turn. `isMovableByWindowBackground` is off so it can't steal drags from web content.
+  - *Smoke:* `make smoke` also runs `tests/Fixtures/popup.html`. `smoke.sh` passes `--disable-popup-blocking`, because otherwise Chromium's popup blocker drops gesture-less popups before CEF sees them and the test would prove nothing. It also checks that the result URL is still the page. `SmokeRunner` fails if any window other than the tab's own is visible.
   - *Privacy:* one merged `--disable-features=MediaRouter,DialMediaRouteProvider,PrivacySandboxAdsAPIs,OptimizationHints,InterestFeedContentSuggestions`, appended to any existing value.
 
 ## File map
@@ -109,7 +110,7 @@ browser/
 │           ├── UBTab.h / .mm
 │           ├── UBTab+Internal.h
 │           └── UBTabClient.h / .mm    # CefClient: life span, load and display handlers
-└── tests/Fixtures/smoke.html
+└── tests/Fixtures/smoke.html, popup.html
 ```
 
 ---
@@ -1246,7 +1247,7 @@ test:
 	cd Packages/UsunCore && swift test
 
 smoke: build
-	scripts/smoke.sh
+	scripts/smoke.sh && SMOKE_PAGE=popup.html scripts/smoke.sh
 
 clean:
 	rm -rf build UsunBrowser.xcodeproj
@@ -2609,8 +2610,13 @@ final class SmokeRunner {
     private func finish(ok: Bool, title: String) {
         guard !finished else { return }
         finished = true
+        // Only the tab's own window may be on screen: anything else is a stray popup.
+        let strays = NSApp.windows.filter { $0.isVisible && $0 !== tab.tab.view.window }
+        if !strays.isEmpty {
+            NSLog("Usun smoke: \(strays.count) unexpected window(s) open: \(strays.map { $0.frame })")
+        }
         let result = SmokeConfig.Result(
-            ok: ok,
+            ok: ok && strays.isEmpty,
             title: title,
             url: tab.url,
             elapsedMs: Int(Date().timeIntervalSince(started) * 1000)
@@ -2707,7 +2713,7 @@ git commit -m "feat(app): Usun window with sidebar, address field and one Chromi
 ### Task 9: End-to-end smoke test
 
 **Files:**
-- Create: `tests/Fixtures/smoke.html`, `scripts/smoke.sh`
+- Create: `tests/Fixtures/smoke.html`, `tests/Fixtures/popup.html`, `scripts/smoke.sh`
 
 - [ ] **Step 1: Create `tests/Fixtures/smoke.html`**
 
@@ -2727,6 +2733,36 @@ The title is set by JavaScript, so a passing result proves that the sandboxed re
 </html>
 ```
 
+Also create `tests/Fixtures/popup.html`. It opens two popups without a user gesture, then reports success. The tab must cancel both (`OnBeforePopup`), keep its own URL, open no other window and still quit cleanly. Before the fix, CEF gave the popups our client and the tab ended up reporting `about:blank#second`.
+
+```html
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Loading</title>
+</head>
+<body>
+  <p>Usun Browser popup smoke test</p>
+  <script>
+    // Two popups without a user gesture. The tab must cancel both, keep showing this
+    // page, and still quit cleanly. (A popup that took over the tab would change the
+    // reported URL or leave a browser open at quit.)
+    window.open("about:blank");
+
+    const a = document.createElement("a");
+    a.href = "about:blank#second";
+    a.target = "_blank";
+    document.body.appendChild(a);
+    a.click();
+
+    // Give any popup time to be created before reporting success.
+    setTimeout(() => { document.title = "Usun Smoke OK"; }, 500);
+  </script>
+</body>
+</html>
+```
+
 - [ ] **Step 2: Create `scripts/smoke.sh`**
 
 ```bash
@@ -2741,14 +2777,21 @@ APP="$ROOT/build/DerivedData/Build/Products/Debug/Usun Browser.app"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 OUT="$WORK/smoke.json"
+# SMOKE_PAGE picks the page in tests/Fixtures (default smoke.html).
+PAGE="${SMOKE_PAGE:-smoke.html}"
+[ -f "$ROOT/tests/Fixtures/$PAGE" ] || { echo "No such fixture: tests/Fixtures/$PAGE" >&2; exit 1; }
+echo "Smoke page: $PAGE"
+# --disable-popup-blocking: Chromium's popup blocker would drop popup.html's popups
+# (no user gesture) before CEF sees them, and the test would prove nothing. With it
+# they reach UBTabClient::OnBeforePopup, which must cancel them.
 
 # SMOKE_EXPECT / SMOKE_TIMEOUT let you prove the check can fail (see Task 9, Step 4).
 USUN_DATA_ROOT="$WORK/data" \
-USUN_SMOKE_URL="file://$ROOT/tests/Fixtures/smoke.html" \
+USUN_SMOKE_URL="file://$ROOT/tests/Fixtures/$PAGE" \
 USUN_SMOKE_TITLE="${SMOKE_EXPECT:-Usun Smoke OK}" \
 USUN_SMOKE_OUT="$OUT" \
 USUN_SMOKE_TIMEOUT="${SMOKE_TIMEOUT:-30}" \
-  "$APP/Contents/MacOS/Usun Browser" >"$WORK/app.log" 2>&1 &
+  "$APP/Contents/MacOS/Usun Browser" --disable-popup-blocking >"$WORK/app.log" 2>&1 &
 PID=$!
 
 for _ in $(seq 1 90); do
@@ -2782,7 +2825,17 @@ if pgrep -fl "$APP/Contents/Frameworks/Usun Browser Helper" >&2; then
   echo "Leftover helper processes" >&2
   exit 1
 fi
-grep -q '"ok":true' "$OUT"
+if ! grep -q '"ok":true' "$OUT"; then
+  echo "Smoke result is not ok. App log:" >&2
+  cat "$WORK/app.log" >&2
+  exit 1
+fi
+# The tab must still show the page it loaded (a popup must not have taken it over).
+# JSONEncoder writes "/" as "\/", so match the file name only.
+if ! grep -q "\"url\":\"[^\"]*$PAGE\"" "$OUT"; then
+  echo "Tab URL is not $PAGE (did something take over the tab?)" >&2
+  exit 1
+fi
 
 # Pages also load in an in-memory profile, so check that Chromium really stored the
 # profile on disk ("Preferences" is written only for an on-disk profile).
@@ -2797,10 +2850,14 @@ echo "SMOKE PASS"
 
 - [ ] **Step 3: Run it**
 
-Run: `chmod +x scripts/smoke.sh && make smoke`
-Expected: a window flashes briefly and then the script prints:
+Run: `chmod +x scripts/smoke.sh && make smoke` (runs `smoke.html`, then `SMOKE_PAGE=popup.html`)
+Expected: a window flashes briefly twice and the script prints:
 ```
+Smoke page: smoke.html
 {"elapsedMs":<number>,"ok":true,"title":"Usun Smoke OK","url":"file:\/\/\/Users\/galt\/galt-tools\/browser\/tests\/Fixtures\/smoke.html"}
+SMOKE PASS
+Smoke page: popup.html
+{"elapsedMs":<number>,"ok":true,"title":"Usun Smoke OK","url":"file:\/\/\/Users\/galt\/galt-tools\/browser\/tests\/Fixtures\/popup.html"}
 SMOKE PASS
 ```
 
@@ -2808,6 +2865,8 @@ SMOKE PASS
 
 Run: `SMOKE_EXPECT="Wrong Title" SMOKE_TIMEOUT=3 scripts/smoke.sh; echo "exit=$?"`
 Expected: after about 3 seconds the result shows `"ok":false,"title":"Usun Smoke OK"` and the last line is `exit=1`. This proves the check really compares titles.
+
+To prove the popup check works, make `UBTabClient::OnBeforePopup` return `false`, run `make build && SMOKE_PAGE=popup.html scripts/smoke.sh`, and expect `"ok":false` with the app log line `Usun smoke: 2 unexpected window(s) open`. Then undo the change.
 
 - [ ] **Step 5: Commit**
 
@@ -2904,6 +2963,6 @@ git commit -m "docs: README with build steps and architecture"
 ## Done when
 
 - `make test`: 26 core tests pass.
-- `make smoke`: prints `SMOKE PASS`, which proves CEF starts, the sandboxed renderer runs JavaScript, the profile is stored on disk (not in memory) and quitting leaves no helper processes behind.
+- `make smoke`: prints `SMOKE PASS` for both pages, which proves CEF starts, popups without a gesture are cancelled without taking over the tab, the sandboxed renderer runs JavaScript, the profile is stored on disk (not in memory) and quitting leaves no helper processes behind.
 - `make run`: a Usun-styled window browses the web, and the address field resolves URLs and searches.
-- All 7 manual checks in Task 8, Step 10 pass.
+- All 9 manual checks in Task 8, Step 10 pass.
