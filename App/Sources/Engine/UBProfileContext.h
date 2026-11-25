@@ -2,6 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class UBCookie;
+
 /// One isolated browsing profile: its own cookies, storage, cache and logins.
 @interface UBProfileContext : NSObject
 
@@ -13,6 +15,20 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)init NS_UNAVAILABLE;
 
 @property(nonatomic, readonly, copy) NSString* cachePath;
+
+/// Sets a cookie for `url` (http or https) in this profile. `completion` runs on the
+/// main thread with YES if Chromium accepted the cookie.
+- (void)setCookie:(UBCookie*)cookie
+           forURL:(NSString*)url
+       completion:(void (^)(BOOL success))completion;
+
+/// The cookies Chromium would send to `url`, HttpOnly ones included. `completion` runs
+/// on the main thread.
+- (void)cookiesForURL:(NSString*)url
+           completion:(void (^)(NSArray<UBCookie*>* cookies))completion;
+
+/// Writes pending cookie changes to disk now. `completion` runs on the main thread.
+- (void)flushCookiesWithCompletion:(void (^)(void))completion;
 
 @end
 
