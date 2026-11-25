@@ -37,6 +37,11 @@ The first `make run` downloads pinned, checksum-verified copies of cmake, xcodeg
 builds take seconds. The built app is at
 `build/DerivedData/Build/Products/Debug/Usun Browser.app`.
 
+Builds are signed ad hoc, so macOS asks for Keychain access again after every rebuild.
+To sign with your own certificate instead (macOS then remembers "Always Allow"), create
+an uncommitted `signing.local` with `USUN_SIGN_IDENTITY=<certificate SHA-1>`; list yours
+with `security find-identity -v -p codesigning`.
+
 | Command | What it does |
 |---|---|
 | `make tools` | Download cmake and xcodegen into `vendor/tools` |
