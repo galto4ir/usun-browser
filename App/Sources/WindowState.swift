@@ -102,6 +102,14 @@ final class WindowState: ObservableObject {
         return model
     }
 
+    /// The page source of tab `id` (`view-source:` + its URL), as a new tab next to it in
+    /// the same profile. Nil if that tab has no page whose source makes sense.
+    @discardableResult
+    func viewSource(of id: String) -> TabViewModel? {
+        guard let model = models[id], let url = AddressResolver.viewSourceURL(for: model.url) else { return nil }
+        return newTab(url: url, after: id)
+    }
+
     /// ⌘T: a blank tab with the address field focused.
     func newTabForTyping() {
         guard newTab() != nil else { return }
@@ -327,6 +335,9 @@ final class WindowState: ObservableObject {
         }
         model.onWantsNewTab = { [weak self] model, url, background in
             self?.openRequestedTab(url: url, from: model, background: background)
+        }
+        model.onWantsViewSource = { [weak self] model in
+            self?.viewSource(of: model.id)
         }
     }
 

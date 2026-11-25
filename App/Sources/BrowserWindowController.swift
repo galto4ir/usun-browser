@@ -267,6 +267,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunZoomOut(_ sender: Any?) { state.selected?.tab?.zoom(.zoomOut) }
     @objc func usunResetZoom(_ sender: Any?) { state.selected?.tab?.zoom(.resetZoom) }
 
+    /// ⌥⌘I: opens DevTools for the selected tab, or closes them if they are open.
+    @objc func usunToggleDevTools(_ sender: Any?) {
+        guard let tab = state.selected?.tab else { return }
+        if tab.hasDevTools {
+            tab.closeDevTools()
+        } else {
+            tab.showDevTools()
+        }
+    }
+
+    /// ⌥⌘U: the selected page's source in a new tab.
+    @objc func usunViewSource(_ sender: Any?) {
+        if let id = state.selectedID { state.viewSource(of: id) }
+    }
+
     @objc func usunSelectTabNumber(_ sender: NSMenuItem) {
         state.selectTab(number: sender.tag)
     }
@@ -309,6 +324,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return tab?.tab?.canZoom(.zoomOut) ?? false
         case #selector(usunResetZoom(_:)):
             return tab?.tab?.canZoom(.resetZoom) ?? false
+        case #selector(usunToggleDevTools(_:)):
+            item.state = tab?.tab?.hasDevTools == true ? .on : .off
+            return tab?.tab.map { !$0.isClosed } ?? false
+        case #selector(usunViewSource(_:)):
+            return tab.flatMap { AddressResolver.viewSourceURL(for: $0.url) } != nil
         case #selector(usunReopenClosedTab(_:)):
             return state.canReopenClosedTab
         case #selector(usunNextTab(_:)), #selector(usunPreviousTab(_:)):

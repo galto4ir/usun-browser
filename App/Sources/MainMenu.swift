@@ -2,7 +2,7 @@ import AppKit
 
 /// The menu bar. Shortcuts follow Usun Terminal where they overlap (⌘T, ⌘W, ⌘1–9,
 /// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌘⇧N, ⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
-/// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T).
+/// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T, ⌥⌘I, ⌥⌘U).
 enum MainMenu {
     static func make() -> NSMenu {
         let main = NSMenu()
@@ -46,6 +46,14 @@ enum MainMenu {
         view.addItem(hidden(item("Zoom In", #selector(BrowserWindowController.usunZoomIn(_:)), "+")))
         view.addItem(item("Zoom Out", #selector(BrowserWindowController.usunZoomOut(_:)), "-"))
         view.addItem(item("Actual Size", #selector(BrowserWindowController.usunResetZoom(_:)), "0"))
+        view.addItem(.separator())
+        let developer = NSMenu(title: "Developer")
+        // While a DevTools window is key, AppDelegate's usunToggleDevTools(_:) closes it.
+        developer.addItem(item("Inspect", #selector(BrowserWindowController.usunToggleDevTools(_:)), "i", [.command, .option]))
+        developer.addItem(item("View Source", #selector(BrowserWindowController.usunViewSource(_:)), "u", [.command, .option]))
+        let developerItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
+        developerItem.submenu = developer
+        view.addItem(developerItem)
 
         let tab = submenu(in: main, title: "Tab")
         tab.addItem(item("Select Next Tab", #selector(BrowserWindowController.usunNextTab(_:)), "}"))

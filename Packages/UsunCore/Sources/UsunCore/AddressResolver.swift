@@ -29,6 +29,15 @@ public struct AddressResolver: Sendable {
         self.searchEngine = searchEngine
     }
 
+    /// View Source for the page at `pageURL`: `view-source:` + the URL, for web and file
+    /// pages only (nil for a blank page, a source view, data: and other schemes).
+    public static func viewSourceURL(for pageURL: String) -> URL? {
+        guard let scheme = URL(string: pageURL)?.scheme?.lowercased(),
+              ["http", "https", "file"].contains(scheme)
+        else { return nil }
+        return URL(string: "view-source:" + pageURL)
+    }
+
     public func resolve(_ raw: String) -> URL? {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return nil }

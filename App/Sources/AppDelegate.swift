@@ -140,6 +140,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return (window?.windowController as? BrowserWindowController) ?? windowControllers.first
     }
 
+    /// ⌥⌘I while a DevTools window is key (no browser window is in the responder chain
+    /// then): closes it, so the shortcut toggles from either window.
+    @objc func usunToggleDevTools(_ sender: Any?) {
+        guard let window = NSApp.keyWindow, window.identifier?.rawValue == UBTab.devToolsWindowIdentifier
+        else { return }
+        window.performClose(sender)
+    }
+
     /// ⌘N: brings back the main window (with its saved tabs) if it was closed; otherwise
     /// opens an extra window on the current profile with one new tab (not saved).
     @objc func usunNewWindow(_ sender: Any?) {
@@ -179,6 +187,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return keyController?.window?.attachedSheet == nil
         case #selector(usunDeleteProfile(_:)):
             return keyController?.window?.attachedSheet == nil && (profileManager?.profiles.count ?? 0) > 1
+        case #selector(usunToggleDevTools(_:)):
+            let isDevTools = NSApp.keyWindow?.identifier?.rawValue == UBTab.devToolsWindowIdentifier
+            item.state = isDevTools ? .on : .off
+            return isDevTools
         default:
             return true
         }

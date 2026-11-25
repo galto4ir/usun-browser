@@ -19,6 +19,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     var onClosed: ((TabViewModel) -> Void)?
     /// The page asked for a new tab (URL, open in background).
     var onWantsNewTab: ((TabViewModel, URL, Bool) -> Void)?
+    /// The page's context menu asked for View Source.
+    var onWantsViewSource: ((TabViewModel) -> Void)?
 
     init(record: TabRecord) {
         id = record.id
@@ -75,6 +77,10 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     func tab(_ tab: UBTab, wantsNewTabWithURL url: String, background: Bool) {
         guard let target = URL(string: url) else { return }
         onWantsNewTab?(self, target, background)
+    }
+
+    func tabWants(toViewSource tab: UBTab) {
+        onWantsViewSource?(self)
     }
 
     func tabRendererDidCrash(_ tab: UBTab) {
