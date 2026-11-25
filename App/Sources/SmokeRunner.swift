@@ -18,6 +18,7 @@ final class SmokeRunner {
     private var finished = false
     private var openedSecondTab = false
     private var startedProfiles = false
+    private var openedDevTools = false
     /// nil until the cookie check has run: "ok" or what went wrong.
     private var cookieResult: String?
 
@@ -70,7 +71,32 @@ final class SmokeRunner {
             if !onFirstProfile, title == config.expectedTitle, let cookieResult {
                 cookieResult == "ok" ? finish(ok: true) : fail(cookieResult)
             }
+        case .devtools:
+            guard let tab = selected.tab else { return }
+            if !openedDevTools, title == config.expectedTitle {
+                openedDevTools = true
+                tab.showDevTools()
+            } else if openedDevTools, tab.hasDevTools, let devToolsWindow = tab.devToolsWindow,
+                      devToolsWindow.isVisible, devToolsWindow.identifier != nil,
+                      devToolsWindow.title == devToolsTitle {
+                // The engine has set the window up (identifier, then title).
+                if let problem = devToolsProblem(tab) { return fail(problem) }
+                finish(ok: true)  // quits with DevTools still open
+            }
         }
+    }
+
+    private var devToolsTitle: String { "DevTools \u{2014} \(config.expectedTitle)" }
+
+    /// devtools: the DevTools window must be CEF's own window, titled after the page, and
+    /// in the tab's profile.
+    private func devToolsProblem(_ tab: UBTab) -> String? {
+        guard let window = tab.devToolsWindow else { return "no DevTools window" }
+        guard window.identifier?.rawValue == UBTab.devToolsWindowIdentifier else {
+            return "the DevTools window has no DevTools identifier"
+        }
+        guard tab.devToolsSharesProfile else { return "DevTools does not use the tab's profile" }
+        return nil
     }
 
     private var secondPageURL: URL {
@@ -177,14 +203,21 @@ final class SmokeRunner {
         guard !finished else { return }
         finished = true
         timer?.invalidate()
-        // Only this window may be on screen: anything else is a stray popup.
-        let strays = NSApp.windows.filter { $0.isVisible && $0 !== window }
+        // Only this window may be on screen: anything else is a stray popup. The devtools
+        // run's DevTools window is expected (and checked above).
+        let devToolsWindow = config.scenario == .devtools ? state.selected?.tab?.devToolsWindow : nil
+        if config.scenario == .devtools, !ok {
+            NSLog("Usun smoke: DevTools opened: \(state.selected?.tab?.hasDevTools ?? false), "
+                + "window: \(devToolsWindow.map { "\"\($0.title)\" \($0.identifier?.rawValue ?? "no id")" } ?? "none")")
+        }
+        let strays = NSApp.windows.filter { $0.isVisible && $0 !== window && $0 !== devToolsWindow }
         if !strays.isEmpty {
             NSLog("Usun smoke: \(strays.count) unexpected window(s) open: \(strays.map { $0.frame })")
         }
-        // A page run opens exactly one tab: popup.html's gesture-less popups must not add any.
+        // A page run opens exactly one tab: popup.html's gesture-less popups must not add
+        // any. Nor may DevTools count as a tab.
         let urls = state.list.all.map(\.url)
-        let tabsOK = config.scenario != .page || urls.count == 1
+        let tabsOK = ![.page, .devtools].contains(config.scenario) || urls.count == 1
         if !tabsOK {
             NSLog("Usun smoke: expected 1 tab, found \(urls.count): \(urls)")
         }

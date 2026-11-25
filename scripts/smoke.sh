@@ -1,11 +1,15 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles runs one.
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools
+# runs one.
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
 #   session  two tabs are saved on quit and restored on the next launch (lazily)
 #   profiles  a cookie set in profile 1 stays there (not in a new profile 2), survives a
 #             relaunch, and the main window comes back on profile 2 with its tab
+#   devtools  DevTools opens for the page in its own window (same profile, not a tab), and
+#             the app quits with it open: every browser closes in time, no helper is left
+# Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,12 +55,25 @@ run_app() {
     pkill -f "$HELPERS.*$WORK" 2>/dev/null || true
     exit 1
   fi
+  local status=0
+  wait "$pid" || status=$?
   if [ ! -f "$out" ]; then
     echo "No result written ($name). Log:" >&2
     cat "$log" >&2
     exit 1
   fi
   cat "$out"; echo
+  if [ "$status" -ne 0 ]; then
+    echo "App exited with status $status ($name). Log:" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+  # Quit must not have needed the watchdog: every tab and DevTools browser closed.
+  if grep -q "did not close in time" "$log"; then
+    echo "Some browser did not close on quit ($name). Log:" >&2
+    cat "$log" >&2
+    exit 1
+  fi
 
   # Chromium's code-sign-clone-cleanup helper outlives the browser by design for a
   # moment (it deletes the bundle clone once the browser exits), so allow 5 s.
@@ -118,5 +135,8 @@ if want profiles; then
       exit 1
     fi
   done
+fi
+if want devtools; then
+  run_app devtools smoke.html devtools "Usun Smoke OK" "$WORK/devtools" smoke.html
 fi
 echo "SMOKE PASS"
