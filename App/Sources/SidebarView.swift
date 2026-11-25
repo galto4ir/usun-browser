@@ -221,7 +221,7 @@ private struct TabRowView: View {
         .overlay(alignment: .leading) {
             if isSelected {
                 Capsule()
-                    .fill(Theme.signature)
+                    .fill(Theme.signatureVertical)
                     .frame(width: 3)
                     .padding(.vertical, 7)
             }

@@ -26,6 +26,10 @@ enum Theme {
     static let signature = LinearGradient(
         colors: [astralBlue, cosmicViolet, nebulaPurple], startPoint: .leading, endPoint: .trailing
     )
+    /// The same gradient top to bottom, for thin vertical marks (the selected tab's bar).
+    static let signatureVertical = LinearGradient(
+        colors: [astralBlue, cosmicViolet, nebulaPurple], startPoint: .top, endPoint: .bottom
+    )
 
     static let nsBackground = NSColor(hex: 0x050816)
 
