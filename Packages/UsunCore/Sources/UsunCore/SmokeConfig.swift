@@ -2,8 +2,22 @@ import Foundation
 
 /// End-to-end smoke test settings, read from the environment:
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
-/// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30).
+/// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
+/// USUN_SMOKE_SCENARIO (page, session-write or session-check; default page).
 public struct SmokeConfig: Sendable, Equatable {
+    /// What the smoke run does (USUN_SMOKE_SCENARIO, default "page").
+    public enum Scenario: String, Sendable, Equatable {
+        /// Load `url`; pass when the page's title becomes `expectedTitle`.
+        case page
+        /// Load `url` (title "Usun Smoke OK"), then open tab-two.html (same folder) in a
+        /// new tab; pass when its title becomes `expectedTitle`. The app saves both tabs on quit.
+        case sessionWrite = "session-write"
+        /// Run on the data folder of a session-write run: the two tabs must be restored
+        /// (second one selected, first one not loaded); pass when the selected tab's
+        /// title becomes `expectedTitle`.
+        case sessionCheck = "session-check"
+    }
+
     public struct Result: Codable, Equatable, Sendable {
         public let ok: Bool
         public let title: String
@@ -22,6 +36,7 @@ public struct SmokeConfig: Sendable, Equatable {
     public let expectedTitle: String
     public let output: URL
     public let timeout: TimeInterval
+    public let scenario: Scenario
 
     public init?(environment: [String: String]) {
         guard let rawURL = environment["USUN_SMOKE_URL"], let url = URL(string: rawURL),
@@ -33,6 +48,10 @@ public struct SmokeConfig: Sendable, Equatable {
         self.output = URL(fileURLWithPath: out)
         self.timeout = environment["USUN_SMOKE_TIMEOUT"].flatMap(TimeInterval.init)
             .flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 30
+        guard let scenario = Scenario(rawValue: environment["USUN_SMOKE_SCENARIO"] ?? "page") else {
+            return nil
+        }
+        self.scenario = scenario
     }
 
     public func write(_ result: Result) throws {

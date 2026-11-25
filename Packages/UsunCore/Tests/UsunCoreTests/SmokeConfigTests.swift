@@ -48,4 +48,22 @@ final class SmokeConfigTests: XCTestCase {
         let text = try String(contentsOf: config.output, encoding: .utf8)
         XCTAssertEqual(text, #"{"elapsedMs":42,"ok":true,"title":"Usun Smoke OK","url":"file:\/\/\/tmp\/smoke.html"}"#)
     }
+
+    func testScenarioDefaultsToPage() throws {
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: full)).scenario, .page)
+    }
+
+    func testParsesSessionScenarios() throws {
+        var env = full
+        env["USUN_SMOKE_SCENARIO"] = "session-write"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .sessionWrite)
+        env["USUN_SMOKE_SCENARIO"] = "session-check"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .sessionCheck)
+    }
+
+    func testUnknownScenarioIsAConfigurationError() {
+        var env = full
+        env["USUN_SMOKE_SCENARIO"] = "nonsense"
+        XCTAssertNil(SmokeConfig(environment: env))
+    }
 }
