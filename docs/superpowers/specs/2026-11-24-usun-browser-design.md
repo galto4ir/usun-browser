@@ -10,7 +10,7 @@
 
 Usun Browser is a Chromium-based browser with a vertical sidebar of tabs, Profiles you swipe between, a command bar and split view. Its UI is native Swift on top of CEF (Chromium Embedded Framework).
 
-It looks and behaves like Usun Terminal: the same dark palette, the same sidebar tinted with the profile color, the same Profiles idea and the same shortcuts. It has its own Usun identity and does not copy another browser's branding or exact look.
+It follows the USUN brand (§5) and behaves like Usun Terminal: the same sidebar tinted with the profile color, the same Profiles idea and the same shortcuts. It has its own Usun identity and does not copy another browser's branding or exact look.
 
 A one-time importer brings over the user's existing browser life: Spaces and tabs from Arc, plus cookies (logins), bookmarks and history from Arc, Chrome-family browsers and Firefox.
 
@@ -97,27 +97,32 @@ The word **"Profile"** is used everywhere, matching Usun Terminal. The importer 
 - A tab always belongs to exactly one Profile. Moving a tab to another Profile reopens its URL in the target Profile, which may not be logged in.
 - **Not shared with Usun Terminal in v1.** Each app keeps its own profile list. A shared profile file (`~/Library/Application Support/Usun/profiles.json`) is a possible later phase and would need changes to Terminal too.
 
-## 5. Visual design (matches Usun Terminal)
+## 5. Visual design (USUN brand)
 
-- Palette:
+The look follows the **USUN Brand Identity Guidelines v1.0** (`docs/brand/usun-brand-guidelines.md`), which replace the earlier "match Usun Terminal's palette" rule. Usun Terminal is expected to move to the same brand.
 
-  | Token | Value |
-  |---|---|
-  | background | `#0e0f13` |
-  | bg-2 | `#121318` |
-  | panel | `#14151b` |
-  | border | `#23252e` |
-  | foreground | `#d9dce5` |
-  | muted | `#7a8093` |
-  | dim | `#555a6a` |
-  | red | `#ff6b6b` |
-  | accent | the current Profile's color |
+- Palette (brand §03):
 
-- Dark theme only in v1.
-- **System font** (SF Pro) at 13 pt base; SF Mono where monospace is needed.
+  | Token | Value | Brand name / use |
+  |---|---|---|
+  | background | `#050816` | Deep Space: window background |
+  | panel | `#0B1230` | Midnight Navy: sidebar and surfaces |
+  | border | `#1C2547` | a navy line between the two |
+  | foreground | `#FFFFFF` | Pure White: primary text |
+  | muted | `#A1A9BC` | Silver Gray: secondary text |
+  | dim | `#5B6380` | disabled controls |
+  | red | `#ff6b6b` | errors |
+  | accent | `#00C2FF` | Astral Blue: highlights |
+  | signature gradient | `#00C2FF → #6366FF → #8B5CF6` | only for selection, primary buttons and small accents |
+
+- Balance: about 65% Deep Space / Navy, 25% white and gray, 10% blue and violet. Gradients stay rare.
+- Dark theme only in v1. The About window follows the system appearance, as Usun Terminal's does.
+- **Type (brand §04):** Inter for all interface text (13 pt base; Medium for labels), and Sora for headings (SemiBold). Both are bundled in the app under the SIL Open Font License. SF Symbols stay the system font.
+- **Profile colors:** a brand-first palette of 8: Astral Blue `#00c2ff`, Cosmic Violet `#6366ff`, Nebula Purple `#8b5cf6`, then muted companions to tell profiles apart: teal `#2dd4bf`, green `#4ade80`, amber `#f5a524`, rose `#fb7185` and silver `#a1a9bc`. The first profile is Astral Blue. Profile emoji icons stay as in Usun Terminal.
 - Sidebar:
-  - 240 pt wide, with a 1 pt right border in `border`.
+  - 240 pt wide.
   - The background is `panel` with a vertical gradient of the Profile color, from 13% opacity at the top to 5% at the bottom. It animates over 0.3 s when switching Profiles.
+  - The selected tab gets a thin bar in the signature gradient.
 - Overlay title bar with a hidden title. The traffic lights sit over the top of the sidebar, as in Terminal.
 
 ## 6. UI features (v1)
