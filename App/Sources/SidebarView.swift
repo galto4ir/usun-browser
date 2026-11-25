@@ -38,7 +38,7 @@ struct SidebarView: View {
                     }
                 }
             }
-            .frame(height: 30)
+            .frame(height: 28)
 
             ProfileTitleRow(profile: profile, onEdit: onEditProfile)
 
@@ -53,6 +53,7 @@ struct SidebarView: View {
                         .fill(Color.white.opacity(addressFocused ? 0.10 : 0.06))
                 )
                 .focused($addressFocused)
+                .excludedFromProfileSwipe()  // it scrolls its text sideways
                 .onSubmit(submitAddress)
                 .onExitCommand {
                     syncAddress()
@@ -64,7 +65,7 @@ struct SidebarView: View {
                     ForEach(state.list.pinned) { record in
                         row(record)
                     }
-                    PinDivider()
+                    TodayDivider(showsClear: !state.list.today.isEmpty) { state.clearToday() }
                         .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: nil, section: .pinned))
                     ForEach(state.list.today) { record in
                         row(record)
@@ -74,9 +75,8 @@ struct SidebarView: View {
                 }
             }
         }
-        .padding(.top, 6)
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             syncAddress()
@@ -132,7 +132,7 @@ struct SidebarView: View {
     }
 }
 
-private struct NavButton: View {
+struct NavButton: View {
     let symbol: String
     let help: String
     let enabled: Bool
@@ -159,7 +159,7 @@ private struct NavButton: View {
 }
 
 /// The profile's icon and name above the address field, with an edit button (⌘,).
-private struct ProfileTitleRow: View {
+struct ProfileTitleRow: View {
     let profile: ProfileRecord
     let onEdit: () -> Void
 
@@ -234,7 +234,7 @@ private struct TabRowView: View {
                 Text(model.displayTitle)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .foregroundColor(Theme.foreground)
+                    .foregroundColor(Theme.rowText)
             }
 
             Spacer(minLength: 0)
@@ -252,17 +252,12 @@ private struct TabRowView: View {
         }
         .font(Theme.ui(13))
         .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.white.opacity(isSelected ? 0.08 : (hovering ? 0.05 : 0)))
-        )
-        .overlay(alignment: .leading) {
+        .frame(height: Theme.tabRowHeight)
+        .background {
             if isSelected {
-                Capsule()
-                    .fill(Theme.signatureVertical)
-                    .frame(width: 3)
-                    .padding(.vertical, 7)
+                RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.selectionFill)
+            } else if hovering {
+                RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.rowHover)
             }
         }
         .contentShape(Rectangle())
@@ -291,7 +286,7 @@ private struct TabRowView: View {
     }
 }
 
-private struct TabIcon: View {
+struct TabIcon: View {
     @ObservedObject var model: TabViewModel
 
     var body: some View {
@@ -310,41 +305,69 @@ private struct TabIcon: View {
     }
 }
 
-/// The line between Pinned and Today; dropping a tab on it pins the tab.
-private struct PinDivider: View {
+/// The line between Pinned and Today; dropping a tab on it pins the tab. "Clear" at its
+/// end archives every Today tab (shown only while there are some).
+struct TodayDivider: View {
+    let showsClear: Bool
+    let onClear: () -> Void
+
+    @State private var hovering = false
+
     var body: some View {
-        Rectangle()
-            .fill(Theme.border)
-            .frame(height: 1)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 4)
-            .contentShape(Rectangle())
-            .help("Drop a tab here to pin it")
+        HStack(spacing: 8) {
+            Rectangle()
+                .fill(Theme.hairline)
+                .frame(height: 1)
+            if showsClear {
+                Button(action: onClear) {
+                    Text("Clear")
+                        .font(Theme.ui(11, .medium))
+                        .foregroundColor(hovering ? Theme.muted : Theme.dim)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Archive all Today tabs")
+                .onHover { hovering = $0 }
+            }
+        }
+        .frame(height: 22)
+        .padding(.horizontal, 6)
+        .contentShape(Rectangle())
+        .help("Drop a tab here to pin it")
     }
 }
 
-private struct NewTabRow: View {
+/// "+ New Tab": a dim plus and label, no background (brighter on hover).
+struct NewTabRow: View {
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: "plus")
-                    .frame(width: 16, height: 16)
-                Text("New Tab")
-                Spacer(minLength: 0)
-            }
-            .font(Theme.ui(13))
-            .foregroundColor(Theme.muted)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(hovering ? 0.05 : 0)))
-            .contentShape(Rectangle())
+            NewTabLabel(hovering: hovering)
         }
         .buttonStyle(.plain)
         .help("New Tab (⌘T)")
         .onHover { hovering = $0 }
+    }
+}
+
+struct NewTabLabel: View {
+    var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 16, height: 16)
+            Text("New Tab")
+            Spacer(minLength: 0)
+        }
+        .font(Theme.ui(13))
+        .foregroundColor(hovering ? Theme.muted : Theme.muted.opacity(0.65))
+        .padding(.horizontal, 10)
+        .frame(height: Theme.tabRowHeight)
+        .contentShape(Rectangle())
     }
 }
 

@@ -3,8 +3,7 @@ import SwiftUI
 import UsunCore
 
 /// USUN brand tokens (docs/brand/usun-brand-guidelines.md, spec §5). Dark surfaces stay
-/// dominant: blue and violet are for highlights only, the gradient for selection and
-/// primary buttons.
+/// dominant: blue and violet are for highlights only, the gradient for primary buttons.
 enum Theme {
     static let sidebarWidth: CGFloat = 240
     static let contentInset: CGFloat = 8
@@ -23,14 +22,30 @@ enum Theme {
     /// The first profile's color, and the accent where no profile applies.
     static let defaultAccent = astralBlue
 
-    /// The signature gradient (#00C2FF → #6366FF → #8B5CF6). Use sparingly.
+    /// The signature gradient (#00C2FF → #6366FF → #8B5CF6), for primary buttons only.
     static let signature = LinearGradient(
         colors: [astralBlue, cosmicViolet, nebulaPurple], startPoint: .leading, endPoint: .trailing
     )
-    /// The same gradient top to bottom, for thin vertical marks (the selected tab's bar).
-    static let signatureVertical = LinearGradient(
-        colors: [astralBlue, cosmicViolet, nebulaPurple], startPoint: .top, endPoint: .bottom
-    )
+
+    // Sidebar (Arc-like): one rounded translucent panel; rows are plain until hovered or
+    // selected, the selected one a soft light pill.
+    static let panelRadius: CGFloat = 12
+    static let tabRowHeight: CGFloat = 34
+    static let rowRadius: CGFloat = 10
+    static let rowText = Color.white.opacity(0.92)
+    static let rowHover = Color.white.opacity(0.06)
+    static let selectionFill = Color.white.opacity(0.12)
+    static let hairline = Color.white.opacity(0.08)
+
+    /// The one spring for sidebar motion: profile slides, the selection pill, tab rows,
+    /// profile icons.
+    static let spring = Animation.spring(response: 0.35, dampingFraction: 0.85)
+    /// What replaces motion when the user asked macOS to reduce it.
+    static let crossFade = Animation.easeInOut(duration: 0.2)
+
+    /// System Settings › Accessibility › Display › Reduce motion (views use the
+    /// `accessibilityReduceMotion` environment value instead, which updates them).
+    static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     static let nsBackground = NSColor(hex: 0x050816)
 
