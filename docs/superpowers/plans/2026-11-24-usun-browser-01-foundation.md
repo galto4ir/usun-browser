@@ -732,7 +732,7 @@ public struct SmokeConfig: Sendable, Equatable {
 - [ ] **Step 4: Run the full core test suite**
 
 Run: `swift test`
-Expected: `Executed 20 tests, with 0 failures`
+Expected: `Executed 26 tests, with 0 failures`
 
 - [ ] **Step 5: Commit**
 
@@ -2504,7 +2504,7 @@ included**. See [TRADEMARKS.md](TRADEMARKS.md).
 - [ ] **Step 2: Run the full check and commit**
 
 Run: `make test && make smoke`
-Expected: `Executed 20 tests, with 0 failures` and then `SMOKE PASS`.
+Expected: `Executed 26 tests, with 0 failures` and then `SMOKE PASS`.
 
 ```bash
 git add README.md
@@ -2515,7 +2515,7 @@ git commit -m "docs: README with build steps and architecture"
 
 ## Done when
 
-- `make test`: 20 core tests pass.
+- `make test`: 26 core tests pass.
 - `make smoke`: prints `SMOKE PASS`, which proves CEF starts, the sandboxed renderer runs JavaScript and quitting leaves no helper processes behind.
 - `make run`: a Usun-styled window browses the web, and the address field resolves URLs and searches.
 - All 7 manual checks in Task 8, Step 10 pass.
