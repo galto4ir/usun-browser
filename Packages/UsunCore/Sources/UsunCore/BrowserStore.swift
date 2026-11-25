@@ -1,6 +1,19 @@
 import Foundation
 import SQLite3
 
+public enum BrowserStoreError: Error, Equatable, CustomStringConvertible {
+    /// The file was written by a newer Usun Browser (its schema is newer than this one knows).
+    /// It is left untouched.
+    case newerVersion(found: Int, supported: Int)
+
+    public var description: String {
+        switch self {
+        case .newerVersion(let found, let supported):
+            return "The data was saved by a newer version of Usun Browser (schema \(found); this version reads up to \(supported))."
+        }
+    }
+}
+
 /// Everything Usun Browser saves in `app.sqlite`: profiles, tabs (open and archived)
 /// and small settings. Use it from the main thread.
 public final class BrowserStore {
@@ -12,35 +25,109 @@ public final class BrowserStore {
         try migrate()
     }
 
-    /// Opens the store at `url`, creating it if needed. If the file can't be read or is
-    /// damaged, it is moved to "<name>.bak" (replacing an older backup) and a fresh store
-    /// is created; `recovered` is then true so the app can tell the user.
-    public static func open(at url: URL) throws -> (store: BrowserStore, recovered: Bool) {
-        let files = FileManager.default
-        try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let store = try? openChecked(url) {
-            return (store, false)
+    /// Opens the store at `url`, creating it if needed.
+    ///
+    /// Only a file that is positively damaged (SQLite says it is corrupt or not a database,
+    /// or the integrity check finds problems) is replaced: it is moved, with its `-wal` and
+    /// `-shm` files, to "<name>.<yyyyMMdd-HHmmss>.bak" (never overwriting an older backup)
+    /// and a fresh store is created. `backup` is then that file's URL, so the app can tell
+    /// the user. Every other error (the file is locked or unreadable, the disk is full, the
+    /// schema is newer: `BrowserStoreError.newerVersion`) is thrown and the file is left alone.
+    public static func open(at url: URL) throws -> (store: BrowserStore, backup: URL?) {
+        try open(at: url, now: Date())
+    }
+
+    static func open(at url: URL, now: Date) throws -> (store: BrowserStore, backup: URL?) {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        do {
+            return (try openChecked(url), nil)
+        } catch let damage as DamagedFile {
+            NSLog("Usun: %@ is damaged (%@); moving it aside", url.path, damage.reason)
         }
-        let backup = url.appendingPathExtension("bak")
-        try? files.removeItem(at: backup)
-        try files.moveItem(at: url, to: backup)
-        for suffix in ["-wal", "-shm"] {
-            try? files.removeItem(atPath: url.path + suffix)
+        let moved = try moveAside(url, now: now)
+        do {
+            return (try openChecked(url), moved.backup)
+        } catch {
+            // Put the original back rather than leave the user with neither. Remove every
+            // file the failed attempt made first: a stray -wal must never be paired with it.
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: url.path + suffix)
+            }
+            for (original, backup) in moved.files {
+                try? FileManager.default.moveItem(at: backup, to: original)
+            }
+            throw error
         }
-        return (try openChecked(url), true)
+    }
+
+    /// Thrown by `openChecked` only when there is positive evidence that the file is damaged.
+    private struct DamagedFile: Error, CustomStringConvertible {
+        let reason: String
+        var description: String { "damaged database: \(reason)" }
     }
 
     private static func openChecked(_ url: URL) throws -> BrowserStore {
-        let database = try Database(path: url.path)
-        guard database.passesIntegrityCheck() else {
-            throw DatabaseError(code: SQLITE_CORRUPT, message: "integrity check failed")
+        let database: Database
+        do {
+            database = try Database(path: url.path)
+            guard try database.integrityCheck() else { throw DamagedFile(reason: "integrity check failed") }
+        } catch let error as DatabaseError where error.isCorruption {
+            throw DamagedFile(reason: "\(error)")
         }
-        try database.execute("PRAGMA journal_mode = WAL")
+        // A newer schema is not damage: refuse before changing anything in the file.
+        let version = try database.userVersion()
+        guard version <= schemaVersion else {
+            throw BrowserStoreError.newerVersion(found: version, supported: schemaVersion)
+        }
+        let mode = try database.query("PRAGMA journal_mode = WAL").first?.text("journal_mode")
+        if mode?.lowercased() != "wal" {
+            // Some volumes (network shares, some external disks) refuse WAL. The default
+            // rollback journal is just as safe, only slower: carry on in that mode.
+            NSLog("Usun: %@ stays in journal mode %@ (WAL refused)", url.path, mode ?? "unknown")
+        }
+        try database.execute("PRAGMA synchronous = NORMAL")
         return try BrowserStore(database: database)
+    }
+
+    /// Moves the damaged file and its `-wal`/`-shm` files (they hold its latest commits) to
+    /// a backup name that isn't taken. Returns the backup and the moves made, to undo them.
+    private static func moveAside(_ url: URL, now: Date) throws -> (backup: URL, files: [(URL, URL)]) {
+        let files = FileManager.default
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = formatter.string(from: now)
+        let directory = url.deletingLastPathComponent()
+        var backup = directory.appendingPathComponent("\(url.lastPathComponent).\(stamp).bak")
+        var attempt = 1
+        while ["", "-wal", "-shm"].contains(where: { files.fileExists(atPath: backup.path + $0) }) {
+            attempt += 1
+            backup = directory.appendingPathComponent("\(url.lastPathComponent).\(stamp)-\(attempt).bak")
+        }
+
+        var moved: [(URL, URL)] = []
+        do {
+            for suffix in ["", "-wal", "-shm"] {
+                let from = URL(fileURLWithPath: url.path + suffix)
+                let to = URL(fileURLWithPath: backup.path + suffix)
+                guard suffix.isEmpty || files.fileExists(atPath: from.path) else { continue }
+                try files.moveItem(at: from, to: to)
+                moved.append((from, to))
+            }
+        } catch {
+            for (from, to) in moved.reversed() { try? files.moveItem(at: to, to: from) }
+            throw error
+        }
+        return (backup, moved)
     }
 
     private func migrate() throws {
         let version = try database.userVersion()
+        guard version <= Self.schemaVersion else {
+            throw BrowserStoreError.newerVersion(found: version, supported: Self.schemaVersion)
+        }
         guard version < Self.schemaVersion else { return }
         try database.transaction {
             if version < 1 {
@@ -77,7 +164,7 @@ public final class BrowserStore {
     // MARK: Profiles
 
     public func profiles() throws -> [ProfileRecord] {
-        try database.query("SELECT * FROM profiles ORDER BY position, id").compactMap(Self.profile)
+        Self.decode(try database.query("SELECT * FROM profiles ORDER BY position, id"), Self.profile)
     }
 
     public func insertProfile(_ profile: ProfileRecord) throws {
@@ -101,47 +188,73 @@ public final class BrowserStore {
 
     /// The profile's Pinned and Today tabs, in sidebar order.
     public func openTabs(profileID: String) throws -> [TabRecord] {
-        try database.query("""
+        Self.decode(try database.query("""
             SELECT * FROM tabs WHERE profile_id = ? AND section != 'archived'
             ORDER BY CASE section WHEN 'pinned' THEN 0 ELSE 1 END, position
-            """, [.text(profileID)]).compactMap(Self.tab)
+            """, [.text(profileID)]), Self.tab)
     }
 
     /// The profile's archived tabs, most recently used first.
     public func archivedTabs(profileID: String) throws -> [TabRecord] {
-        try database.query(
+        Self.decode(try database.query(
             "SELECT * FROM tabs WHERE profile_id = ? AND section = 'archived' ORDER BY last_active DESC",
             [.text(profileID)]
-        ).compactMap(Self.tab)
+        ), Self.tab)
     }
 
     /// Replaces the profile's Pinned and Today tabs with `tabs`; archived tabs are kept.
+    /// Throws, changing nothing, if a tab's id is already used by an archived tab or by
+    /// another profile's tab.
     public func replaceOpenTabs(profileID: String, with tabs: [TabRecord]) throws {
+        Self.checkOpen(tabs, profileID: profileID)
         try database.transaction {
             try database.query(
                 "DELETE FROM tabs WHERE profile_id = ? AND section != 'archived'", [.text(profileID)]
             )
             for tab in tabs {
-                precondition(tab.section != .archived, "use archive(_:) for archived tabs")
                 try insert(tab)
             }
         }
     }
 
-    /// Moves a tab to the archive. Its URL and title are kept so it stays searchable.
-    public func archive(_ tab: TabRecord) throws {
-        var archived = tab
-        archived.section = .archived
-        archived.position = 0
+    /// In one transaction: moves `tabs` to the archive and replaces the profile's Pinned and
+    /// Today tabs with `open` (the tabs left in the window). Archived tabs keep their URL
+    /// and title so they stay searchable. If anything fails, nothing changes.
+    public func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], profileID: String) throws {
+        let openIDs = Set(open.map(\.id))
+        precondition(Set(tabs.map(\.id)).count == tabs.count, "duplicate tab ids")
+        for tab in tabs {
+            precondition(tab.profileID == profileID, "tab \(tab.id) belongs to profile \(tab.profileID)")
+            precondition(!openIDs.contains(tab.id), "tab \(tab.id) can't be archived and open")
+        }
         try database.transaction {
-            try database.query("DELETE FROM tabs WHERE id = ?", [.text(tab.id)])
-            try insert(archived)
+            for tab in tabs {
+                var archived = tab
+                archived.section = .archived
+                archived.position = 0
+                // Only this profile's row is replaced; another profile's row with the same
+                // id makes the insert fail.
+                try database.query(
+                    "DELETE FROM tabs WHERE id = ? AND profile_id = ?", [.text(tab.id), .text(profileID)]
+                )
+                try insert(archived)
+            }
+            try replaceOpenTabs(profileID: profileID, with: open)
         }
     }
 
+    private static func checkOpen(_ tabs: [TabRecord], profileID: String) {
+        precondition(Set(tabs.map(\.id)).count == tabs.count, "duplicate tab ids")
+        for tab in tabs {
+            precondition(tab.profileID == profileID, "tab \(tab.id) belongs to profile \(tab.profileID)")
+            precondition(tab.section != .archived, "use archive(_:keepingOpen:profileID:) for archived tabs")
+        }
+    }
+
+    /// A plain INSERT: a tab whose id is taken makes it throw (and the transaction roll back).
     private func insert(_ tab: TabRecord) throws {
         try database.query("""
-            INSERT OR REPLACE INTO tabs
+            INSERT INTO tabs
               (id, profile_id, section, position, url, title, custom_title, last_active, created)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [
@@ -173,25 +286,54 @@ public final class BrowserStore {
 
     // MARK: Rows
 
-    private static func profile(_ row: Row) -> ProfileRecord? {
-        guard let id = row.text("id"), let name = row.text("name"), let icon = row.text("icon"),
-              let color = row.text("color"), let position = row.integer("position")
-        else { return nil }
-        return ProfileRecord(id: id, name: name, icon: icon, color: color, position: Int(position))
+    private struct UnreadableRow: Error, CustomStringConvertible {
+        let description: String
     }
 
-    private static func tab(_ row: Row) -> TabRecord? {
-        guard let id = row.text("id"), let profileID = row.text("profile_id"),
-              let section = row.text("section").flatMap(TabSection.init(rawValue:)),
-              let position = row.integer("position"), let url = row.text("url"),
-              let title = row.text("title"), let lastActive = row.real("last_active"),
-              let created = row.real("created")
-        else { return nil }
+    /// Decodes each row; a row that can't be read is logged and skipped.
+    private static func decode<T>(_ rows: [Row], _ read: (Row) throws -> T) -> [T] {
+        rows.compactMap { row in
+            do {
+                return try read(row)
+            } catch {
+                NSLog("Usun: skipped an unreadable row (id %@): %@", row.text("id") ?? "?", "\(error)")
+                return nil
+            }
+        }
+    }
+
+    private static func text(_ row: Row, _ column: String) throws -> String {
+        guard let value = row.text(column) else { throw UnreadableRow(description: "\(column) is not text") }
+        return value
+    }
+
+    private static func integer(_ row: Row, _ column: String) throws -> Int {
+        guard let value = row.integer(column) else { throw UnreadableRow(description: "\(column) is not an integer") }
+        return Int(value)
+    }
+
+    private static func date(_ row: Row, _ column: String) throws -> Date {
+        guard let value = row.real(column) else { throw UnreadableRow(description: "\(column) is not a number") }
+        return Date(timeIntervalSinceReferenceDate: value)
+    }
+
+    private static func profile(_ row: Row) throws -> ProfileRecord {
+        ProfileRecord(
+            id: try text(row, "id"), name: try text(row, "name"), icon: try text(row, "icon"),
+            color: try text(row, "color"), position: try integer(row, "position")
+        )
+    }
+
+    private static func tab(_ row: Row) throws -> TabRecord {
+        let sectionName = try text(row, "section")
+        guard let section = TabSection(rawValue: sectionName) else {
+            throw UnreadableRow(description: "unknown section \(sectionName)")
+        }
         return TabRecord(
-            id: id, profileID: profileID, section: section, position: Int(position), url: url,
-            title: title, customTitle: row.text("custom_title"),
-            lastActive: Date(timeIntervalSinceReferenceDate: lastActive),
-            created: Date(timeIntervalSinceReferenceDate: created)
+            id: try text(row, "id"), profileID: try text(row, "profile_id"), section: section,
+            position: try integer(row, "position"), url: try text(row, "url"), title: try text(row, "title"),
+            customTitle: row.text("custom_title"),
+            lastActive: try date(row, "last_active"), created: try date(row, "created")
         )
     }
 }

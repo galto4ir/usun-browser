@@ -6,6 +6,7 @@ public struct ClosedTabStack: Sendable {
     public private(set) var tabs: [TabRecord] = []
 
     public init(limit: Int = 25) {
+        precondition(limit >= 0, "limit must not be negative")
         self.limit = limit
     }
 

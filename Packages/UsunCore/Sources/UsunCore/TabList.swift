@@ -27,7 +27,9 @@ public struct TabList: Equatable, Sendable {
     }
 
     /// Adds a tab at the end of Today, or right after `afterID` (in that tab's section).
+    /// A tab whose id is already in the list is ignored.
     public mutating func add(_ tab: TabRecord, after afterID: String? = nil) {
+        guard !contains(id: tab.id) else { return }
         var tab = tab
         if let afterID, let anchor = self.tab(id: afterID) {
             tab.section = anchor.section
@@ -63,7 +65,7 @@ public struct TabList: Equatable, Sendable {
         renumber()
     }
 
-    /// Changes a tab's content (URL, titles, dates). Its id, section and position stay.
+    /// Changes a tab's content (URL, titles, dates). Its id, profile, section and position stay.
     public mutating func update(id: String, _ change: (inout TabRecord) -> Void) {
         if let index = pinned.firstIndex(where: { $0.id == id }) {
             pinned[index] = Self.updated(pinned[index], change)
@@ -119,6 +121,7 @@ public struct TabList: Equatable, Sendable {
         var copy = tab
         change(&copy)
         copy.id = tab.id
+        copy.profileID = tab.profileID
         copy.section = tab.section
         copy.position = tab.position
         return copy

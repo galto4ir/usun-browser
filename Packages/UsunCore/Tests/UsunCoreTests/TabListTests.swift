@@ -30,6 +30,16 @@ final class TabListTests: XCTestCase {
         XCTAssertEqual(list.tab(id: "x")?.position, 1)
     }
 
+    func testAddIgnoresATabThatIsAlreadyInTheList() {
+        var list = TabList([tab("a", .today, 0), tab("b", .today, 1)])
+        var again = tab("a")
+        again.title = "Duplicate"
+        list.add(again)
+        list.add(again, after: "b")
+        XCTAssertEqual(ids(list), ["a", "b"])
+        XCTAssertEqual(list.tab(id: "a")?.title, "")
+    }
+
     func testAddAfterPutsTheTabNextToItsOpenerInTheSameSection() {
         var list = TabList([tab("p", .pinned, 0), tab("a", .today, 0), tab("b", .today, 1)])
         list.add(tab("x"), after: "a")
@@ -70,9 +80,11 @@ final class TabListTests: XCTestCase {
             tab.section = .pinned
             tab.position = 0
             tab.id = "zzz"
+            tab.profileID = "other"
         }
         XCTAssertEqual(list.tab(id: "b")?.title, "New")
         XCTAssertEqual(list.tab(id: "b")?.section, .today)
+        XCTAssertEqual(list.tab(id: "b")?.profileID, "personal")
         XCTAssertEqual(ids(list), ["a", "b"])
     }
 

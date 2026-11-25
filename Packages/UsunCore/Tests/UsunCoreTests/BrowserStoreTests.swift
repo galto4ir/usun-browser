@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import UsunCore
 
@@ -51,7 +52,7 @@ final class BrowserStoreTests: XCTestCase {
     func testReplaceKeepsArchivedTabs() throws {
         let store = try makeStore()
         try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1)])
-        try store.archive(tab("a", .today, 0))
+        try store.archive([tab("a", .today, 0)], keepingOpen: [tab("b", .today, 0)], profileID: "personal")
 
         try store.replaceOpenTabs(profileID: "personal", with: [tab("b", .today, 0)])
 
@@ -60,11 +61,54 @@ final class BrowserStoreTests: XCTestCase {
         XCTAssertEqual(try store.archivedTabs(profileID: "personal")[0].section, .archived)
     }
 
-    func testArchiveTakesTheTabOutOfOpenTabs() throws {
+    func testArchiveMovesTabsAndSavesTheRemainingOpenTabsTogether() throws {
         let store = try makeStore()
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1), tab("c", .today, 2)])
+
+        try store.archive([tab("a", .today, 0), tab("c", .today, 2)], keepingOpen: [tab("b", .today, 0)],
+                          profileID: "personal")
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["b"])
+        XCTAssertEqual(Set(try store.archivedTabs(profileID: "personal").map(\.id)), ["a", "c"])
+    }
+
+    func testArchiveChangesNothingWhenItFails() throws {
+        let store = try makeStore()
+        try store.insertProfile(ProfileRecord(id: "work", name: "Work", icon: "💼", color: "#000000", position: 1))
+        try store.replaceOpenTabs(profileID: "work", with: [tab("w", .today, 0, profile: "work")])
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1)])
+
+        // "w" belongs to another profile, so saving it as a personal open tab fails.
+        XCTAssertThrowsError(try store.archive([tab("a", .today, 0)], keepingOpen: [tab("w", .today, 0)],
+                                               profileID: "personal"))
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["a", "b"])
+        XCTAssertEqual(try store.archivedTabs(profileID: "personal"), [])
+        XCTAssertEqual(try store.openTabs(profileID: "work").map(\.id), ["w"])
+    }
+
+    func testReplaceDoesNotOverwriteAnArchivedTab() throws {
+        let store = try makeStore()
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1)])
+        try store.archive([tab("a", .today, 0)], keepingOpen: [tab("b", .today, 0)], profileID: "personal")
+
+        XCTAssertThrowsError(try store.replaceOpenTabs(profileID: "personal", with: [tab("c", .today, 0), tab("a", .today, 1)]))
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["b"], "open tabs unchanged")
+        XCTAssertEqual(try store.archivedTabs(profileID: "personal").map(\.id), ["a"], "still archived")
+    }
+
+    func testReplaceDoesNotTakeOverAnotherProfilesTab() throws {
+        let store = try makeStore()
+        try store.insertProfile(ProfileRecord(id: "work", name: "Work", icon: "💼", color: "#000000", position: 1))
+        try store.replaceOpenTabs(profileID: "work", with: [tab("w", .today, 0, profile: "work")])
         try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0)])
-        try store.archive(tab("a", .today, 0))
-        XCTAssertEqual(try store.openTabs(profileID: "personal"), [])
+
+        XCTAssertThrowsError(try store.replaceOpenTabs(profileID: "personal", with: [tab("w", .today, 0)]))
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["a"])
+        XCTAssertEqual(try store.openTabs(profileID: "work").map(\.id), ["w"])
+        XCTAssertEqual(try store.openTabs(profileID: "work")[0].profileID, "work")
     }
 
     func testSettingsCanBeSetReadAndDeleted() throws {
@@ -85,24 +129,141 @@ final class BrowserStoreTests: XCTestCase {
     func testOpenReusesAnExistingFile() throws {
         let file = try tempDir().appendingPathComponent("app.sqlite")
         do {
-            let (store, recovered) = try BrowserStore.open(at: file)
-            XCTAssertFalse(recovered)
+            let (store, backup) = try BrowserStore.open(at: file)
+            XCTAssertNil(backup)
             _ = try store.profilesCreatingDefault()
             try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0)])
         }
-        let (again, recovered) = try BrowserStore.open(at: file)
-        XCTAssertFalse(recovered)
+        let (again, backup) = try BrowserStore.open(at: file)
+        XCTAssertNil(backup)
         XCTAssertEqual(try again.openTabs(profileID: "personal").map(\.id), ["a"])
     }
 
-    func testOpenMovesACorruptFileAsideAndStartsFresh() throws {
+    func testOpenUsesWALAndNormalSync() throws {
         let file = try tempDir().appendingPathComponent("app.sqlite")
+        let store = try BrowserStore.open(at: file).store
+        XCTAssertEqual(try store.database.query("PRAGMA journal_mode")[0].text("journal_mode"), "wal")
+        XCTAssertEqual(try store.database.query("PRAGMA synchronous")[0].integer("synchronous"), 1, "NORMAL")
+    }
+
+    func testOpenMovesAGarbageFileAsideWithATimestampAndStartsFresh() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("app.sqlite")
         try Data(repeating: 0x41, count: 4096).write(to: file)
 
-        let (store, recovered) = try BrowserStore.open(at: file)
+        let (store, backup) = try BrowserStore.open(at: file)
 
-        XCTAssertTrue(recovered)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path + ".bak"))
+        let name = try XCTUnwrap(backup).lastPathComponent
+        XCTAssertNotNil(name.range(of: #"^app\.sqlite\.\d{8}-\d{6}\.bak$"#, options: .regularExpression), name)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(backup)), Data(repeating: 0x41, count: 4096))
         XCTAssertEqual(try store.profilesCreatingDefault(), [.firstProfile])
+    }
+
+    func testOpenRecoversAFileThatFailsTheIntegrityCheck() throws {
+        let file = try tempDir().appendingPathComponent("app.sqlite")
+        try DatabaseTests.writeDamagedDatabase(to: file)
+
+        let (store, backup) = try BrowserStore.open(at: file)
+
+        XCTAssertNotNil(backup)
+        XCTAssertTrue(try store.database.integrityCheck())
+    }
+
+    func testRecoveringTwiceKeepsBothBackups() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("app.sqlite")
+        let now = Date()
+        try Data(repeating: 0x41, count: 4096).write(to: file)
+        let first = try XCTUnwrap(BrowserStore.open(at: file, now: now).backup)
+        try Data(repeating: 0x42, count: 4096).write(to: file)
+        let second = try XCTUnwrap(BrowserStore.open(at: file, now: now).backup)
+
+        XCTAssertNotEqual(first, second)
+        XCTAssertTrue(second.lastPathComponent.hasSuffix("-2.bak"), second.lastPathComponent)
+        XCTAssertEqual(try Data(contentsOf: first), Data(repeating: 0x41, count: 4096))
+        XCTAssertEqual(try Data(contentsOf: second), Data(repeating: 0x42, count: 4096))
+    }
+
+    /// End to end: the last commits live only in the WAL (the app crashed before a
+    /// checkpoint), then the main file is damaged. The WAL must move with the backup so
+    /// that, once the damage is repaired, the backup still has every commit.
+    func testWALMovesWithTheBackup() throws {
+        let dir = try tempDir()
+        let live = dir.appendingPathComponent("live.sqlite")
+        let file = dir.appendingPathComponent("app.sqlite")
+        let liveStore = try BrowserStore.open(at: live).store
+        _ = try liveStore.profilesCreatingDefault()
+        try liveStore.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0)])
+        try liveStore.database.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        // Only in the WAL from here on.
+        try liveStore.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1)])
+
+        // Copy the files while `liveStore` is still open, as if the app had crashed.
+        for suffix in ["", "-wal", "-shm"] {
+            try FileManager.default.copyItem(atPath: live.path + suffix, toPath: file.path + suffix)
+        }
+        let walSize = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: file.path + "-wal")[.size] as? Int)
+        XCTAssertGreaterThan(walSize, 0, "the commits are in the WAL")
+
+        // Damage the main file's header.
+        let header = try Data(contentsOf: file).prefix(100)
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: Data(repeating: 0x41, count: 100))
+        try handle.close()
+
+        let (fresh, backupURL) = try BrowserStore.open(at: file)
+        let backup = try XCTUnwrap(backupURL)
+
+        XCTAssertEqual(try fresh.profiles(), [], "a fresh store")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path + "-wal"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path + "-shm"))
+
+        // Repair the backup's header: with its WAL, it has every commit.
+        let repair = try FileHandle(forWritingTo: backup)
+        try repair.write(contentsOf: header)
+        try repair.close()
+        let restored = try BrowserStore(database: Database(path: backup.path))
+        XCTAssertEqual(try restored.openTabs(profileID: "personal").map(\.id), ["a", "b"])
+    }
+
+    func testOpenFailsWithoutMovingALockedDatabase() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("app.sqlite")
+        do {
+            let store = try BrowserStore.open(at: file).store
+            _ = try store.profilesCreatingDefault()
+        }
+        // Another process holds the file: an exclusive lock, kept by a write.
+        let other = try Database(path: file.path)
+        try other.execute("PRAGMA locking_mode = EXCLUSIVE")
+        try other.execute("BEGIN EXCLUSIVE; INSERT INTO settings (key, value) VALUES ('k', 'v')")
+
+        XCTAssertThrowsError(try BrowserStore.open(at: file)) { error in
+            XCTAssertEqual(((error as? DatabaseError)?.code ?? 0) & 0xff, SQLITE_BUSY, "\(error)")
+        }
+
+        try other.execute("COMMIT")
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertTrue(names.contains("app.sqlite"))
+        XCTAssertFalse(names.contains { $0.hasSuffix(".bak") }, "\(names)")
+        XCTAssertEqual(try other.query("SELECT COUNT(*) AS n FROM profiles")[0].integer("n"), 1, "data kept")
+    }
+
+    func testANewerSchemaIsRefusedAndNotMoved() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("app.sqlite")
+        do {
+            let db = try Database(path: file.path)
+            try db.setUserVersion(BrowserStore.schemaVersion + 1)
+        }
+
+        XCTAssertThrowsError(try BrowserStore.open(at: file)) { error in
+            XCTAssertEqual(error as? BrowserStoreError,
+                           .newerVersion(found: BrowserStore.schemaVersion + 1, supported: BrowserStore.schemaVersion))
+        }
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertFalse(names.contains { $0.hasSuffix(".bak") }, "\(names)")
+        XCTAssertEqual(try Database(path: file.path).userVersion(), BrowserStore.schemaVersion + 1)
     }
 }

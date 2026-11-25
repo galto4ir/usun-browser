@@ -66,7 +66,7 @@ This plan covers these follow-ups recorded in Plan 1:
 - **Empty window:** closing the last tab leaves the window open with an empty panel ("No tabs open", plus a New Tab button), like Usun Terminal's empty profile.
 - **Archive:** at launch and every 10 minutes, Today tabs not shown for 12 hours are force-closed and moved to the `archived` section of the database. Plan 3's command bar searches them. The 12-hour interval is a constant for now; the setting comes with Settings.
 - **Dates** are stored as `timeIntervalSinceReferenceDate` (REAL), so they round-trip exactly.
-- **Corrupt database:** if `app.sqlite` can't be opened or fails `PRAGMA quick_check`, it is renamed to `app.sqlite.bak` and a fresh one is created. The app shows a warning and never refuses to launch (spec §9).
+- **Corrupt database:** only when SQLite reports the file as corrupt or not a database (`SQLITE_CORRUPT`/`SQLITE_NOTADB`), or `PRAGMA quick_check` finds damage, is `app.sqlite` moved (with its `-wal` and `-shm`) to `app.sqlite.<yyyyMMdd-HHmmss>.bak` (never overwriting an older backup) and a fresh one created; the app then shows a warning naming the backup (spec §9). Any other error (locked by another process, I/O, disk full) and a schema from a newer version leave the file untouched and show a fatal alert instead.
 - **Deferred to later plans:**
   - Find in page (⌘F): Plan 3, with the command bar UI.
   - Sidebar hover-reveal while hidden: Plan 2B.
@@ -184,17 +184,90 @@ final class DatabaseTests: XCTestCase {
         XCTAssertThrowsError(try db.query("INSERT INTO c VALUES ('nobody')"))
     }
 
+    func testNestedTransactionRollsBackOnlyTheInnerPart() throws {
+        struct Boom: Error {}
+        let db = try memory()
+        try db.execute("CREATE TABLE t (a INTEGER)")
+
+        try db.transaction {
+            try db.query("INSERT INTO t VALUES (1)")
+            XCTAssertThrowsError(try db.transaction {
+                try db.query("INSERT INTO t VALUES (2)")
+                throw Boom()
+            })
+            try db.transaction { try db.query("INSERT INTO t VALUES (3)") }
+        }
+
+        XCTAssertEqual(try db.query("SELECT a FROM t ORDER BY a").map { $0.integer("a") }, [1, 3])
+    }
+
+    func testQueryRejectsASecondStatement() throws {
+        let db = try memory()
+        try db.execute("CREATE TABLE t (a INTEGER)")
+        XCTAssertThrowsError(try db.query("INSERT INTO t VALUES (1); DELETE FROM t"))
+        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM t")[0].integer("n"), 0, "nothing ran")
+        XCTAssertNoThrow(try db.query("INSERT INTO t VALUES (1) ; \n "), "a trailing ; is fine")
+    }
+
+    func testQueryRejectsTheWrongNumberOfArguments() throws {
+        let db = try memory()
+        try db.execute("CREATE TABLE t (a INTEGER, b INTEGER)")
+        XCTAssertThrowsError(try db.query("INSERT INTO t VALUES (?, ?)", [.integer(1)]))
+        XCTAssertThrowsError(try db.query("INSERT INTO t VALUES (?, ?)", [.integer(1), .integer(2), .integer(3)]))
+        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM t")[0].integer("n"), 0)
+    }
+
+    func testIntegrityCheckPassesOnAHealthyDatabase() throws {
+        let db = try memory()
+        try db.execute("CREATE TABLE t (a INTEGER)")
+        XCTAssertTrue(try db.integrityCheck())
+    }
+
+    func testIntegrityCheckReportsADamagedIndex() throws {
+        let file = try tempDir().appendingPathComponent("damaged.sqlite")
+        try Self.writeDamagedDatabase(to: file)
+        let db = try Database(path: file.path)
+        XCTAssertFalse(try db.integrityCheck())
+    }
+
     func testGarbageFileIsNotAccepted() throws {
+        let file = try tempDir().appendingPathComponent("bad.sqlite")
+        try Data(repeating: 0x41, count: 4096).write(to: file)
+
+        // Opening may already fail; if it doesn't, the integrity check must report damage,
+        // either by returning false or by failing with a corruption error.
+        do {
+            let db = try Database(path: file.path)
+            let passed = try db.integrityCheck()
+            XCTAssertFalse(passed)
+        } catch let error as DatabaseError {
+            XCTAssertTrue(error.isCorruption, "\(error)")
+        }
+    }
+
+    private func tempDir() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
-        let file = dir.appendingPathComponent("bad.sqlite")
-        try Data(repeating: 0x41, count: 4096).write(to: file)
+        return dir
+    }
 
-        // Opening may already fail; if it doesn't, the integrity check must.
-        if let db = try? Database(path: file.path) {
-            XCTAssertFalse(db.passesIntegrityCheck())
+    /// A real SQLite file whose index page (page 3) is overwritten: it opens, but
+    /// `PRAGMA quick_check` reports problems.
+    static func writeDamagedDatabase(to file: URL) throws {
+        do {
+            let db = try Database(path: file.path)
+            try db.execute("""
+                PRAGMA page_size = 4096;
+                CREATE TABLE t (a TEXT);
+                CREATE INDEX t_a ON t (a);
+                """)
+            for i in 0..<50 { try db.query("INSERT INTO t VALUES (?)", [.text("v\(i)")]) }
         }
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seek(toOffset: 2 * 4096)
+        try handle.write(contentsOf: Data([0x0d] + [UInt8](repeating: 0, count: 7) + [UInt8](repeating: 0xff, count: 100)))
+        try handle.close()
     }
 }
 ```
@@ -223,6 +296,14 @@ public struct DatabaseError: Error, Equatable, CustomStringConvertible {
     public let message: String
 
     public var description: String { "SQLite error \(code): \(message)" }
+
+    /// True for SQLITE_CORRUPT and SQLITE_NOTADB: the file itself is damaged or is not a
+    /// database. Every other error (busy, locked, I/O, full, can't open…) says nothing
+    /// about the file's contents.
+    public var isCorruption: Bool {
+        let primary = code & 0xff
+        return primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB
+    }
 }
 
 /// One result row, read by column name.
@@ -252,6 +333,7 @@ public struct Row: Sendable {
 /// Not thread-safe: use one Database from one thread (the main thread in the app).
 public final class Database {
     private var handle: OpaquePointer?
+    private var savepointCounter = 0
 
     /// SQLITE_TRANSIENT: SQLite copies bound strings before the call returns.
     private static var transient: sqlite3_destructor_type {
@@ -267,6 +349,8 @@ public final class Database {
             handle = nil
             throw DatabaseError(code: rc, message: message)
         }
+        // Wait up to 2 s for another connection's lock instead of failing at once.
+        sqlite3_busy_timeout(handle, 2000)
         try execute("PRAGMA foreign_keys = ON")
     }
 
@@ -286,12 +370,29 @@ public final class Database {
     }
 
     /// Runs one statement with `?` parameters and returns its rows (none for writes).
+    /// Throws if `sql` holds more than one statement or `arguments` doesn't match the `?`s.
     @discardableResult
     public func query(_ sql: String, _ arguments: [SQLValue] = []) throws -> [Row] {
         var statement: OpaquePointer?
-        var rc = sqlite3_prepare_v2(handle, sql, -1, &statement, nil)
+        var rest = ""
+        var rc = sql.withCString { text in
+            var tail: UnsafePointer<CChar>?
+            let rc = sqlite3_prepare_v2(handle, text, -1, &statement, &tail)
+            if let tail { rest = String(cString: tail) }
+            return rc
+        }
         guard rc == SQLITE_OK else { throw DatabaseError(code: rc, message: lastMessage) }
         defer { sqlite3_finalize(statement) }
+        guard rest.allSatisfy({ $0.isWhitespace || $0 == ";" }) else {
+            throw DatabaseError(code: SQLITE_MISUSE, message: "query runs one statement; found more: \(rest)")
+        }
+        guard statement != nil else { throw DatabaseError(code: SQLITE_MISUSE, message: "no statement in: \(sql)") }
+        let expected = Int(sqlite3_bind_parameter_count(statement))
+        guard arguments.count == expected else {
+            throw DatabaseError(
+                code: SQLITE_RANGE, message: "\(arguments.count) arguments for \(expected) parameters in: \(sql)"
+            )
+        }
 
         for (index, value) in arguments.enumerated() {
             let position = Int32(index + 1)
@@ -325,7 +426,22 @@ public final class Database {
     }
 
     /// Runs `body` in a transaction: either all of it is saved, or none of it if it throws.
+    /// Inside another transaction it uses a savepoint, so only `body`'s changes are undone.
     public func transaction(_ body: () throws -> Void) throws {
+        if sqlite3_get_autocommit(handle) == 0 {
+            savepointCounter += 1
+            let name = "s\(savepointCounter)"
+            try execute("SAVEPOINT \(name)")
+            do {
+                try body()
+                try execute("RELEASE \(name)")
+            } catch {
+                try? execute("ROLLBACK TO \(name)")
+                try? execute("RELEASE \(name)")
+                throw error
+            }
+            return
+        }
         try execute("BEGIN IMMEDIATE")
         do {
             try body()
@@ -345,9 +461,12 @@ public final class Database {
         try execute("PRAGMA user_version = \(version)")
     }
 
-    /// True if SQLite's quick integrity check passes (false for damaged or non-database files).
-    public func passesIntegrityCheck() -> Bool {
-        (try? query("PRAGMA quick_check").first?.text("quick_check")) == "ok"
+    /// SQLite's quick integrity check: true if it reports "ok", false if it reports damage.
+    /// Throws if the check can't run (the file is locked, unreadable, or not a database:
+    /// see `DatabaseError.isCorruption`).
+    public func integrityCheck() throws -> Bool {
+        let rows = try query("PRAGMA quick_check")
+        return rows.count == 1 && rows[0].text("quick_check") == "ok"
     }
 
     private var lastMessage: String {
@@ -359,7 +478,7 @@ public final class Database {
 - [ ] **Step 5: Run the tests to verify they pass**
 
 Run: `swift test --filter DatabaseTests`
-Expected: `Executed 7 tests, with 0 failures`
+Expected: `Executed 12 tests, with 0 failures`
 
 - [ ] **Step 6: Commit**
 
@@ -475,6 +594,7 @@ public enum SettingKey {
 - [ ] **Step 2: Write the failing tests** in `BrowserStoreTests.swift`
 
 ```swift
+import SQLite3
 import XCTest
 @testable import UsunCore
 
@@ -528,7 +648,7 @@ final class BrowserStoreTests: XCTestCase {
     func testReplaceKeepsArchivedTabs() throws {
         let store = try makeStore()
         try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1)])
-        try store.archive(tab("a", .today, 0))
+        try store.archive([tab("a", .today, 0)], keepingOpen: [tab("b", .today, 0)], profileID: "personal")
 
         try store.replaceOpenTabs(profileID: "personal", with: [tab("b", .today, 0)])
 
@@ -537,11 +657,54 @@ final class BrowserStoreTests: XCTestCase {
         XCTAssertEqual(try store.archivedTabs(profileID: "personal")[0].section, .archived)
     }
 
-    func testArchiveTakesTheTabOutOfOpenTabs() throws {
+    func testArchiveMovesTabsAndSavesTheRemainingOpenTabsTogether() throws {
         let store = try makeStore()
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1), tab("c", .today, 2)])
+
+        try store.archive([tab("a", .today, 0), tab("c", .today, 2)], keepingOpen: [tab("b", .today, 0)],
+                          profileID: "personal")
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["b"])
+        XCTAssertEqual(Set(try store.archivedTabs(profileID: "personal").map(\.id)), ["a", "c"])
+    }
+
+    func testArchiveChangesNothingWhenItFails() throws {
+        let store = try makeStore()
+        try store.insertProfile(ProfileRecord(id: "work", name: "Work", icon: "💼", color: "#000000", position: 1))
+        try store.replaceOpenTabs(profileID: "work", with: [tab("w", .today, 0, profile: "work")])
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1)])
+
+        // "w" belongs to another profile, so saving it as a personal open tab fails.
+        XCTAssertThrowsError(try store.archive([tab("a", .today, 0)], keepingOpen: [tab("w", .today, 0)],
+                                               profileID: "personal"))
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["a", "b"])
+        XCTAssertEqual(try store.archivedTabs(profileID: "personal"), [])
+        XCTAssertEqual(try store.openTabs(profileID: "work").map(\.id), ["w"])
+    }
+
+    func testReplaceDoesNotOverwriteAnArchivedTab() throws {
+        let store = try makeStore()
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1)])
+        try store.archive([tab("a", .today, 0)], keepingOpen: [tab("b", .today, 0)], profileID: "personal")
+
+        XCTAssertThrowsError(try store.replaceOpenTabs(profileID: "personal", with: [tab("c", .today, 0), tab("a", .today, 1)]))
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["b"], "open tabs unchanged")
+        XCTAssertEqual(try store.archivedTabs(profileID: "personal").map(\.id), ["a"], "still archived")
+    }
+
+    func testReplaceDoesNotTakeOverAnotherProfilesTab() throws {
+        let store = try makeStore()
+        try store.insertProfile(ProfileRecord(id: "work", name: "Work", icon: "💼", color: "#000000", position: 1))
+        try store.replaceOpenTabs(profileID: "work", with: [tab("w", .today, 0, profile: "work")])
         try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0)])
-        try store.archive(tab("a", .today, 0))
-        XCTAssertEqual(try store.openTabs(profileID: "personal"), [])
+
+        XCTAssertThrowsError(try store.replaceOpenTabs(profileID: "personal", with: [tab("w", .today, 0)]))
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["a"])
+        XCTAssertEqual(try store.openTabs(profileID: "work").map(\.id), ["w"])
+        XCTAssertEqual(try store.openTabs(profileID: "work")[0].profileID, "work")
     }
 
     func testSettingsCanBeSetReadAndDeleted() throws {
@@ -562,25 +725,142 @@ final class BrowserStoreTests: XCTestCase {
     func testOpenReusesAnExistingFile() throws {
         let file = try tempDir().appendingPathComponent("app.sqlite")
         do {
-            let (store, recovered) = try BrowserStore.open(at: file)
-            XCTAssertFalse(recovered)
+            let (store, backup) = try BrowserStore.open(at: file)
+            XCTAssertNil(backup)
             _ = try store.profilesCreatingDefault()
             try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0)])
         }
-        let (again, recovered) = try BrowserStore.open(at: file)
-        XCTAssertFalse(recovered)
+        let (again, backup) = try BrowserStore.open(at: file)
+        XCTAssertNil(backup)
         XCTAssertEqual(try again.openTabs(profileID: "personal").map(\.id), ["a"])
     }
 
-    func testOpenMovesACorruptFileAsideAndStartsFresh() throws {
+    func testOpenUsesWALAndNormalSync() throws {
         let file = try tempDir().appendingPathComponent("app.sqlite")
+        let store = try BrowserStore.open(at: file).store
+        XCTAssertEqual(try store.database.query("PRAGMA journal_mode")[0].text("journal_mode"), "wal")
+        XCTAssertEqual(try store.database.query("PRAGMA synchronous")[0].integer("synchronous"), 1, "NORMAL")
+    }
+
+    func testOpenMovesAGarbageFileAsideWithATimestampAndStartsFresh() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("app.sqlite")
         try Data(repeating: 0x41, count: 4096).write(to: file)
 
-        let (store, recovered) = try BrowserStore.open(at: file)
+        let (store, backup) = try BrowserStore.open(at: file)
 
-        XCTAssertTrue(recovered)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path + ".bak"))
+        let name = try XCTUnwrap(backup).lastPathComponent
+        XCTAssertNotNil(name.range(of: #"^app\.sqlite\.\d{8}-\d{6}\.bak$"#, options: .regularExpression), name)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(backup)), Data(repeating: 0x41, count: 4096))
         XCTAssertEqual(try store.profilesCreatingDefault(), [.firstProfile])
+    }
+
+    func testOpenRecoversAFileThatFailsTheIntegrityCheck() throws {
+        let file = try tempDir().appendingPathComponent("app.sqlite")
+        try DatabaseTests.writeDamagedDatabase(to: file)
+
+        let (store, backup) = try BrowserStore.open(at: file)
+
+        XCTAssertNotNil(backup)
+        XCTAssertTrue(try store.database.integrityCheck())
+    }
+
+    func testRecoveringTwiceKeepsBothBackups() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("app.sqlite")
+        let now = Date()
+        try Data(repeating: 0x41, count: 4096).write(to: file)
+        let first = try XCTUnwrap(BrowserStore.open(at: file, now: now).backup)
+        try Data(repeating: 0x42, count: 4096).write(to: file)
+        let second = try XCTUnwrap(BrowserStore.open(at: file, now: now).backup)
+
+        XCTAssertNotEqual(first, second)
+        XCTAssertTrue(second.lastPathComponent.hasSuffix("-2.bak"), second.lastPathComponent)
+        XCTAssertEqual(try Data(contentsOf: first), Data(repeating: 0x41, count: 4096))
+        XCTAssertEqual(try Data(contentsOf: second), Data(repeating: 0x42, count: 4096))
+    }
+
+    /// End to end: the last commits live only in the WAL (the app crashed before a
+    /// checkpoint), then the main file is damaged. The WAL must move with the backup so
+    /// that, once the damage is repaired, the backup still has every commit.
+    func testWALMovesWithTheBackup() throws {
+        let dir = try tempDir()
+        let live = dir.appendingPathComponent("live.sqlite")
+        let file = dir.appendingPathComponent("app.sqlite")
+        let liveStore = try BrowserStore.open(at: live).store
+        _ = try liveStore.profilesCreatingDefault()
+        try liveStore.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0)])
+        try liveStore.database.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        // Only in the WAL from here on.
+        try liveStore.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("b", .today, 1)])
+
+        // Copy the files while `liveStore` is still open, as if the app had crashed.
+        for suffix in ["", "-wal", "-shm"] {
+            try FileManager.default.copyItem(atPath: live.path + suffix, toPath: file.path + suffix)
+        }
+        let walSize = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: file.path + "-wal")[.size] as? Int)
+        XCTAssertGreaterThan(walSize, 0, "the commits are in the WAL")
+
+        // Damage the main file's header.
+        let header = try Data(contentsOf: file).prefix(100)
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: Data(repeating: 0x41, count: 100))
+        try handle.close()
+
+        let (fresh, backupURL) = try BrowserStore.open(at: file)
+        let backup = try XCTUnwrap(backupURL)
+
+        XCTAssertEqual(try fresh.profiles(), [], "a fresh store")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path + "-wal"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path + "-shm"))
+
+        // Repair the backup's header: with its WAL, it has every commit.
+        let repair = try FileHandle(forWritingTo: backup)
+        try repair.write(contentsOf: header)
+        try repair.close()
+        let restored = try BrowserStore(database: Database(path: backup.path))
+        XCTAssertEqual(try restored.openTabs(profileID: "personal").map(\.id), ["a", "b"])
+    }
+
+    func testOpenFailsWithoutMovingALockedDatabase() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("app.sqlite")
+        do {
+            let store = try BrowserStore.open(at: file).store
+            _ = try store.profilesCreatingDefault()
+        }
+        // Another process holds the file: an exclusive lock, kept by a write.
+        let other = try Database(path: file.path)
+        try other.execute("PRAGMA locking_mode = EXCLUSIVE")
+        try other.execute("BEGIN EXCLUSIVE; INSERT INTO settings (key, value) VALUES ('k', 'v')")
+
+        XCTAssertThrowsError(try BrowserStore.open(at: file)) { error in
+            XCTAssertEqual(((error as? DatabaseError)?.code ?? 0) & 0xff, SQLITE_BUSY, "\(error)")
+        }
+
+        try other.execute("COMMIT")
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertTrue(names.contains("app.sqlite"))
+        XCTAssertFalse(names.contains { $0.hasSuffix(".bak") }, "\(names)")
+        XCTAssertEqual(try other.query("SELECT COUNT(*) AS n FROM profiles")[0].integer("n"), 1, "data kept")
+    }
+
+    func testANewerSchemaIsRefusedAndNotMoved() throws {
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("app.sqlite")
+        do {
+            let db = try Database(path: file.path)
+            try db.setUserVersion(BrowserStore.schemaVersion + 1)
+        }
+
+        XCTAssertThrowsError(try BrowserStore.open(at: file)) { error in
+            XCTAssertEqual(error as? BrowserStoreError,
+                           .newerVersion(found: BrowserStore.schemaVersion + 1, supported: BrowserStore.schemaVersion))
+        }
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertFalse(names.contains { $0.hasSuffix(".bak") }, "\(names)")
+        XCTAssertEqual(try Database(path: file.path).userVersion(), BrowserStore.schemaVersion + 1)
     }
 }
 ```
@@ -596,6 +876,19 @@ Expected: compile error `cannot find 'BrowserStore' in scope`.
 import Foundation
 import SQLite3
 
+public enum BrowserStoreError: Error, Equatable, CustomStringConvertible {
+    /// The file was written by a newer Usun Browser (its schema is newer than this one knows).
+    /// It is left untouched.
+    case newerVersion(found: Int, supported: Int)
+
+    public var description: String {
+        switch self {
+        case .newerVersion(let found, let supported):
+            return "The data was saved by a newer version of Usun Browser (schema \(found); this version reads up to \(supported))."
+        }
+    }
+}
+
 /// Everything Usun Browser saves in `app.sqlite`: profiles, tabs (open and archived)
 /// and small settings. Use it from the main thread.
 public final class BrowserStore {
@@ -607,35 +900,109 @@ public final class BrowserStore {
         try migrate()
     }
 
-    /// Opens the store at `url`, creating it if needed. If the file can't be read or is
-    /// damaged, it is moved to "<name>.bak" (replacing an older backup) and a fresh store
-    /// is created; `recovered` is then true so the app can tell the user.
-    public static func open(at url: URL) throws -> (store: BrowserStore, recovered: Bool) {
-        let files = FileManager.default
-        try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let store = try? openChecked(url) {
-            return (store, false)
+    /// Opens the store at `url`, creating it if needed.
+    ///
+    /// Only a file that is positively damaged (SQLite says it is corrupt or not a database,
+    /// or the integrity check finds problems) is replaced: it is moved, with its `-wal` and
+    /// `-shm` files, to "<name>.<yyyyMMdd-HHmmss>.bak" (never overwriting an older backup)
+    /// and a fresh store is created. `backup` is then that file's URL, so the app can tell
+    /// the user. Every other error (the file is locked or unreadable, the disk is full, the
+    /// schema is newer: `BrowserStoreError.newerVersion`) is thrown and the file is left alone.
+    public static func open(at url: URL) throws -> (store: BrowserStore, backup: URL?) {
+        try open(at: url, now: Date())
+    }
+
+    static func open(at url: URL, now: Date) throws -> (store: BrowserStore, backup: URL?) {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        do {
+            return (try openChecked(url), nil)
+        } catch let damage as DamagedFile {
+            NSLog("Usun: %@ is damaged (%@); moving it aside", url.path, damage.reason)
         }
-        let backup = url.appendingPathExtension("bak")
-        try? files.removeItem(at: backup)
-        try files.moveItem(at: url, to: backup)
-        for suffix in ["-wal", "-shm"] {
-            try? files.removeItem(atPath: url.path + suffix)
+        let moved = try moveAside(url, now: now)
+        do {
+            return (try openChecked(url), moved.backup)
+        } catch {
+            // Put the original back rather than leave the user with neither. Remove every
+            // file the failed attempt made first: a stray -wal must never be paired with it.
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: url.path + suffix)
+            }
+            for (original, backup) in moved.files {
+                try? FileManager.default.moveItem(at: backup, to: original)
+            }
+            throw error
         }
-        return (try openChecked(url), true)
+    }
+
+    /// Thrown by `openChecked` only when there is positive evidence that the file is damaged.
+    private struct DamagedFile: Error, CustomStringConvertible {
+        let reason: String
+        var description: String { "damaged database: \(reason)" }
     }
 
     private static func openChecked(_ url: URL) throws -> BrowserStore {
-        let database = try Database(path: url.path)
-        guard database.passesIntegrityCheck() else {
-            throw DatabaseError(code: SQLITE_CORRUPT, message: "integrity check failed")
+        let database: Database
+        do {
+            database = try Database(path: url.path)
+            guard try database.integrityCheck() else { throw DamagedFile(reason: "integrity check failed") }
+        } catch let error as DatabaseError where error.isCorruption {
+            throw DamagedFile(reason: "\(error)")
         }
-        try database.execute("PRAGMA journal_mode = WAL")
+        // A newer schema is not damage: refuse before changing anything in the file.
+        let version = try database.userVersion()
+        guard version <= schemaVersion else {
+            throw BrowserStoreError.newerVersion(found: version, supported: schemaVersion)
+        }
+        let mode = try database.query("PRAGMA journal_mode = WAL").first?.text("journal_mode")
+        if mode?.lowercased() != "wal" {
+            // Some volumes (network shares, some external disks) refuse WAL. The default
+            // rollback journal is just as safe, only slower: carry on in that mode.
+            NSLog("Usun: %@ stays in journal mode %@ (WAL refused)", url.path, mode ?? "unknown")
+        }
+        try database.execute("PRAGMA synchronous = NORMAL")
         return try BrowserStore(database: database)
+    }
+
+    /// Moves the damaged file and its `-wal`/`-shm` files (they hold its latest commits) to
+    /// a backup name that isn't taken. Returns the backup and the moves made, to undo them.
+    private static func moveAside(_ url: URL, now: Date) throws -> (backup: URL, files: [(URL, URL)]) {
+        let files = FileManager.default
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = formatter.string(from: now)
+        let directory = url.deletingLastPathComponent()
+        var backup = directory.appendingPathComponent("\(url.lastPathComponent).\(stamp).bak")
+        var attempt = 1
+        while ["", "-wal", "-shm"].contains(where: { files.fileExists(atPath: backup.path + $0) }) {
+            attempt += 1
+            backup = directory.appendingPathComponent("\(url.lastPathComponent).\(stamp)-\(attempt).bak")
+        }
+
+        var moved: [(URL, URL)] = []
+        do {
+            for suffix in ["", "-wal", "-shm"] {
+                let from = URL(fileURLWithPath: url.path + suffix)
+                let to = URL(fileURLWithPath: backup.path + suffix)
+                guard suffix.isEmpty || files.fileExists(atPath: from.path) else { continue }
+                try files.moveItem(at: from, to: to)
+                moved.append((from, to))
+            }
+        } catch {
+            for (from, to) in moved.reversed() { try? files.moveItem(at: to, to: from) }
+            throw error
+        }
+        return (backup, moved)
     }
 
     private func migrate() throws {
         let version = try database.userVersion()
+        guard version <= Self.schemaVersion else {
+            throw BrowserStoreError.newerVersion(found: version, supported: Self.schemaVersion)
+        }
         guard version < Self.schemaVersion else { return }
         try database.transaction {
             if version < 1 {
@@ -672,7 +1039,7 @@ public final class BrowserStore {
     // MARK: Profiles
 
     public func profiles() throws -> [ProfileRecord] {
-        try database.query("SELECT * FROM profiles ORDER BY position, id").compactMap(Self.profile)
+        Self.decode(try database.query("SELECT * FROM profiles ORDER BY position, id"), Self.profile)
     }
 
     public func insertProfile(_ profile: ProfileRecord) throws {
@@ -696,47 +1063,73 @@ public final class BrowserStore {
 
     /// The profile's Pinned and Today tabs, in sidebar order.
     public func openTabs(profileID: String) throws -> [TabRecord] {
-        try database.query("""
+        Self.decode(try database.query("""
             SELECT * FROM tabs WHERE profile_id = ? AND section != 'archived'
             ORDER BY CASE section WHEN 'pinned' THEN 0 ELSE 1 END, position
-            """, [.text(profileID)]).compactMap(Self.tab)
+            """, [.text(profileID)]), Self.tab)
     }
 
     /// The profile's archived tabs, most recently used first.
     public func archivedTabs(profileID: String) throws -> [TabRecord] {
-        try database.query(
+        Self.decode(try database.query(
             "SELECT * FROM tabs WHERE profile_id = ? AND section = 'archived' ORDER BY last_active DESC",
             [.text(profileID)]
-        ).compactMap(Self.tab)
+        ), Self.tab)
     }
 
     /// Replaces the profile's Pinned and Today tabs with `tabs`; archived tabs are kept.
+    /// Throws, changing nothing, if a tab's id is already used by an archived tab or by
+    /// another profile's tab.
     public func replaceOpenTabs(profileID: String, with tabs: [TabRecord]) throws {
+        Self.checkOpen(tabs, profileID: profileID)
         try database.transaction {
             try database.query(
                 "DELETE FROM tabs WHERE profile_id = ? AND section != 'archived'", [.text(profileID)]
             )
             for tab in tabs {
-                precondition(tab.section != .archived, "use archive(_:) for archived tabs")
                 try insert(tab)
             }
         }
     }
 
-    /// Moves a tab to the archive. Its URL and title are kept so it stays searchable.
-    public func archive(_ tab: TabRecord) throws {
-        var archived = tab
-        archived.section = .archived
-        archived.position = 0
+    /// In one transaction: moves `tabs` to the archive and replaces the profile's Pinned and
+    /// Today tabs with `open` (the tabs left in the window). Archived tabs keep their URL
+    /// and title so they stay searchable. If anything fails, nothing changes.
+    public func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], profileID: String) throws {
+        let openIDs = Set(open.map(\.id))
+        precondition(Set(tabs.map(\.id)).count == tabs.count, "duplicate tab ids")
+        for tab in tabs {
+            precondition(tab.profileID == profileID, "tab \(tab.id) belongs to profile \(tab.profileID)")
+            precondition(!openIDs.contains(tab.id), "tab \(tab.id) can't be archived and open")
+        }
         try database.transaction {
-            try database.query("DELETE FROM tabs WHERE id = ?", [.text(tab.id)])
-            try insert(archived)
+            for tab in tabs {
+                var archived = tab
+                archived.section = .archived
+                archived.position = 0
+                // Only this profile's row is replaced; another profile's row with the same
+                // id makes the insert fail.
+                try database.query(
+                    "DELETE FROM tabs WHERE id = ? AND profile_id = ?", [.text(tab.id), .text(profileID)]
+                )
+                try insert(archived)
+            }
+            try replaceOpenTabs(profileID: profileID, with: open)
         }
     }
 
+    private static func checkOpen(_ tabs: [TabRecord], profileID: String) {
+        precondition(Set(tabs.map(\.id)).count == tabs.count, "duplicate tab ids")
+        for tab in tabs {
+            precondition(tab.profileID == profileID, "tab \(tab.id) belongs to profile \(tab.profileID)")
+            precondition(tab.section != .archived, "use archive(_:keepingOpen:profileID:) for archived tabs")
+        }
+    }
+
+    /// A plain INSERT: a tab whose id is taken makes it throw (and the transaction roll back).
     private func insert(_ tab: TabRecord) throws {
         try database.query("""
-            INSERT OR REPLACE INTO tabs
+            INSERT INTO tabs
               (id, profile_id, section, position, url, title, custom_title, last_active, created)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [
@@ -768,25 +1161,54 @@ public final class BrowserStore {
 
     // MARK: Rows
 
-    private static func profile(_ row: Row) -> ProfileRecord? {
-        guard let id = row.text("id"), let name = row.text("name"), let icon = row.text("icon"),
-              let color = row.text("color"), let position = row.integer("position")
-        else { return nil }
-        return ProfileRecord(id: id, name: name, icon: icon, color: color, position: Int(position))
+    private struct UnreadableRow: Error, CustomStringConvertible {
+        let description: String
     }
 
-    private static func tab(_ row: Row) -> TabRecord? {
-        guard let id = row.text("id"), let profileID = row.text("profile_id"),
-              let section = row.text("section").flatMap(TabSection.init(rawValue:)),
-              let position = row.integer("position"), let url = row.text("url"),
-              let title = row.text("title"), let lastActive = row.real("last_active"),
-              let created = row.real("created")
-        else { return nil }
+    /// Decodes each row; a row that can't be read is logged and skipped.
+    private static func decode<T>(_ rows: [Row], _ read: (Row) throws -> T) -> [T] {
+        rows.compactMap { row in
+            do {
+                return try read(row)
+            } catch {
+                NSLog("Usun: skipped an unreadable row (id %@): %@", row.text("id") ?? "?", "\(error)")
+                return nil
+            }
+        }
+    }
+
+    private static func text(_ row: Row, _ column: String) throws -> String {
+        guard let value = row.text(column) else { throw UnreadableRow(description: "\(column) is not text") }
+        return value
+    }
+
+    private static func integer(_ row: Row, _ column: String) throws -> Int {
+        guard let value = row.integer(column) else { throw UnreadableRow(description: "\(column) is not an integer") }
+        return Int(value)
+    }
+
+    private static func date(_ row: Row, _ column: String) throws -> Date {
+        guard let value = row.real(column) else { throw UnreadableRow(description: "\(column) is not a number") }
+        return Date(timeIntervalSinceReferenceDate: value)
+    }
+
+    private static func profile(_ row: Row) throws -> ProfileRecord {
+        ProfileRecord(
+            id: try text(row, "id"), name: try text(row, "name"), icon: try text(row, "icon"),
+            color: try text(row, "color"), position: try integer(row, "position")
+        )
+    }
+
+    private static func tab(_ row: Row) throws -> TabRecord {
+        let sectionName = try text(row, "section")
+        guard let section = TabSection(rawValue: sectionName) else {
+            throw UnreadableRow(description: "unknown section \(sectionName)")
+        }
         return TabRecord(
-            id: id, profileID: profileID, section: section, position: Int(position), url: url,
-            title: title, customTitle: row.text("custom_title"),
-            lastActive: Date(timeIntervalSinceReferenceDate: lastActive),
-            created: Date(timeIntervalSinceReferenceDate: created)
+            id: try text(row, "id"), profileID: try text(row, "profile_id"), section: section,
+            position: try integer(row, "position"), url: try text(row, "url"), title: try text(row, "title"),
+            customTitle: row.text("custom_title"),
+            lastActive: try date(row, "last_active"), created: try date(row, "created")
         )
     }
 }
@@ -795,7 +1217,7 @@ public final class BrowserStore {
 - [ ] **Step 5: Run the tests to verify they pass**
 
 Run: `swift test --filter BrowserStoreTests`
-Expected: `Executed 9 tests, with 0 failures`
+Expected: `Executed 18 tests, with 0 failures`
 
 - [ ] **Step 6: Commit**
 
@@ -848,6 +1270,16 @@ final class TabListTests: XCTestCase {
         XCTAssertEqual(list.tab(id: "x")?.position, 1)
     }
 
+    func testAddIgnoresATabThatIsAlreadyInTheList() {
+        var list = TabList([tab("a", .today, 0), tab("b", .today, 1)])
+        var again = tab("a")
+        again.title = "Duplicate"
+        list.add(again)
+        list.add(again, after: "b")
+        XCTAssertEqual(ids(list), ["a", "b"])
+        XCTAssertEqual(list.tab(id: "a")?.title, "")
+    }
+
     func testAddAfterPutsTheTabNextToItsOpenerInTheSameSection() {
         var list = TabList([tab("p", .pinned, 0), tab("a", .today, 0), tab("b", .today, 1)])
         list.add(tab("x"), after: "a")
@@ -888,9 +1320,11 @@ final class TabListTests: XCTestCase {
             tab.section = .pinned
             tab.position = 0
             tab.id = "zzz"
+            tab.profileID = "other"
         }
         XCTAssertEqual(list.tab(id: "b")?.title, "New")
         XCTAssertEqual(list.tab(id: "b")?.section, .today)
+        XCTAssertEqual(list.tab(id: "b")?.profileID, "personal")
         XCTAssertEqual(ids(list), ["a", "b"])
     }
 
@@ -962,7 +1396,9 @@ public struct TabList: Equatable, Sendable {
     }
 
     /// Adds a tab at the end of Today, or right after `afterID` (in that tab's section).
+    /// A tab whose id is already in the list is ignored.
     public mutating func add(_ tab: TabRecord, after afterID: String? = nil) {
+        guard !contains(id: tab.id) else { return }
         var tab = tab
         if let afterID, let anchor = self.tab(id: afterID) {
             tab.section = anchor.section
@@ -998,7 +1434,7 @@ public struct TabList: Equatable, Sendable {
         renumber()
     }
 
-    /// Changes a tab's content (URL, titles, dates). Its id, section and position stay.
+    /// Changes a tab's content (URL, titles, dates). Its id, profile, section and position stay.
     public mutating func update(id: String, _ change: (inout TabRecord) -> Void) {
         if let index = pinned.firstIndex(where: { $0.id == id }) {
             pinned[index] = Self.updated(pinned[index], change)
@@ -1054,6 +1490,7 @@ public struct TabList: Equatable, Sendable {
         var copy = tab
         change(&copy)
         copy.id = tab.id
+        copy.profileID = tab.profileID
         copy.section = tab.section
         copy.position = tab.position
         return copy
@@ -1064,7 +1501,7 @@ public struct TabList: Equatable, Sendable {
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `swift test --filter TabListTests`
-Expected: `Executed 11 tests, with 0 failures`
+Expected: `Executed 12 tests, with 0 failures`
 
 - [ ] **Step 5: Commit**
 
@@ -1183,6 +1620,7 @@ public struct ClosedTabStack: Sendable {
     public private(set) var tabs: [TabRecord] = []
 
     public init(limit: Int = 25) {
+        precondition(limit >= 0, "limit must not be negative")
         self.limit = limit
     }
 
@@ -1315,7 +1753,7 @@ Also update the doc comment above the struct so its list of variables includes `
 - [ ] **Step 4: Run the whole core suite**
 
 Run: `swift test`
-Expected: `Executed 65 tests, with 0 failures`. That is 28 from Plan 1, plus 7 Database, 9 BrowserStore, 11 TabList, 3 ClosedTabStack, 4 TabArchiver and 3 SmokeConfig.
+Expected: `Executed 80 tests, with 0 failures`. That is 28 from Plan 1, plus 12 Database, 18 BrowserStore, 12 TabList, 3 ClosedTabStack, 4 TabArchiver and 3 SmokeConfig.
 
 - [ ] **Step 5: Commit**
 
@@ -2313,23 +2751,29 @@ final class WindowState: ObservableObject {
         }
     }
 
+    /// Archives the idle Today tabs (`TabArchiver`). The store saves the archive and the
+    /// remaining open tabs in one transaction; only if that succeeds do the tabs leave the
+    /// sidebar and their browsers get force-closed. If it fails, it logs and changes
+    /// nothing, and the next run (10 minutes later) tries again.
     func archiveIdleTabs() {
         guard let store, !isShuttingDown else { return }
         let ids = TabArchiver.idsToArchive(in: list, selectedID: selectedID, now: now())
         guard !ids.isEmpty else { return }
-        for id in ids {
-            guard let record = list.remove(id: id) else { continue }
-            if let model = models.removeValue(forKey: id) {
+        var remainingList = list
+        let records = ids.compactMap { remainingList.remove(id: $0) }
+        do {
+            try store.archive(records, keepingOpen: remainingList.all, profileID: profileRecord.id)
+        } catch {
+            NSLog("Usun: could not archive idle tabs: %@", "\(error)")
+            return
+        }
+        list = remainingList
+        for record in records {
+            if let model = models.removeValue(forKey: record.id) {
                 model.onClosed = nil
                 model.tab?.close()
             }
-            do {
-                try store.archive(record)
-            } catch {
-                NSLog("Usun: could not archive a tab: %@", "\(error)")
-            }
         }
-        scheduleSave()
     }
 
     // MARK: Private
@@ -3147,11 +3591,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Quit was requested before the engine was ready: never create a tab now.
         guard !UBEngine.isQuitting else { return }
 
-        let opened: (store: BrowserStore, recovered: Bool)
+        let opened: (store: BrowserStore, backup: URL?)
         let record: ProfileRecord
         do {
             opened = try BrowserStore.open(at: paths.database)
             record = try opened.store.profilesCreatingDefault()[0]
+        } catch BrowserStoreError.newerVersion {
+            showFatalAlert(
+                "Your data was made by a newer version of Usun Browser",
+                detail: "This version can't read it and has left it untouched. Install the newer version "
+                    + "of Usun Browser to open it.\n\(paths.database.path)"
+            )
+            return
         } catch {
             showFatalAlert("Usun Browser could not open its data", detail: "\(paths.database.path)\n\(error)")
             return
@@ -3175,10 +3626,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let controller = openMainWindow(startURL: startURL) else { return }
         NSApp.activate(ignoringOtherApps: true)
 
-        if opened.recovered {
+        if let backup = opened.backup {
             showWarning(
                 "Your saved tabs could not be read",
-                detail: "They were reset. The damaged file was kept as \(paths.database.lastPathComponent).bak."
+                detail: "They were reset. The damaged file was kept as \(backup.lastPathComponent)\n"
+                    + "in \(backup.deletingLastPathComponent().path)."
             )
         }
         if let smoke {
@@ -3636,7 +4088,7 @@ searchable from the command bar). Pinned tabs stay.
 - [ ] **Step 3: Full check**
 
 Run: `make test && make smoke`
-Expected: `Executed 65 tests, with 0 failures`, then `SMOKE PASS`.
+Expected: `Executed 80 tests, with 0 failures`, then `SMOKE PASS`.
 
 - [ ] **Step 4: Commit**
 
@@ -3677,7 +4129,7 @@ git commit -m "docs: tab shortcuts in README; Plan 2 split into 2A tabs and 2B p
 
 ## Done when
 
-- `make test`: 65 core tests pass.
+- `make test`: 80 core tests pass.
 - `make smoke`: page, popup, session-write and session-check all pass. That proves:
   - CEF and the sandboxed renderer work;
   - popups don't take over tabs;
