@@ -90,8 +90,13 @@ final class SmokeRunner {
         if !tabsOK {
             NSLog("Usun smoke: expected 1 tab, found \(urls.count): \(urls)")
         }
+        // The brand fonts must be bundled and registered (Task 6).
+        let fontsOK = NSFont(name: "Inter", size: 12) != nil && NSFont(name: "Sora", size: 12) != nil
+        if !fontsOK {
+            NSLog("Usun smoke: the Inter and Sora fonts are not available")
+        }
         let result = SmokeConfig.Result(
-            ok: ok && strays.isEmpty && tabsOK,
+            ok: ok && strays.isEmpty && tabsOK && fontsOK,
             title: state.selected?.record.title ?? "",
             url: state.selected?.url ?? "",
             elapsedMs: Int(Date().timeIntervalSince(started) * 1000)

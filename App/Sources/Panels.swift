@@ -1,16 +1,17 @@
 import SwiftUI
 
-/// A small filled button in the profile color, like Usun Terminal's chips.
+/// A small filled button in the signature gradient (brand primary button).
 struct UsunButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(Theme.background)
+            .font(Theme.ui(13, .semibold))
+            .foregroundColor(Theme.foreground)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 7)
-                    .fill(Theme.defaultAccent.opacity(configuration.isPressed ? 0.7 : 1))
+                    .fill(Theme.signature)
+                    .opacity(configuration.isPressed ? 0.75 : 1)
             )
     }
 }
@@ -22,12 +23,12 @@ struct EmptyTabsPanel: View {
     var body: some View {
         VStack(spacing: 10) {
             Text("No tabs open")
-                .font(.system(size: 15, weight: .semibold))
+                .font(Theme.display(15))
                 .foregroundColor(Theme.foreground)
             Button("New Tab", action: onNewTab)
                 .buttonStyle(UsunButtonStyle())
             Text("or press ⌘T")
-                .font(.system(size: 12))
+                .font(Theme.ui(12))
                 .foregroundColor(Theme.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -45,10 +46,10 @@ struct CrashedTabPanel: View {
                 .font(.system(size: 30))
                 .foregroundColor(Theme.muted)
             Text("This page crashed")
-                .font(.system(size: 15, weight: .semibold))
+                .font(Theme.display(15))
                 .foregroundColor(Theme.foreground)
             Text("Its process stopped unexpectedly. Other tabs are not affected.")
-                .font(.system(size: 12))
+                .font(Theme.ui(12))
                 .foregroundColor(Theme.muted)
             Button("Reload", action: onReload)
                 .buttonStyle(UsunButtonStyle())

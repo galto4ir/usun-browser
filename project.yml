@@ -48,6 +48,9 @@ targets:
       - path: App/Sources
       - path: icons/AppIcon.icns
         buildPhase: resources
+      - path: App/Resources/Fonts
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: UsunBrowserHelper
         embed: false

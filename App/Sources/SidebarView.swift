@@ -39,7 +39,7 @@ struct SidebarView: View {
 
             TextField("Search or enter address", text: $address)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(Theme.ui(13))
                 .foregroundColor(Theme.foreground)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -211,13 +211,21 @@ private struct TabRowView: View {
                 .help("Close Tab (⌘W)")
             }
         }
-        .font(.system(size: 13))
+        .font(Theme.ui(13))
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color.white.opacity(isSelected ? 0.12 : (hovering ? 0.05 : 0)))
+                .fill(Color.white.opacity(isSelected ? 0.08 : (hovering ? 0.05 : 0)))
         )
+        .overlay(alignment: .leading) {
+            if isSelected {
+                Capsule()
+                    .fill(Theme.signature)
+                    .frame(width: 3)
+                    .padding(.vertical, 7)
+            }
+        }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: onSelect)
@@ -288,7 +296,7 @@ private struct NewTabRow: View {
                 Text("New Tab")
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 13))
+            .font(Theme.ui(13))
             .foregroundColor(Theme.muted)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)

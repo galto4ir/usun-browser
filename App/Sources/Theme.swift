@@ -1,22 +1,43 @@
 import AppKit
 import SwiftUI
 
-/// Usun palette, shared with Usun Terminal.
+/// USUN brand tokens (docs/brand/usun-brand-guidelines.md, spec §5). Dark surfaces stay
+/// dominant: blue and violet are for highlights only, the gradient for selection and
+/// primary buttons.
 enum Theme {
     static let sidebarWidth: CGFloat = 240
     static let contentInset: CGFloat = 8
 
-    static let background = Color(hex: 0x0E0F13)
-    static let panel = Color(hex: 0x14151B)
-    static let border = Color(hex: 0x23252E)
-    static let foreground = Color(hex: 0xD9DCE5)
-    static let muted = Color(hex: 0x7A8093)
-    static let dim = Color(hex: 0x555A6A)
+    static let background = Color(hex: 0x050816)   // Deep Space
+    static let panel = Color(hex: 0x0B1230)        // Midnight Navy
+    static let border = Color(hex: 0x1C2547)       // a navy line between the two
+    static let foreground = Color(hex: 0xFFFFFF)   // Pure White
+    static let muted = Color(hex: 0xA1A9BC)        // Silver Gray
+    static let dim = Color(hex: 0x5B6380)          // disabled controls
     static let red = Color(hex: 0xFF6B6B)
-    /// First profile color; plan 2 makes this per profile.
-    static let defaultAccent = Color(hex: 0xF5A524)
 
-    static let nsBackground = NSColor(hex: 0x0E0F13)
+    static let astralBlue = Color(hex: 0x00C2FF)
+    static let cosmicViolet = Color(hex: 0x6366FF)
+    static let nebulaPurple = Color(hex: 0x8B5CF6)
+    /// The first profile's color, and the accent where no profile applies.
+    static let defaultAccent = astralBlue
+
+    /// The signature gradient (#00C2FF → #6366FF → #8B5CF6). Use sparingly.
+    static let signature = LinearGradient(
+        colors: [astralBlue, cosmicViolet, nebulaPurple], startPoint: .leading, endPoint: .trailing
+    )
+
+    static let nsBackground = NSColor(hex: 0x050816)
+
+    /// Interface text: Inter (bundled). 13 pt is the base size; labels use .medium.
+    static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .custom("Inter", size: size).weight(weight)
+    }
+
+    /// Headings: Sora (bundled).
+    static func display(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
+        .custom("Sora", size: size).weight(weight)
+    }
 }
 
 extension Color {

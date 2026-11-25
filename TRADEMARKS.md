@@ -9,6 +9,8 @@ GaltOchir Davaa and are **not** covered by the MIT License. This includes:
 - `icon-src/` (source artwork and icon master)
 - `icons/` (generated app icons)
 
+The fonts in App/Resources/Fonts/ keep their own SIL Open Font License (see the OFL files there).
+
 ## What you can do
 
 - Use, change and share the code, including in your own products, under the MIT License.
