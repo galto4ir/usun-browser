@@ -133,9 +133,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return controller
     }
 
-    /// The window the user is working in (the main one if none is key).
+    /// The window the user is working in: the key window, or the window a key sheet
+    /// (the profile editor, an alert) is attached to, else the main window, else the first.
     private var keyController: BrowserWindowController? {
-        (NSApp.keyWindow?.windowController as? BrowserWindowController) ?? windowControllers.first
+        let window = NSApp.keyWindow?.sheetParent ?? NSApp.keyWindow ?? NSApp.mainWindow
+        return (window?.windowController as? BrowserWindowController) ?? windowControllers.first
     }
 
     /// ⌘N: brings back the main window (with its saved tabs) if it was closed; otherwise
