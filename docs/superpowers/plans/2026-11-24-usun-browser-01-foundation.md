@@ -1425,7 +1425,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// One isolated browsing profile: its own cookies, storage, cache and logins.
 @interface UBProfileContext : NSObject
 
-/// `cachePath` must be inside the root cache path passed to UBEngine.
+/// `cachePath` must be a direct child of the root cache path passed to UBEngine; anywhere
+/// else Chromium logs "Cannot create profile" and silently uses an in-memory profile.
+/// Its name must not be "Default" (any case): that is Chromium's own profile folder.
 - (instancetype)initWithCachePath:(NSString*)cachePath NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
@@ -2194,8 +2196,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Called by UBEngine once CEF's context is ready; only now may tabs be created.
     func engineDidBecomeReady() {
-        // Plan 2 replaces this single "default" profile with the ProfileStore.
-        let profile = UBProfileContext(cachePath: paths.profileDirectory(id: "default").path)
+        // Plan 2 replaces this single profile with the ProfileStore.
+        // Not "default": Chromium keeps its own "Default" profile in the same folder,
+        // and APFS is case-insensitive.
+        let profile = UBProfileContext(cachePath: paths.profileDirectory(id: "personal").path)
         self.profile = profile
 
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
@@ -2298,7 +2302,9 @@ let delegate = AppDelegate(paths: paths)
 app.delegate = delegate
 
 // 3. Start CEF; windows open once its context is ready.
-let started = UBEngine.start(withRootCachePath: paths.root.path, logFile: paths.cefLog.path) {
+//    CEF's root is the Profiles folder: Chromium only gives a profile its own disk storage
+//    when its folder is a direct child of the root (otherwise it silently goes in-memory).
+let started = UBEngine.start(withRootCachePath: paths.profilesDirectory.path, logFile: paths.cefLog.path) {
     delegate.engineDidBecomeReady()
 }
 guard started else {
@@ -2403,7 +2409,13 @@ if [ ! -f "$OUT" ]; then
 fi
 
 cat "$OUT"; echo
-if pgrep -f "$APP/Contents/Frameworks/Usun Browser Helper" >/dev/null; then
+# Chromium's code-sign-clone-cleanup helper outlives the browser by design for a
+# moment (it deletes the bundle clone once the browser exits), so allow 5 s.
+for _ in $(seq 1 20); do
+  pgrep -f "$APP/Contents/Frameworks/Usun Browser Helper" >/dev/null || break
+  sleep 0.25
+done
+if pgrep -fl "$APP/Contents/Frameworks/Usun Browser Helper" >&2; then
   echo "Leftover helper processes" >&2
   exit 1
 fi
