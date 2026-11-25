@@ -263,23 +263,53 @@ final class WindowState: ObservableObject {
     /// sidebar and their browsers get force-closed. If it fails, it logs and changes
     /// nothing, and the next run (10 minutes later) tries again.
     func archiveIdleTabs() {
-        guard let store, !isShuttingDown else { return }
-        let ids = TabArchiver.idsToArchive(in: list, selectedID: selectedID, now: now())
+        guard store != nil, !isShuttingDown else { return }
+        archive(TabArchiver.idsToArchive(in: list, selectedID: selectedID, now: now()))
+    }
+
+    /// "Clear" on the Today divider: archives every Today tab now, the selected one too
+    /// (then a pinned tab is selected, or none). Same path as idle archiving. A window
+    /// without a store (⌘N) has no archive: there the tabs just close, and ⌘⇧T reopens
+    /// them one by one.
+    func clearToday() {
+        guard !isShuttingDown else { return }
+        archive(list.today.map(\.id))
+    }
+
+    /// Moves `ids` to the archive (see archiveIdleTabs) and force-closes their browsers.
+    private func archive(_ ids: [String]) {
         guard !ids.isEmpty else { return }
         var remainingList = list
         let records = ids.compactMap { remainingList.remove(id: $0) }
-        do {
-            try store.archive(records, keepingOpen: remainingList.all, profileID: profileRecord.id)
-        } catch {
-            NSLog("Usun: could not archive idle tabs: %@", "\(error)")
-            return
+        if let store {
+            do {
+                try store.archive(records, keepingOpen: remainingList.all, profileID: profileRecord.id)
+            } catch {
+                NSLog("Usun: could not archive tabs: %@", "\(error)")
+                return
+            }
+        } else {
+            for record in records {
+                closedTabs.push(record)
+            }
         }
+        let wasSelected = selectedID.map(Set(ids).contains) ?? false
         list = remainingList
         for record in records {
+            lastNewTabRequest[record.id] = nil
             if let model = models.removeValue(forKey: record.id) {
                 model.onClosed = nil
                 model.tab?.close()
             }
+        }
+        if let closing = closingBackgroundTab, models[closing.id] == nil || models[closing.returnTo] == nil {
+            closingBackgroundTab = nil
+        }
+        if wasSelected {
+            selectedID = nil
+            selectedSink = nil
+            selectAfterRemoval(list.pinned.first?.id)
+            scheduleSave()  // the selection setting
         }
     }
 
