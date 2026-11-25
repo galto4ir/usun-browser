@@ -162,8 +162,8 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     QuitMessageLoopOnce();
     return;
   }
-  // Closing a tab closes its DevTools too (UBTab -close); a DevTools browser whose tab
-  // is already gone closes along with it in Chromium.
+  // Closing a tab closes its DevTools too (UBTab -close); a DevTools browser created
+  // after its tab closed closes itself (UBDevToolsClient::OnAfterCreated).
   for (UBTab* tab in [g_open_tabs allObjects]) {
     [tab close];
   }

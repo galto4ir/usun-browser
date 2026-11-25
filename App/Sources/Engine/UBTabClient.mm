@@ -64,7 +64,7 @@ bool UBTabClient::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
   UBTab* tab = tab_;
   switch (command_id) {
     case kCommandInspect: {
-      // The click point, in the browser view's coordinates (what ShowDevTools expects).
+      // The click point, in the browser view's coordinates (what DOM.getNodeForLocation expects).
       const NSPoint point = NSMakePoint(params->GetXCoord(), params->GetYCoord());
       dispatch_async(dispatch_get_main_queue(), ^{
         [tab inspectElementAtPoint:point];

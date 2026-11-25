@@ -33,6 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// From UBDevToolsClient: its browser exists now / has closed.
 - (void)devToolsCreated;
 - (void)devToolsClosed:(UBDevToolsClient*)client;
+/// From UBDevToolsClient: the frontend stored a new dock state (its own Dock side menu).
+- (void)devToolsFrontendChoseDock:(UBDevToolsDock)dock;
 @end
 
 NS_ASSUME_NONNULL_END

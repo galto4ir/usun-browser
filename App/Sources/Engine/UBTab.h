@@ -12,6 +12,15 @@ typedef NS_ENUM(NSInteger, UBZoomCommand) {
   UBZoomCommandZoomIn,
 };
 
+/// Where a tab's DevTools are: docked inside the browser window on one side of the page,
+/// or in a window of their own. The same four states as DevTools' own "Dock side" menu.
+typedef NS_ENUM(NSInteger, UBDevToolsDock) {
+  UBDevToolsDockRight,
+  UBDevToolsDockBottom,
+  UBDevToolsDockLeft,
+  UBDevToolsDockUndocked,
+};
+
 @protocol UBTabDelegate <NSObject>
 /// Called on the main thread whenever url, title, loading, history, favicon or crash
 /// state changes.
@@ -31,6 +40,14 @@ typedef NS_ENUM(NSInteger, UBZoomCommand) {
 /// The page's renderer process ended unexpectedly (crash, killed, out of memory).
 /// `isCrashed` stays YES until the next reload or navigation (loadURL, back, forward).
 - (void)tabRendererDidCrash:(UBTab*)tab;
+/// DevTools were requested, opened, moved or closed: lay out `dockedDevToolsView` (or
+/// remove it when it is nil). The view must be placed in the tab's window while the tab
+/// is shown, and taken out with the tab's view when it is not.
+- (void)tabDevToolsDidChange:(UBTab*)tab;
+/// The user moved DevTools from inside DevTools (its "Dock side" buttons or its own
+/// ⇧⌘D). The tab has moved them already (tabDevToolsDidChange: follows); remember the
+/// choice for the next time DevTools opens.
+- (void)tab:(UBTab*)tab devToolsDidMoveTo:(UBDevToolsDock)dock;
 @end
 
 /// One Chromium browser. Put `view` in a window; it fills whatever frame you give it.
@@ -78,23 +95,37 @@ typedef NS_ENUM(NSInteger, UBZoomCommand) {
 
 #pragma mark DevTools
 
-/// The `identifier` of every DevTools window (a top-level window CEF owns), set shortly
-/// after the window appears, together with its title and position.
+/// The `identifier` of every undocked DevTools window.
 @property(class, nonatomic, readonly, copy) NSString* devToolsWindowIdentifier;
-/// YES while this tab's DevTools window exists (from its creation until it closed).
+/// Where showDevTools and Inspect open DevTools (the app's remembered choice).
+@property(class, nonatomic) UBDevToolsDock defaultDevToolsDock;
+/// YES while this tab's DevTools browser exists (from its creation until it closed).
 @property(nonatomic, readonly) BOOL hasDevTools;
+/// Where this tab's DevTools are (meaningful while they are requested or open).
+@property(nonatomic, readonly) UBDevToolsDock devToolsDock;
+/// The view to put next to the page while DevTools are docked (from the request until
+/// they close or undock); nil otherwise. It holds the DevTools browser and fills whatever
+/// frame it gets.
+@property(nonatomic, readonly, nullable) NSView* dockedDevToolsView;
+/// This tab's undocked DevTools window while it is shown.
+@property(nonatomic, readonly, nullable) NSWindow* devToolsWindow;
 /// YES while DevTools is open and stores its data in this tab's profile (the same
 /// on-disk request context), as it must. For tests.
 @property(nonatomic, readonly) BOOL devToolsSharesProfile;
-/// This tab's DevTools window while it exists.
-@property(nonatomic, readonly, nullable) NSWindow* devToolsWindow;
-/// Opens DevTools for this page in its own window (same profile), or brings it forward.
+/// YES once DevTools has loaded and the page answers it over the protocol. For tests.
+@property(nonatomic, readonly) BOOL devToolsIsConnected;
+/// Picks `dock` inside DevTools, as its own Dock side buttons do. For tests.
+- (void)chooseDevToolsDockInFrontend:(UBDevToolsDock)dock;
+/// Opens DevTools for this page (same profile) at `defaultDevToolsDock`, or focuses them.
 /// Does nothing before the browser exists, after it closed, or while the app quits.
 - (void)showDevTools;
 /// Like showDevTools, and inspects the element at `point` (in the tab view's
 /// coordinates, top-left origin, as the context menu reports it).
 - (void)inspectElementAtPoint:(NSPoint)point;
-/// Closes this tab's DevTools window, if any. Closing the tab closes it too.
+/// Moves open DevTools (docked on another side, into their own window or back), without
+/// reloading them; DevTools' own Dock side menu shows the new place.
+- (void)moveDevToolsTo:(UBDevToolsDock)dock;
+/// Closes this tab's DevTools, if any. Closing the tab closes them too.
 - (void)closeDevTools;
 
 @end
