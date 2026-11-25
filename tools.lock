@@ -1,0 +1,7 @@
+# Build tools, downloaded into vendor/tools by scripts/fetch-tools.sh.
+CMAKE_VERSION="4.5.1"
+CMAKE_URL="https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-macos-universal.tar.gz"
+CMAKE_SHA256="e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d"
+XCODEGEN_VERSION="2.48.0"
+XCODEGEN_URL="https://github.com/yonaskolb/XcodeGen/releases/download/2.48.0/xcodegen.zip"
+XCODEGEN_SHA256="620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892"

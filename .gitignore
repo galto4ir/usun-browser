@@ -1,0 +1,7 @@
+.DS_Store
+icon-src/*.iconset
+vendor/
+build/
+UsunBrowser.xcodeproj/
+Packages/UsunCore/.build/
+Packages/UsunCore/.swiftpm/
