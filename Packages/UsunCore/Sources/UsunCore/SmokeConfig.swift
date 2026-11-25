@@ -3,7 +3,7 @@ import Foundation
 /// End-to-end smoke test settings, read from the environment:
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
-/// USUN_SMOKE_SCENARIO (page, session-write or session-check; default page).
+/// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write or profiles-check; default page).
 public struct SmokeConfig: Sendable, Equatable {
     /// What the smoke run does (USUN_SMOKE_SCENARIO, default "page").
     public enum Scenario: String, Sendable, Equatable {
@@ -16,6 +16,14 @@ public struct SmokeConfig: Sendable, Equatable {
         /// (second one selected, first one not loaded); pass when the selected tab's
         /// title becomes `expectedTitle`.
         case sessionCheck = "session-check"
+        /// Load `url` in the first profile, set a cookie there, create a second profile,
+        /// switch to it and open tab-two.html; pass when that tab's title is `expectedTitle`
+        /// and the cookie is in profile 1 only.
+        case profilesWrite = "profiles-write"
+        /// Run on the data of a profiles-write run: profile 2 is shown with its tab, profile
+        /// 1's saved tab is smoke.html, and the cookie survived in profile 1 only; pass when
+        /// the shown tab's title is `expectedTitle`.
+        case profilesCheck = "profiles-check"
     }
 
     public struct Result: Codable, Equatable, Sendable {
