@@ -1,9 +1,16 @@
 #import "UBEngine.h"
 
 @class UBTab;
+class UBDevToolsClient;
 
-/// Used only by UBTab to register browsers that are still open.
+/// Used only by UBTab and UBDevToolsClient to register browsers that are still open.
+/// Quitting ends the message loop only when both registries are empty.
 @interface UBEngine ()
 + (void)tabDidOpen:(UBTab*)tab;
 + (void)tabDidClose:(UBTab*)tab;
+/// A DevTools browser was requested with `client` (it may not exist yet). The engine
+/// keeps a reference to the client until devToolsDidClose:. Registering twice is a no-op.
++ (void)devToolsDidOpen:(UBDevToolsClient*)client;
+/// That DevTools browser closed, or will never be created. Safe to call more than once.
++ (void)devToolsDidClose:(UBDevToolsClient*)client;
 @end

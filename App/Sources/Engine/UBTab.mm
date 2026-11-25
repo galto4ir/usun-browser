@@ -1,4 +1,5 @@
 #import "UBTab+Internal.h"
+#import "UBDevToolsClient.h"
 #import "UBEngine+Internal.h"
 #import "UBProfileContext+Internal.h"
 #import "UBStrings.h"
@@ -63,11 +64,16 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   IMPLEMENT_REFCOUNTING(UBFaviconCallback);
 };
 
+/// KVO context for the DevTools window's title.
+void* const kDevToolsTitleContext = (void*)&kDevToolsTitleContext;
+
 }  // namespace
 
 @implementation UBTab {
   CefRefPtr<UBTabClient> _client;
   CefRefPtr<CefBrowser> _browser;
+  CefRefPtr<UBDevToolsClient> _devTools;  // from the request until OnBeforeClose
+  __weak NSWindow* _titledDevToolsWindow;  // whose title this tab observes
   NSString* _pendingURL;
   NSString* _faviconURL;  // icon being shown or downloaded
   BOOL _closing;
@@ -165,6 +171,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   }
   _closing = YES;
   if (_browser) {
+    [self closeDevTools];
     _browser->GetHost()->CloseBrowser(true);
   }
   // Not created yet: browserCreated: closes it as soon as it exists.
@@ -183,6 +190,166 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 - (void)zoom:(UBZoomCommand)command {
   if (_browser) {
     _browser->GetHost()->Zoom(ToCefZoomCommand(command));
+  }
+}
+
+#pragma mark - DevTools
+
++ (NSString*)devToolsWindowIdentifier {
+  return @"dev.usun.browser.devtools";
+}
+
+- (BOOL)hasDevTools {
+  return _devTools && _devTools->IsOpen();
+}
+
+- (BOOL)devToolsSharesProfile {
+  if (!_browser || !self.hasDevTools) {
+    return NO;
+  }
+  CefRefPtr<CefRequestContext> page = _browser->GetHost()->GetRequestContext();
+  CefRefPtr<CefRequestContext> devTools = _devTools->Browser()->GetHost()->GetRequestContext();
+  return page && devTools && !page->GetCachePath().empty() && devTools->IsSharingWith(page);
+}
+
+- (NSWindow*)devToolsWindow {
+  return _devTools ? _devTools->Window() : nil;
+}
+
+- (void)showDevTools {
+  [self openDevToolsInspecting:CefPoint()];
+}
+
+- (void)inspectElementAtPoint:(NSPoint)point {
+  CefPoint at;
+  at.Set((int)point.x, (int)point.y);
+  [self openDevToolsInspecting:at];
+}
+
+- (void)openDevToolsInspecting:(const CefPoint&)point {
+  if (!_browser || _closing || UBEngine.isQuitting) {
+    return;
+  }
+  CefRefPtr<CefBrowserHost> host = _browser->GetHost();
+  if (_devTools) {
+    // Requested before. Once it exists, ShowDevTools focuses it (and inspects `point`),
+    // ignoring the window info and client; until then there is nothing to focus.
+    if (host->HasDevTools()) {
+      host->ShowDevTools(CefWindowInfo(), _devTools, CefBrowserSettings(), point);
+    }
+    return;
+  }
+  // Its own client, never UBTabClient: a DevTools browser must not be taken for this
+  // tab's browser, nor be cancelled as a popup. No parent view: CEF creates the window.
+  _devTools = new UBDevToolsClient(self);
+  [UBEngine devToolsDidOpen:_devTools.get()];
+  // (CEF 158 gives a parentless DevTools window Chrome style: asking for Alloy only logs
+  // "Alloy style is not supported for this browser". It also ignores the bounds, so
+  // devToolsCreated sizes and places the window.)
+  CefWindowInfo window_info;
+  CefString(&window_info.window_name) = self.devToolsTitle.UTF8String;
+  host->ShowDevTools(window_info, _devTools, CefBrowserSettings(), point);
+}
+
+- (void)closeDevTools {
+  if (_browser && _devTools) {
+    _browser->GetHost()->CloseDevTools();
+  }
+}
+
+- (NSString*)devToolsTitle {
+  NSString* page = self.title.length > 0 ? self.title : self.url;
+  return [NSString stringWithFormat:@"DevTools \u2014 %@", page];
+}
+
+- (void)devToolsCreated {
+  // The browser's view is put in its window only after OnAfterCreated.
+  [self setUpDevToolsWindowAttempt:0];
+}
+
+/// Names, titles and places the DevTools window once it exists (it is a Chrome-style
+/// window of CEF's own; checks every 50 ms for up to 2 s).
+- (void)setUpDevToolsWindowAttempt:(int)attempt {
+  if (!self.hasDevTools) {
+    return;
+  }
+  NSWindow* window = self.devToolsWindow;
+  if (!window) {
+    if (attempt < 40) {
+      __weak UBTab* weakSelf = self;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC),
+                     dispatch_get_main_queue(), ^{
+                       [weakSelf setUpDevToolsWindowAttempt:attempt + 1];
+                     });
+    }
+    return;
+  }
+  window.identifier = UBTab.devToolsWindowIdentifier;
+  window.title = self.devToolsTitle;
+  [self observeDevToolsTitle:window];
+  // Next to the inspected page's window, like a cascaded document window.
+  NSWindow* pageWindow = _view.window;
+  if (pageWindow) {
+    NSRect frame = NSMakeRect(0, 0, 1000, 700);
+    NSRect page = pageWindow.frame;
+    frame.origin = NSMakePoint(NSMinX(page) + 40, NSMaxY(page) - 40 - NSHeight(frame));
+    NSRect visible = (pageWindow.screen ?: NSScreen.mainScreen).visibleFrame;
+    frame.origin.x = MAX(NSMinX(visible), MIN(frame.origin.x, NSMaxX(visible) - NSWidth(frame)));
+    frame.origin.y = MAX(NSMinY(visible), MIN(frame.origin.y, NSMaxY(visible) - NSHeight(frame)));
+    [window setFrame:frame display:YES];
+  } else {
+    [window setFrame:NSMakeRect(0, 0, 1000, 700) display:NO];
+    [window center];
+  }
+}
+
+- (void)devToolsClosed:(UBDevToolsClient*)client {
+  if (_devTools.get() != client) {
+    return;  // an earlier DevTools browser of this tab
+  }
+  [self stopObservingDevToolsTitle];
+  _devTools = nullptr;
+}
+
+/// Chromium keeps titling its window after the DevTools page ("DevTools - <url>"), and
+/// not only when the DevTools browser reports a title change: put ours back each time.
+- (void)observeDevToolsTitle:(NSWindow*)window {
+  [self stopObservingDevToolsTitle];
+  [window addObserver:self forKeyPath:@"title" options:0 context:kDevToolsTitleContext];
+  _titledDevToolsWindow = window;
+}
+
+- (void)stopObservingDevToolsTitle {
+  NSWindow* window = _titledDevToolsWindow;
+  [window removeObserver:self forKeyPath:@"title" context:kDevToolsTitleContext];
+  _titledDevToolsWindow = nil;
+}
+
+- (void)observeValueForKeyPath:(NSString*)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
+                       context:(void*)context {
+  if (context != kDevToolsTitleContext) {
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+    return;
+  }
+  // Not from inside the setter that is notifying us.
+  __weak UBTab* weakSelf = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [weakSelf updateDevToolsTitle];
+  });
+}
+
+- (void)dealloc {
+  [self stopObservingDevToolsTitle];
+}
+
+/// The DevTools window's title follows the page's title.
+- (void)updateDevToolsTitle {
+  NSWindow* window = self.devToolsWindow;
+  NSString* title = self.devToolsTitle;
+  if (window && ![window.title isEqualToString:title]) {
+    window.title = title;
   }
 }
 
@@ -210,6 +377,17 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 
 - (void)browserClosed {
   _browser = nullptr;
+  if (_devTools) {
+    // Chromium closes the DevTools of a closed page itself; make sure of it. One that
+    // was requested but never created will not be now: stop waiting for it.
+    if (_devTools->IsOpen()) {
+      _devTools->Close();
+    } else if (!_devTools->WasCreated()) {
+      _devTools->Abandon();
+    }
+    [self stopObservingDevToolsTitle];
+    _devTools = nullptr;
+  }
   _client = nullptr;
   _isClosed = YES;
   [UBEngine tabDidClose:self];
@@ -220,13 +398,16 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 }
 
 - (void)releaseEngineObjects {
+  [self stopObservingDevToolsTitle];
   _browser = nullptr;
+  _devTools = nullptr;
   _client = nullptr;
   _closing = YES;
   _isClosed = YES;
 }
 
 - (void)stateChanged {
+  [self updateDevToolsTitle];
   [self.delegate tabDidChangeState:self];
 }
 
@@ -248,6 +429,13 @@ class UBFaviconCallback : public CefDownloadImageCallback {
     [delegate tab:self wantsNewTabWithURL:url background:background];
   } else {
     [self loadURL:url];
+  }
+}
+
+- (void)viewSourceRequested {
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tabWantsToViewSource:)]) {
+    [delegate tabWantsToViewSource:self];
   }
 }
 

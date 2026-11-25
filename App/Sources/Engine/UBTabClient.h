@@ -6,12 +6,16 @@
 
 @class UBTab;
 
+/// Only web pages (and a blank page) may be opened from a popup request.
+bool UBIsAllowedPopupURL(const CefString& url);
+
 /// Receives CEF callbacks for one UBTab and forwards them to it.
 /// It serves exactly one browser: the first one created with it. Callbacks for any
 /// other browser are ignored (popups are always cancelled, so there should never be one).
 /// Requests to open a page elsewhere (target=_blank, window.open, ⌘-click, middle-click)
-/// become new-tab requests to the UBTab.
+/// become new-tab requests to the UBTab. The page's context menu gets an "Inspect" item.
 class UBTabClient : public CefClient,
+                    public CefContextMenuHandler,
                     public CefLifeSpanHandler,
                     public CefLoadHandler,
                     public CefDisplayHandler,
@@ -21,10 +25,22 @@ class UBTabClient : public CefClient,
   UBTabClient(const UBTabClient&) = delete;
   UBTabClient& operator=(const UBTabClient&) = delete;
 
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+
+  // CefContextMenuHandler
+  void OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
+                           CefRefPtr<CefFrame> frame,
+                           CefRefPtr<CefContextMenuParams> params,
+                           CefRefPtr<CefMenuModel> model) override;
+  bool OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
+                            CefRefPtr<CefFrame> frame,
+                            CefRefPtr<CefContextMenuParams> params,
+                            int command_id,
+                            EventFlags event_flags) override;
 
   // CefLifeSpanHandler
   bool OnBeforePopup(CefRefPtr<CefBrowser> browser,

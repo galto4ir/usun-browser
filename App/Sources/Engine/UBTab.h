@@ -25,6 +25,9 @@ typedef NS_ENUM(NSInteger, UBZoomCommand) {
 /// URLs arrive here; popups without a user gesture are blocked. `background` is YES for
 /// ⌘-click and middle-click. If this is not implemented, the URL loads in this tab.
 - (void)tab:(UBTab*)tab wantsNewTabWithURL:(NSString*)url background:(BOOL)background;
+/// The user chose View Source in the page's context menu. Open `view-source:` + the
+/// tab's URL as a new tab in the same profile (as View > Developer > View Source does).
+- (void)tabWantsToViewSource:(UBTab*)tab;
 /// The page's renderer process ended unexpectedly (crash, killed, out of memory).
 /// `isCrashed` stays YES until the next reload or navigation (loadURL, back, forward).
 - (void)tabRendererDidCrash:(UBTab*)tab;
@@ -72,6 +75,27 @@ typedef NS_ENUM(NSInteger, UBZoomCommand) {
 /// (fully zoomed in or out, or already at the default size for UBZoomCommandResetZoom).
 - (BOOL)canZoom:(UBZoomCommand)command;
 - (void)zoom:(UBZoomCommand)command;
+
+#pragma mark DevTools
+
+/// The `identifier` of every DevTools window (a top-level window CEF owns), set shortly
+/// after the window appears, together with its title and position.
+@property(class, nonatomic, readonly, copy) NSString* devToolsWindowIdentifier;
+/// YES while this tab's DevTools window exists (from its creation until it closed).
+@property(nonatomic, readonly) BOOL hasDevTools;
+/// YES while DevTools is open and stores its data in this tab's profile (the same
+/// on-disk request context), as it must. For tests.
+@property(nonatomic, readonly) BOOL devToolsSharesProfile;
+/// This tab's DevTools window while it exists.
+@property(nonatomic, readonly, nullable) NSWindow* devToolsWindow;
+/// Opens DevTools for this page in its own window (same profile), or brings it forward.
+/// Does nothing before the browser exists, after it closed, or while the app quits.
+- (void)showDevTools;
+/// Like showDevTools, and inspects the element at `point` (in the tab view's
+/// coordinates, top-left origin, as the context menu reports it).
+- (void)inspectElementAtPoint:(NSPoint)point;
+/// Closes this tab's DevTools window, if any. Closing the tab closes it too.
+- (void)closeDevTools;
 
 @end
 
