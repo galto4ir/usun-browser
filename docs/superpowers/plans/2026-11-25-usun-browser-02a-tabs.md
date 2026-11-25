@@ -1423,6 +1423,8 @@ NS_ASSUME_NONNULL_END
 
 #include "include/cef_browser.h"
 
+NS_ASSUME_NONNULL_BEGIN
+
 /// Callbacks from UBTabClient (CEF's UI thread = the main thread).
 @interface UBTab ()
 @property(nonatomic, readwrite, copy) NSString* title;
@@ -1446,6 +1448,8 @@ NS_ASSUME_NONNULL_END
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
 - (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url;
 @end
+
+NS_ASSUME_NONNULL_END
 ```
 
 - [ ] **Step 3: Replace `UBTab.mm`**

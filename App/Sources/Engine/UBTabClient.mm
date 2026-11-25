@@ -8,7 +8,7 @@ NSString* ToNSString(const CefString& value) {
   return [NSString stringWithUTF8String:value.ToString().c_str()] ?: @"";
 }
 
-/// Only web pages (and a blank page) may replace the tab's page from a popup request.
+/// Only web pages (and a blank page) may be opened from a popup request.
 bool IsAllowedPopupURL(const CefString& url) {
   if (url == "about:blank") {
     return true;
@@ -35,15 +35,20 @@ bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                 CefBrowserSettings& settings,
                                 CefRefPtr<CefDictionaryValue>& extra_info,
                                 bool* no_javascript_access) {
-  // Never let CEF create a native popup: by default it would share this client,
-  // and a second browser here would break the one-browser-per-tab model.
-  // A popup the user asked for opens in this tab if it is a web page; plan 2
-  // makes it a new tab.
+  // Never let CEF create a native popup: by default it would share this client, and a
+  // second browser here would break the one-browser-per-tab model. A popup the user
+  // asked for becomes a request for a new tab; anything else is just blocked.
   if (user_gesture && !target_url.empty() && IsAllowedPopupURL(target_url) &&
       IsOwnBrowser(browser)) {
-    browser->GetMainFrame()->LoadURL(target_url);
+    const BOOL background = target_disposition == CEF_WOD_NEW_BACKGROUND_TAB;
+    NSString* url = ToNSString(target_url);
+    UBTab* tab = tab_;
+    // Not from inside CEF's callback: the new tab creates another browser.
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [tab popupRequestedWithURL:url background:background];
+    });
   }
-  return true;  // cancel the popup
+  return true;  // cancel the native popup
 }
 
 void UBTabClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
@@ -79,8 +84,7 @@ void UBTabClient::OnAddressChange(CefRefPtr<CefBrowser> browser,
                                   CefRefPtr<CefFrame> frame,
                                   const CefString& url) {
   if (IsOwnBrowser(browser) && frame->IsMain()) {
-    tab_.url = ToNSString(url);
-    [tab_ stateChanged];
+    [tab_ mainFrameURLChanged:ToNSString(url)];
   }
 }
 
@@ -91,6 +95,18 @@ void UBTabClient::OnTitleChange(CefRefPtr<CefBrowser> browser,
   }
   tab_.title = ToNSString(title);
   [tab_ stateChanged];
+}
+
+void UBTabClient::OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
+                                     const std::vector<CefString>& icon_urls) {
+  if (!IsOwnBrowser(browser)) {
+    return;
+  }
+  NSMutableArray<NSString*>* urls = [NSMutableArray arrayWithCapacity:icon_urls.size()];
+  for (const CefString& url : icon_urls) {
+    [urls addObject:ToNSString(url)];
+  }
+  [tab_ faviconURLsChanged:urls];
 }
 
 void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
@@ -104,4 +120,16 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   tab_.canGoBack = canGoBack;
   tab_.canGoForward = canGoForward;
   [tab_ stateChanged];
+}
+
+void UBTabClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
+                                            TerminationStatus status,
+                                            int error_code,
+                                            const CefString& error_string) {
+  if (!IsOwnBrowser(browser)) {
+    return;
+  }
+  NSLog(@"Usun: renderer ended (status %d, code %d): %@", (int)status, error_code,
+        ToNSString(error_string));
+  [tab_ rendererTerminated];
 }

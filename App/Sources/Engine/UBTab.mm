@@ -3,12 +3,72 @@
 #import "UBProfileContext+Internal.h"
 #import "UBTabClient.h"
 
+#include "include/cef_image.h"
+#include "include/cef_values.h"
+
+namespace {
+
+/// One zoom step. Chromium zoom levels: scale factor = 1.2 ^ level.
+constexpr double kZoomStep = 0.5;
+
+NSString* ToNSString(const CefString& value) {
+  return [NSString stringWithUTF8String:value.ToString().c_str()] ?: @"";
+}
+
+/// Favicons are fetched only from the web or inline data, never from local files.
+BOOL IsFetchableIconURL(NSString* url) {
+  NSString* scheme = [NSURL URLWithString:url].scheme.lowercaseString;
+  return [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"] ||
+         [scheme isEqualToString:@"data"];
+}
+
+/// Receives one favicon download (on the UI thread) and hands the image to the tab.
+class UBFaviconCallback : public CefDownloadImageCallback {
+ public:
+  explicit UBFaviconCallback(UBTab* tab) : tab_(tab) {}
+  UBFaviconCallback(const UBFaviconCallback&) = delete;
+  UBFaviconCallback& operator=(const UBFaviconCallback&) = delete;
+
+  void OnDownloadImageFinished(const CefString& image_url,
+                               int http_status_code,
+                               CefRefPtr<CefImage> image) override {
+    if (!image || image->IsEmpty()) {
+      return;
+    }
+    int width = 0;
+    int height = 0;
+    CefRefPtr<CefBinaryValue> png = image->GetAsPNG(2.0f, true, width, height);
+    if (!png) {
+      png = image->GetAsPNG(1.0f, true, width, height);
+    }
+    if (!png || png->GetSize() == 0) {
+      return;
+    }
+    NSMutableData* data = [NSMutableData dataWithLength:png->GetSize()];
+    png->GetData(data.mutableBytes, data.length, 0);
+    NSImage* icon = [[NSImage alloc] initWithData:data];
+    if (icon) {
+      [tab_ faviconLoaded:icon forURL:ToNSString(image_url)];
+    }
+  }
+
+ private:
+  __weak UBTab* tab_;
+  IMPLEMENT_REFCOUNTING(UBFaviconCallback);
+};
+
+}  // namespace
+
 @implementation UBTab {
   CefRefPtr<UBTabClient> _client;
   CefRefPtr<CefBrowser> _browser;
   NSString* _pendingURL;
+  NSString* _faviconURL;  // icon being shown or downloaded
   BOOL _closing;
+  BOOL _hidden;
 }
+
+@synthesize url = _url;
 
 - (instancetype)initWithURL:(NSString*)url profile:(UBProfileContext*)profile {
   if (!(self = [super init])) {
@@ -55,11 +115,31 @@
 }
 
 - (void)reload {
-  if (_browser) _browser->Reload();
+  if (!_browser) {
+    return;
+  }
+  if (self.isCrashed) {
+    self.isCrashed = NO;
+    [self stateChanged];
+  }
+  _browser->Reload();
 }
 
 - (void)stopLoading {
   if (_browser) _browser->StopLoad();
+}
+
+- (void)requestClose {
+  if (_closing) {
+    return;
+  }
+  if (!_browser) {
+    [self close];  // not created yet: there is no page to ask
+    return;
+  }
+  // Runs the page's onbeforeunload; the user may choose to stay. If the page closes,
+  // DoClose and OnBeforeClose follow as usual.
+  _browser->GetHost()->CloseBrowser(false);
 }
 
 - (void)close {
@@ -71,6 +151,39 @@
     _browser->GetHost()->CloseBrowser(true);
   }
   // Not created yet: browserCreated: closes it as soon as it exists.
+}
+
+- (void)setHidden:(BOOL)hidden {
+  _hidden = hidden;
+  if (_browser) {
+    _browser->GetHost()->WasHidden(hidden);
+  }
+}
+
+- (void)focusPage {
+  if (_browser) {
+    _browser->GetHost()->SetFocus(true);
+  }
+}
+
+- (void)zoomIn {
+  if (_browser) {
+    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
+    host->SetZoomLevel(host->GetZoomLevel() + kZoomStep);
+  }
+}
+
+- (void)zoomOut {
+  if (_browser) {
+    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
+    host->SetZoomLevel(host->GetZoomLevel() - kZoomStep);
+  }
+}
+
+- (void)resetZoom {
+  if (_browser) {
+    _browser->GetHost()->SetZoomLevel(0.0);
+  }
 }
 
 #pragma mark - UBTabClient callbacks
@@ -88,6 +201,9 @@
       pending->GetHost()->CloseBrowser(true);
     });
     return;
+  }
+  if (_hidden) {
+    browser->GetHost()->WasHidden(true);
   }
   if (_pendingURL) {
     _browser->GetMainFrame()->LoadURL(_pendingURL.UTF8String);
@@ -115,6 +231,62 @@
 
 - (void)stateChanged {
   [self.delegate tabDidChangeState:self];
+}
+
+- (void)mainFrameURLChanged:(NSString*)url {
+  NSString* oldHost = [NSURL URLWithString:_url].host;
+  NSString* newHost = [NSURL URLWithString:url].host;
+  _url = [url copy];
+  if (!(oldHost && newHost && [oldHost isEqualToString:newHost])) {
+    // Another site: its icon is not ours any more.
+    self.favicon = nil;
+    _faviconURL = nil;
+  }
+  [self stateChanged];
+}
+
+- (void)popupRequestedWithURL:(NSString*)url background:(BOOL)background {
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tab:wantsNewTabWithURL:background:)]) {
+    [delegate tab:self wantsNewTabWithURL:url background:background];
+  } else {
+    [self loadURL:url];
+  }
+}
+
+- (void)rendererTerminated {
+  self.isCrashed = YES;
+  self.isLoading = NO;
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tabRendererDidCrash:)]) {
+    [delegate tabRendererDidCrash:self];
+  }
+  [self stateChanged];
+}
+
+- (void)faviconURLsChanged:(NSArray<NSString*>*)urls {
+  NSString* chosen = nil;
+  for (NSString* candidate in urls) {
+    if (IsFetchableIconURL(candidate)) {
+      chosen = candidate;
+      break;
+    }
+  }
+  if (!chosen || !_browser || [chosen isEqualToString:_faviconURL]) {
+    return;
+  }
+  _faviconURL = chosen;
+  // 32 px: a 16 pt icon on a Retina display.
+  _browser->GetHost()->DownloadImage(chosen.UTF8String, true, 32, false,
+                                     new UBFaviconCallback(self));
+}
+
+- (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url {
+  if (![url isEqualToString:_faviconURL]) {
+    return;  // an icon for a page we have left
+  }
+  self.favicon = icon;
+  [self stateChanged];
 }
 
 @end

@@ -2,13 +2,16 @@
 
 #include "include/cef_browser.h"
 
+NS_ASSUME_NONNULL_BEGIN
+
 /// Callbacks from UBTabClient (CEF's UI thread = the main thread).
 @interface UBTab ()
-@property(nonatomic, readwrite, copy) NSString* url;
 @property(nonatomic, readwrite, copy) NSString* title;
 @property(nonatomic, readwrite) BOOL isLoading;
 @property(nonatomic, readwrite) BOOL canGoBack;
 @property(nonatomic, readwrite) BOOL canGoForward;
+@property(nonatomic, readwrite, nullable) NSImage* favicon;
+@property(nonatomic, readwrite) BOOL isCrashed;
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser;
 - (void)browserClosed;
@@ -16,4 +19,13 @@
 /// closing: drops the CEF objects so nothing is released after libcef is torn down.
 - (void)releaseEngineObjects;
 - (void)stateChanged;
+/// The main frame's URL changed (clears the favicon when the site changes).
+- (void)mainFrameURLChanged:(NSString*)url;
+/// A user-initiated popup for an allowed URL (already filtered by UBTabClient).
+- (void)popupRequestedWithURL:(NSString*)url background:(BOOL)background;
+- (void)rendererTerminated;
+- (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
+- (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url;
 @end
+
+NS_ASSUME_NONNULL_END

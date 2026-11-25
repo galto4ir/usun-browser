@@ -1,16 +1,19 @@
 #pragma once
 
+#include <vector>
+
 #include "include/cef_client.h"
 
 @class UBTab;
 
 /// Receives CEF callbacks for one UBTab and forwards them to it.
 /// It serves exactly one browser: the first one created with it. Callbacks for any
-/// other browser are ignored (popups are cancelled, so there should never be one).
+/// other browser are ignored (popups are always cancelled, so there should never be one).
 class UBTabClient : public CefClient,
                     public CefLifeSpanHandler,
                     public CefLoadHandler,
-                    public CefDisplayHandler {
+                    public CefDisplayHandler,
+                    public CefRequestHandler {
  public:
   explicit UBTabClient(UBTab* tab) : tab_(tab) {}
   UBTabClient(const UBTabClient&) = delete;
@@ -19,6 +22,7 @@ class UBTabClient : public CefClient,
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
 
   // CefLifeSpanHandler
   bool OnBeforePopup(CefRefPtr<CefBrowser> browser,
@@ -44,12 +48,20 @@ class UBTabClient : public CefClient,
                        const CefString& url) override;
   void OnTitleChange(CefRefPtr<CefBrowser> browser,
                      const CefString& title) override;
+  void OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
+                          const std::vector<CefString>& icon_urls) override;
 
   // CefLoadHandler
   void OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
                             bool isLoading,
                             bool canGoBack,
                             bool canGoForward) override;
+
+  // CefRequestHandler
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
+                                 TerminationStatus status,
+                                 int error_code,
+                                 const CefString& error_string) override;
 
  private:
   /// True only for the browser recorded in OnAfterCreated.
