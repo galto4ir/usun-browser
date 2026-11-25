@@ -16,8 +16,9 @@ Usun Browser is the second app in the **Usun** family, after Usun Terminal. It s
 same design, the same Profiles idea and the same principles: no accounts, no telemetry,
 no AI unless you turn it on, and your data stays on your Mac.
 
-> Status: early development (plan 1 of 6, the foundation). One window, one tab, a sidebar
-> with back, forward, reload and an address field that understands URLs and searches.
+> Status: early development (plan 2A of 7: sidebar tabs). One profile with Pinned and
+> Today tabs that are saved and restored, a sidebar address field that understands URLs
+> and searches, and Usun Terminal's keyboard shortcuts.
 
 ## Getting started
 
@@ -40,6 +41,27 @@ builds take seconds. The built app is at
 | `make cef` | Download CEF again and rebuild its C++ wrapper library |
 | `make build` | Generate the Xcode project and build the app |
 | `make clean` | Remove `build/` and the generated Xcode project (keeps `vendor/`) |
+
+## Keyboard shortcuts
+
+| | Action | Keys |
+|---|---|---|
+| **Tabs** | New tab | <kbd>⌘</kbd><kbd>T</kbd> |
+| | Close tab | <kbd>⌘</kbd><kbd>W</kbd> · middle-click · × on hover |
+| | Reopen closed tab | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd> |
+| | Switch tab | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> · <kbd>⌘</kbd><kbd>⇧</kbd><kbd>[</kbd>/<kbd>]</kbd> · <kbd>⌃</kbd><kbd>Tab</kbd> |
+| | Rename / pin tab | Double-click · right-click |
+| | Reorder or pin | Drag a tab (onto the line above Today to pin) |
+| **Page** | Address field | <kbd>⌘</kbd><kbd>L</kbd> |
+| | Back / Forward | <kbd>⌘</kbd><kbd>[</kbd> / <kbd>⌘</kbd><kbd>]</kbd> |
+| | Reload | <kbd>⌘</kbd><kbd>R</kbd> |
+| | Zoom | <kbd>⌘</kbd><kbd>=</kbd> / <kbd>⌘</kbd><kbd>-</kbd> / <kbd>⌘</kbd><kbd>0</kbd> |
+| **Windows** | New window | <kbd>⌘</kbd><kbd>N</kbd> |
+| | Close window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>W</kbd> |
+| | Show / hide sidebar | <kbd>⌘</kbd><kbd>S</kbd> |
+
+Today tabs you haven't looked at for 12 hours are archived automatically (they'll be
+searchable from the command bar). Pinned tabs stay.
 
 ## How it works
 
