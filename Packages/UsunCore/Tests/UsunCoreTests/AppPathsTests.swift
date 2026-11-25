@@ -64,4 +64,19 @@ final class AppPathsTests: XCTestCase {
             XCTAssertFalse(AppPaths.isValidProfileID(id), id)
         }
     }
+
+    func testOrphanFoldersAreOurFoldersWithoutAProfile() {
+        let names = ["Default", "Local State", "personal", "p-1234abcd", "p-deadbeef", "p-../x", "Crashpad"]
+        XCTAssertEqual(
+            AppPaths.orphanProfileFolders(existingIDs: ["p-1234abcd"], folderNames: names),
+            ["p-deadbeef", "personal"]
+        )
+    }
+
+    func testOrphanFoldersNeverIncludeExistingProfiles() {
+        XCTAssertEqual(
+            AppPaths.orphanProfileFolders(existingIDs: ["personal", "p-deadbeef"], folderNames: ["personal", "p-deadbeef"]),
+            []
+        )
+    }
 }

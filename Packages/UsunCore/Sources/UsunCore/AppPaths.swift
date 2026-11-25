@@ -75,4 +75,17 @@ public struct AppPaths: Sendable, Equatable {
     public var cefLog: URL {
         root.appendingPathComponent("cef.log")
     }
+
+    /// Folders in `Profiles/` that are ours but belong to no profile any more: left by a
+    /// deleted profile (Chromium may keep its files open until it quits, so they are
+    /// removed at the next launch). Ours means "personal" (the first profile) or a valid
+    /// "p-" id; Chromium's own folders ("Default", caches, "Local State") never match.
+    public static func orphanProfileFolders(existingIDs: Set<String>, folderNames: [String]) -> [String] {
+        folderNames.filter { name in
+            (name == ProfileRecord.firstProfile.id || name.hasPrefix("p-"))
+                && isValidProfileID(name)
+                && !existingIDs.contains(name)
+        }
+        .sorted()
+    }
 }
