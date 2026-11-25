@@ -81,8 +81,14 @@ final class SmokeRunner {
         if !strays.isEmpty {
             NSLog("Usun smoke: \(strays.count) unexpected window(s) open: \(strays.map { $0.frame })")
         }
+        // A page run opens exactly one tab: popup.html's gesture-less popups must not add any.
+        let urls = state.list.all.map(\.url)
+        let tabsOK = config.scenario != .page || urls.count == 1
+        if !tabsOK {
+            NSLog("Usun smoke: expected 1 tab, found \(urls.count): \(urls)")
+        }
         let result = SmokeConfig.Result(
-            ok: ok && strays.isEmpty,
+            ok: ok && strays.isEmpty && tabsOK,
             title: state.selected?.record.title ?? "",
             url: state.selected?.url ?? "",
             elapsedMs: Int(Date().timeIntervalSince(started) * 1000)

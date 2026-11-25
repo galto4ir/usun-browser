@@ -4010,8 +4010,14 @@ final class SmokeRunner {
         if !strays.isEmpty {
             NSLog("Usun smoke: \(strays.count) unexpected window(s) open: \(strays.map { $0.frame })")
         }
+        // A page run opens exactly one tab: popup.html's gesture-less popups must not add any.
+        let urls = state.list.all.map(\.url)
+        let tabsOK = config.scenario != .page || urls.count == 1
+        if !tabsOK {
+            NSLog("Usun smoke: expected 1 tab, found \(urls.count): \(urls)")
+        }
         let result = SmokeConfig.Result(
-            ok: ok && strays.isEmpty,
+            ok: ok && strays.isEmpty && tabsOK,
             title: state.selected?.record.title ?? "",
             url: state.selected?.url ?? "",
             elapsedMs: Int(Date().timeIntervalSince(started) * 1000)
@@ -4039,7 +4045,7 @@ Expected: no output. Fix compile errors with minimal changes. If something in th
 Plan 1's `page` scenario still works with the new code: the start URL opens as the first tab.
 
 Run: `make smoke`
-Expected: `SMOKE PASS` for `smoke.html` and `popup.html`. On `popup.html`, `window.open` without a gesture is still blocked, and the result URL is still `popup.html`.
+Expected: `SMOKE PASS` for `smoke.html` and `popup.html`. On `popup.html`, `window.open` without a gesture is still blocked, and the result URL is still `popup.html`. A `page` run also fails if the window ends with more than one tab (the log lists their URLs), so a popup that became a tab is caught too.
 
 - [ ] **Step 11: Commit**
 
@@ -4313,7 +4319,7 @@ git commit -m "docs: tab shortcuts in README; Plan 2 split into 2A tabs and 2B p
 - `make test`: 81 core tests pass.
 - `make smoke`: page, popup, session-write and session-check all pass. That proves:
   - CEF and the sandboxed renderer work;
-  - popups don't take over tabs;
+  - popups don't take over tabs or open new ones;
   - tabs are saved on quit and restored lazily, with the right selection;
   - the profile is on disk;
   - no helper processes are left behind.
