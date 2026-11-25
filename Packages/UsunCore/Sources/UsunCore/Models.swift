@@ -21,8 +21,16 @@ public struct ProfileRecord: Equatable, Sendable, Identifiable {
     /// Created on first launch. Its id is "personal" so Plan 1's data folder
     /// (`Profiles/personal`, with the user's logins) keeps working.
     public static let firstProfile = ProfileRecord(
-        id: "personal", name: "Personal", icon: "⚡", color: "#f5a524", position: 0
+        id: "personal", name: "Personal", icon: "⚡", color: "#00c2ff", position: 0
     )
+}
+
+extension ProfileRecord {
+    /// An id for a new profile: "p-" and 8 random hex digits. The prefix keeps it apart
+    /// from Chromium's own folders in Profiles/ and marks the folder as ours (AppPaths).
+    public static func newID() -> String {
+        "p-" + String(UUID().uuidString.lowercased().prefix(8))
+    }
 }
 
 /// Where a tab lives: the two sidebar sections, or the archive (closed after 12 idle hours).
@@ -87,4 +95,7 @@ public enum SettingKey {
     public static func selectedTab(profileID: String) -> String {
         "selectedTab.\(profileID)"
     }
+
+    /// The profile the main window shows (restored at launch).
+    public static let currentProfile = "currentProfile"
 }
