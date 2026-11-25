@@ -875,6 +875,7 @@ settings:
     DEVELOPMENT_TEAM: ""
     ENABLE_HARDENED_RUNTIME: NO
     ENABLE_USER_SCRIPT_SANDBOXING: NO
+    ENABLE_DEBUG_DYLIB: NO
     CLANG_CXX_LANGUAGE_STANDARD: c++20
     CLANG_ENABLE_OBJC_ARC: YES
     GCC_ENABLE_CPP_RTTI: NO
@@ -921,6 +922,7 @@ targets:
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: App/Sources/Engine/UsunBrowser-Bridging-Header.h
         OTHER_LDFLAGS: ["-lcef_dll_wrapper", "-framework AppKit", "-framework IOSurface"]
+        SKIP_EMBEDDED_FRAMEWORKS_VALIDATION: YES
     postBuildScripts:
       - name: Bundle CEF framework and helpers
         script: '"$SRCROOT/scripts/bundle-cef.sh"'
