@@ -3795,7 +3795,9 @@ final class SmokeRunner {
 
     private func check() {
         guard !finished, let selected = state.selected else { return }
-        let title = selected.record.title
+        // The live page title, not the record: a restored record already has the saved
+        // title, and session-check must see the page really load.
+        let title = selected.tab?.title ?? ""
         switch config.scenario {
         case .page, .sessionCheck:
             if title == config.expectedTitle { finish(ok: true) }
@@ -4023,15 +4025,19 @@ Expected: four `PASS:` lines (`page`, `popup`, `session-write`, `session-check`)
 
 - [ ] **Step 5: Prove the session check can fail**
 
-Temporarily comment out the body of `AppDelegate.applicationShouldTerminate`'s loop (the `controller.state.shutDown()` line), so nothing is saved on quit except by the 1 s debounce. Then run:
+Temporarily comment out the two quit-time saves:
+- the body of `AppDelegate.applicationShouldTerminate`'s loop (the `controller.state.shutDown()` line);
+- the `state.shutDown()` line in `BrowserWindowController.windowWillClose`. `tearDown()` closes the windows after the message loop ends, and this line would save the session a second time, so with only the first line removed `session-check` still passes.
+
+Nothing is then saved on quit except by the 1 s debounce. Then run:
 
 ```bash
 make build && SMOKE_ONLY=session scripts/smoke.sh; echo "exit=$?"
 ```
 
-Expected: `session-check` fails, either with `restored tabs are [...]` in the log (the second tab was opened less than 1 s before quit and was never saved) or with a "not ok" result, and the last line is `exit=1`. Restore the line, rebuild, and run `make smoke` again to see `SMOKE PASS`. Don't commit the broken state.
+Expected: `session-check` fails, either with `restored tabs are [...]` in the log (the second tab was opened less than 1 s before quit and was never saved) or with a "not ok" result, and the last line is `exit=1`. Restore both lines, rebuild, and run `make smoke` again to see `SMOKE PASS`. Don't commit the broken state.
 
-If `session-check` still passes with the line removed, the 1 s debounce happened to save in time. In that case also remove `scheduleSave()` from `WindowState.newTab`, confirm the failure, then restore both.
+If `session-check` still passes with the line removed, the 1 s debounce happened to save in time. In that case also remove `scheduleSave()` from `WindowState.newTab`, confirm the failure, then restore everything.
 
 - [ ] **Step 6: Prove the page check can still fail**
 

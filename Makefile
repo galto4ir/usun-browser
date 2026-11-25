@@ -31,7 +31,7 @@ test:
 	cd Packages/UsunCore && swift test
 
 smoke: build
-	scripts/smoke.sh && SMOKE_PAGE=popup.html scripts/smoke.sh
+	scripts/smoke.sh
 
 clean:
 	rm -rf build UsunBrowser.xcodeproj

@@ -39,7 +39,9 @@ final class SmokeRunner {
 
     private func check() {
         guard !finished, let selected = state.selected else { return }
-        let title = selected.record.title
+        // The live page title, not the record: a restored record already has the saved
+        // title, and session-check must see the page really load.
+        let title = selected.tab?.title ?? ""
         switch config.scenario {
         case .page, .sessionCheck:
             if title == config.expectedTitle { finish(ok: true) }

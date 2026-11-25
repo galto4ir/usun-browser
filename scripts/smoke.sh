@@ -1,80 +1,104 @@
 #!/bin/bash
-# Launches the built app against a local page with a throwaway data folder and
-# checks that the page's JavaScript ran (title becomes "Usun Smoke OK").
+# End-to-end smoke tests: launch the built app on local pages with throwaway data folders
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session runs one.
+#   page     smoke.html renders (its JavaScript sets the title)
+#   popup    popup.html's popups are cancelled and don't take over the tab
+#   session  two tabs are saved on quit and restored on the next launch (lazily)
+# SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/DerivedData/Build/Products/Debug/Usun Browser.app"
+HELPERS="$APP/Contents/Frameworks/Usun Browser Helper"
 [ -d "$APP" ] || { echo "App not built: run 'make build'" >&2; exit 1; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-OUT="$WORK/smoke.json"
-# SMOKE_PAGE picks the page in tests/Fixtures (default smoke.html).
-PAGE="${SMOKE_PAGE:-smoke.html}"
-[ -f "$ROOT/tests/Fixtures/$PAGE" ] || { echo "No such fixture: tests/Fixtures/$PAGE" >&2; exit 1; }
-echo "Smoke page: $PAGE"
-# --disable-popup-blocking: Chromium's popup blocker would drop popup.html's popups
-# (no user gesture) before CEF sees them, and the test would prove nothing. With it
-# they reach UBTabClient::OnBeforePopup, which must cancel them.
 
-# SMOKE_EXPECT / SMOKE_TIMEOUT let you prove the check can fail (see Task 9, Step 4).
-USUN_DATA_ROOT="$WORK/data" \
-USUN_SMOKE_URL="file://$ROOT/tests/Fixtures/$PAGE" \
-USUN_SMOKE_TITLE="${SMOKE_EXPECT:-Usun Smoke OK}" \
-USUN_SMOKE_OUT="$OUT" \
-USUN_SMOKE_TIMEOUT="${SMOKE_TIMEOUT:-30}" \
-  "$APP/Contents/MacOS/Usun Browser" --disable-popup-blocking >"$WORK/app.log" 2>&1 &
-PID=$!
+# run_app NAME PAGE SCENARIO EXPECTED_TITLE DATA_DIR EXPECTED_URL_PAGE [TIMEOUT]
+run_app() {
+  local name="$1" page="$2" scenario="$3" expect="$4" data="$5" url_page="$6" timeout="${7:-30}"
+  local out="$WORK/$name.json" log="$WORK/$name.log"
+  [ -f "$ROOT/tests/Fixtures/$page" ] || { echo "No such fixture: tests/Fixtures/$page" >&2; exit 1; }
+  echo "Smoke: $name"
 
-for _ in $(seq 1 90); do
-  [ -f "$OUT" ] && break
-  sleep 0.5
-done
-for _ in $(seq 1 20); do
-  kill -0 "$PID" 2>/dev/null || break
-  sleep 0.5
-done
-if kill -0 "$PID" 2>/dev/null; then
-  echo "App did not quit after the smoke test" >&2
-  kill "$PID"
-  exit 1
-fi
+  # --disable-popup-blocking: otherwise Chromium drops popup.html's gesture-less popups
+  # before CEF sees them, and the popup test would prove nothing.
+  USUN_DATA_ROOT="$data" \
+  USUN_SMOKE_URL="file://$ROOT/tests/Fixtures/$page" \
+  USUN_SMOKE_TITLE="$expect" \
+  USUN_SMOKE_SCENARIO="$scenario" \
+  USUN_SMOKE_OUT="$out" \
+  USUN_SMOKE_TIMEOUT="$timeout" \
+    "$APP/Contents/MacOS/Usun Browser" --disable-popup-blocking >"$log" 2>&1 &
+  local pid=$!
 
-if [ ! -f "$OUT" ]; then
-  echo "No result written. App log:" >&2
-  cat "$WORK/app.log" >&2
-  exit 1
-fi
+  # The app writes its result within the timeout; allow 15 s more to start up.
+  local tries=$(( (timeout + 15) * 2 ))
+  for _ in $(seq 1 "$tries"); do
+    [ -f "$out" ] && break
+    sleep 0.5
+  done
+  for _ in $(seq 1 20); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.5
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "App did not quit ($name). Log:" >&2
+    cat "$log" >&2
+    kill "$pid" 2>/dev/null || true
+    pkill -f "$HELPERS" 2>/dev/null || true
+    exit 1
+  fi
+  if [ ! -f "$out" ]; then
+    echo "No result written ($name). Log:" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+  cat "$out"; echo
 
-cat "$OUT"; echo
-# Chromium's code-sign-clone-cleanup helper outlives the browser by design for a
-# moment (it deletes the bundle clone once the browser exits), so allow 5 s.
-for _ in $(seq 1 20); do
-  pgrep -f "$APP/Contents/Frameworks/Usun Browser Helper" >/dev/null || break
-  sleep 0.25
-done
-if pgrep -fl "$APP/Contents/Frameworks/Usun Browser Helper" >&2; then
-  echo "Leftover helper processes" >&2
-  exit 1
-fi
-if ! grep -q '"ok":true' "$OUT"; then
-  echo "Smoke result is not ok. App log:" >&2
-  cat "$WORK/app.log" >&2
-  exit 1
-fi
-# The tab must still show the page it loaded (a popup must not have taken it over).
-# JSONEncoder writes "/" as "\/", so match the file name only.
-if ! grep -q "\"url\":\"[^\"]*$PAGE\"" "$OUT"; then
-  echo "Tab URL is not $PAGE (did something take over the tab?)" >&2
-  exit 1
-fi
+  # Chromium's code-sign-clone-cleanup helper outlives the browser by design for a
+  # moment (it deletes the bundle clone once the browser exits), so allow 5 s.
+  for _ in $(seq 1 20); do
+    pgrep -f "$HELPERS" >/dev/null || break
+    sleep 0.25
+  done
+  if pgrep -fl "$HELPERS" >&2; then
+    echo "Leftover helper processes ($name)" >&2
+    exit 1
+  fi
+  if ! grep -q '"ok":true' "$out"; then
+    echo "Smoke result is not ok ($name). Log:" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+  # The selected tab must show the expected page (nothing took it over).
+  # JSONEncoder writes "/" as "\/", so match the file name only.
+  if ! grep -q "\"url\":\"[^\"]*$url_page\"" "$out"; then
+    echo "Selected tab is not $url_page ($name)" >&2
+    exit 1
+  fi
+  # Pages also load in an in-memory profile, so check that Chromium really stored the
+  # profile on disk ("Preferences" is written only for an on-disk profile).
+  if [ ! -f "$data/Profiles/personal/Preferences" ]; then
+    echo "Profile was not persisted (in-memory profile?) ($name)" >&2
+    ls -la "$data/Profiles/personal" >&2 2>/dev/null || echo "($data/Profiles/personal does not exist)" >&2
+    exit 1
+  fi
+  echo "PASS: $name"
+}
 
-# Pages also load in an in-memory profile, so check that Chromium really stored the
-# profile on disk ("Preferences" is written only for an on-disk profile).
-PROFILE="$WORK/data/Profiles/personal"
-if [ ! -f "$PROFILE/Preferences" ]; then
-  echo "Profile was not persisted (in-memory profile?)" >&2
-  ls -la "$PROFILE" >&2 2>/dev/null || echo "($PROFILE does not exist)" >&2
-  exit 1
+ONLY="${SMOKE_ONLY:-}"
+want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
+
+if want page; then
+  run_app page smoke.html page "${SMOKE_EXPECT:-Usun Smoke OK}" "$WORK/page" smoke.html "${SMOKE_TIMEOUT:-30}"
+fi
+if want popup; then
+  run_app popup popup.html page "Usun Smoke OK" "$WORK/popup" popup.html
+fi
+if want session; then
+  run_app session-write smoke.html session-write "Usun Tab Two" "$WORK/session" tab-two.html
+  [ -f "$WORK/session/app.sqlite" ] || { echo "No app.sqlite after session-write" >&2; exit 1; }
+  run_app session-check smoke.html session-check "Usun Tab Two" "$WORK/session" tab-two.html
 fi
 echo "SMOKE PASS"
