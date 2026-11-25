@@ -20,8 +20,9 @@ settings:
     CLANG_ENABLE_OBJC_ARC: YES
     GCC_ENABLE_CPP_RTTI: NO
     GCC_ENABLE_CPP_EXCEPTIONS: NO
-    GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "NDEBUG=1"]
-    HEADER_SEARCH_PATHS: ["$(SRCROOT)/vendor/cef"]
+    GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "NDEBUG=1", "CEF_USE_SANDBOX=1"]
+    # System include path: silences warnings (e.g. -Wcomma) inside CEF's own headers.
+    SYSTEM_HEADER_SEARCH_PATHS: ["$(SRCROOT)/vendor/cef"]
     LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/vendor/cef/build/libcef_dll_wrapper"]
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
@@ -62,7 +63,6 @@ targets:
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: App/Sources/Engine/UsunBrowser-Bridging-Header.h
         OTHER_LDFLAGS: ["-lcef_dll_wrapper", "-framework AppKit", "-framework IOSurface"]
-        SKIP_EMBEDDED_FRAMEWORKS_VALIDATION: YES
     postBuildScripts:
       - name: Bundle CEF framework and helpers
         script: '"$SRCROOT/scripts/bundle-cef.sh"'

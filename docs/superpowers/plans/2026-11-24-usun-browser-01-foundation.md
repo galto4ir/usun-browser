@@ -45,7 +45,8 @@ Each plan ends with an app that works.
   - `CefSettings.no_sandbox = false`.
 - **Closing tabs:** `DoClose()` returns `true` and removes the CEF view, so closing a tab never closes the window. CEF's default sends `performClose:` to the whole window.
 - **Embedding style:** `SetAsChild()` sets `runtime_style = CEF_RUNTIME_STYLE_ALLOY` itself (`include/internal/cef_mac.h:111`).
-- **Build flags:** CEF's wrapper is built with `-Werror`. The build script removes that one flag, because Xcode 27's clang adds warnings CEF hasn't been tested with.
+- **Build flags:** CEF's wrapper is built with `-Werror`. The build script removes that one flag (and fails if it is still there), because Xcode 27's clang adds warnings CEF hasn't been tested with. The wrapper is configured against the current Xcode SDK (`CMAKE_OSX_SYSROOT`). The app includes CEF through `SYSTEM_HEADER_SEARCH_PATHS`, so CEF's own header warnings (`-Wcomma` in `cef_types_wrappers.h`) are not reported, and defines `CEF_USE_SANDBOX=1` like CEF's cmake does with `USE_SANDBOX=ON`.
+- **Framework layout:** `bundle-cef.sh` copies the framework in the standard versioned layout (`Versions/A`, `Versions/Current -> A`, top-level symlinks), as CEF's `COPY_MAC_FRAMEWORK` macro does. With it, Xcode's embedded-framework validation passes and `codesign --verify --deep --strict` succeeds, so no validation override is needed.
 - **Build-flag consistency:** the bridge compiles with `NDEBUG=1`, `-fno-rtti`, `-fno-exceptions` and C++20, matching how the Release wrapper library is built.
 - **Window frame:** the Profile-color gradient tints the whole window frame, and the web view is inset 8 pt with rounded corners. This replaces the spec's "1 pt sidebar border", because the web view no longer touches the sidebar.
 
@@ -812,11 +813,16 @@ CEF="$ROOT/vendor/cef"
 # CEF compiles with -Werror; newer Xcode clang versions add warnings CEF has not
 # been tested with. Drop only that flag (vendor/cef is re-extracted on update).
 sed -i '' '/^[[:space:]]*-Werror[[:space:]]/d' "$CEF/cmake/cef_variables.cmake"
+if grep -q -- '-Werror' "$CEF/cmake/cef_variables.cmake"; then
+  echo "error: could not remove -Werror" >&2
+  exit 1
+fi
 
 CMAKE="$ROOT/vendor/tools/cmake/bin/cmake"
 [ -x "$CMAKE" ] || { echo "cmake missing: run scripts/fetch-tools.sh first" >&2; exit 1; }
 
-"$CMAKE" -S "$CEF" -B "$CEF/build" -DPROJECT_ARCH=arm64 -DCMAKE_BUILD_TYPE=Release -DUSE_SANDBOX=ON
+"$CMAKE" -S "$CEF" -B "$CEF/build" -DPROJECT_ARCH=arm64 -DCMAKE_BUILD_TYPE=Release -DUSE_SANDBOX=ON \
+  -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
 "$CMAKE" --build "$CEF/build" --target libcef_dll_wrapper -j "$(sysctl -n hw.ncpu)"
 ls -la "$CEF/build/libcef_dll_wrapper/libcef_dll_wrapper.a"
 ```
@@ -880,8 +886,9 @@ settings:
     CLANG_ENABLE_OBJC_ARC: YES
     GCC_ENABLE_CPP_RTTI: NO
     GCC_ENABLE_CPP_EXCEPTIONS: NO
-    GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "NDEBUG=1"]
-    HEADER_SEARCH_PATHS: ["$(SRCROOT)/vendor/cef"]
+    GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "NDEBUG=1", "CEF_USE_SANDBOX=1"]
+    # System include path: silences warnings (e.g. -Wcomma) inside CEF's own headers.
+    SYSTEM_HEADER_SEARCH_PATHS: ["$(SRCROOT)/vendor/cef"]
     LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/vendor/cef/build/libcef_dll_wrapper"]
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
@@ -922,7 +929,6 @@ targets:
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: App/Sources/Engine/UsunBrowser-Bridging-Header.h
         OTHER_LDFLAGS: ["-lcef_dll_wrapper", "-framework AppKit", "-framework IOSurface"]
-        SKIP_EMBEDDED_FRAMEWORKS_VALIDATION: YES
     postBuildScripts:
       - name: Bundle CEF framework and helpers
         script: '"$SRCROOT/scripts/bundle-cef.sh"'
@@ -1021,8 +1027,9 @@ int main(int argc, char* argv[]) {
 ```bash
 #!/bin/bash
 # Xcode post-build phase for the UsunBrowser target.
-# Copies Chromium Embedded Framework into the app and creates the 5 helper apps
-# CEF expects ("<App> Helper", "(GPU)", "(Renderer)", "(Plugin)", "(Alerts)").
+# Copies Chromium Embedded Framework into the app (standard versioned layout, as
+# CEF's COPY_MAC_FRAMEWORK cmake macro does) and creates the 5 helper apps CEF
+# expects ("<App> Helper", "(GPU)", "(Renderer)", "(Plugin)", "(Alerts)").
 set -euo pipefail
 
 APP="${BUILT_PRODUCTS_DIR}/${WRAPPER_NAME}"
@@ -1032,16 +1039,34 @@ HELPER_SRC="${BUILT_PRODUCTS_DIR}/Usun Browser Helper.app"
 
 [ -d "$CEF_FW" ] || { echo "error: CEF framework missing, run 'make cef'" >&2; exit 1; }
 [ -d "$HELPER_SRC" ] || { echo "error: helper app missing at $HELPER_SRC" >&2; exit 1; }
+# In archive/install builds (SKIP_INSTALL) the helper in BUILT_PRODUCTS_DIR can be
+# a symlink; BSD cp -R would copy the link itself, so resolve the real bundle.
+HELPER_SRC="$(cd "$HELPER_SRC" && pwd -P)"
 
 mkdir -p "$FW_DIR"
-rsync -a --delete "$CEF_FW" "$FW_DIR/"
-codesign --force --sign - --timestamp=none "$FW_DIR/Chromium Embedded Framework.framework"
+# Chromium Embedded Framework.framework
+# ├── Chromium Embedded Framework -> Versions/Current/Chromium Embedded Framework
+# ├── Libraries -> Versions/Current/Libraries
+# ├── Resources -> Versions/Current/Resources
+# └── Versions/{A, Current -> A}
+FW="$FW_DIR/Chromium Embedded Framework.framework"
+if [ -d "$FW" ] && [ ! -d "$FW/Versions/A" ]; then
+  rm -rf "$FW"  # replace an old flat copy
+fi
+mkdir -p "$FW/Versions/A"
+rsync -a --delete "$CEF_FW/" "$FW/Versions/A/"
+ln -sfn A "$FW/Versions/Current"
+for item in "Chromium Embedded Framework" Libraries Resources; do
+  ln -sfn "Versions/Current/$item" "$FW/$item"
+done
+codesign --force --sign - --timestamp=none "$FW"
 
+rm -rf "$FW_DIR"/*Helper*.app
 for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   name="Usun Browser Helper${suffix}"
   dst="$FW_DIR/$name.app"
-  rm -rf "$dst"
   cp -R "$HELPER_SRC" "$dst"
+  [ ! -L "$dst" ] || { echo "error: $dst is a symlink, expected a copied bundle" >&2; exit 1; }
   if [ -n "$suffix" ]; then
     mv "$dst/Contents/MacOS/Usun Browser Helper" "$dst/Contents/MacOS/$name"
   fi
@@ -1124,20 +1149,27 @@ if UBEngine.loadLibrary() {
 ```make
 APP := build/DerivedData/Build/Products/Debug/Usun Browser.app
 XCODEGEN := vendor/tools/xcodegen/bin/xcodegen
+CEF_WRAPPER := vendor/cef/build/libcef_dll_wrapper/libcef_dll_wrapper.a
 
 .PHONY: tools cef project build run test smoke clean
 
 tools:
 	scripts/fetch-tools.sh
 
+# Explicit rebuild of the CEF download and wrapper library.
 cef: tools
+	scripts/fetch-cef.sh
+	scripts/build-cef-wrapper.sh
+
+# Built on demand, so a fresh clone only needs `make build`.
+$(CEF_WRAPPER): | tools
 	scripts/fetch-cef.sh
 	scripts/build-cef-wrapper.sh
 
 project: tools
 	$(XCODEGEN) generate
 
-build: project
+build: project $(CEF_WRAPPER)
 	xcodebuild -project UsunBrowser.xcodeproj -scheme UsunBrowser -configuration Debug \
 		-derivedDataPath build/DerivedData -quiet build
 
@@ -1160,6 +1192,9 @@ Note: recipe lines in a Makefile must start with a **tab**, not spaces.
 
 Run: `chmod +x scripts/*.sh && make build`
 Expected: the build succeeds, and the log includes `Bundled CEF framework and 5 helpers`.
+
+Then run: `codesign --verify --deep --strict "build/DerivedData/Build/Products/Debug/Usun Browser.app"`
+Expected: no output, exit status 0.
 
 Then run: `ls "build/DerivedData/Build/Products/Debug/Usun Browser.app/Contents/Frameworks"`
 Expected: exactly these six entries:

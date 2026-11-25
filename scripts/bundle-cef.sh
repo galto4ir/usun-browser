@@ -1,7 +1,8 @@
 #!/bin/bash
 # Xcode post-build phase for the UsunBrowser target.
-# Copies Chromium Embedded Framework into the app and creates the 5 helper apps
-# CEF expects ("<App> Helper", "(GPU)", "(Renderer)", "(Plugin)", "(Alerts)").
+# Copies Chromium Embedded Framework into the app (standard versioned layout, as
+# CEF's COPY_MAC_FRAMEWORK cmake macro does) and creates the 5 helper apps CEF
+# expects ("<App> Helper", "(GPU)", "(Renderer)", "(Plugin)", "(Alerts)").
 set -euo pipefail
 
 APP="${BUILT_PRODUCTS_DIR}/${WRAPPER_NAME}"
@@ -11,16 +12,34 @@ HELPER_SRC="${BUILT_PRODUCTS_DIR}/Usun Browser Helper.app"
 
 [ -d "$CEF_FW" ] || { echo "error: CEF framework missing, run 'make cef'" >&2; exit 1; }
 [ -d "$HELPER_SRC" ] || { echo "error: helper app missing at $HELPER_SRC" >&2; exit 1; }
+# In archive/install builds (SKIP_INSTALL) the helper in BUILT_PRODUCTS_DIR can be
+# a symlink; BSD cp -R would copy the link itself, so resolve the real bundle.
+HELPER_SRC="$(cd "$HELPER_SRC" && pwd -P)"
 
 mkdir -p "$FW_DIR"
-rsync -a --delete "$CEF_FW" "$FW_DIR/"
-codesign --force --sign - --timestamp=none "$FW_DIR/Chromium Embedded Framework.framework"
+# Chromium Embedded Framework.framework
+# ├── Chromium Embedded Framework -> Versions/Current/Chromium Embedded Framework
+# ├── Libraries -> Versions/Current/Libraries
+# ├── Resources -> Versions/Current/Resources
+# └── Versions/{A, Current -> A}
+FW="$FW_DIR/Chromium Embedded Framework.framework"
+if [ -d "$FW" ] && [ ! -d "$FW/Versions/A" ]; then
+  rm -rf "$FW"  # replace an old flat copy
+fi
+mkdir -p "$FW/Versions/A"
+rsync -a --delete "$CEF_FW/" "$FW/Versions/A/"
+ln -sfn A "$FW/Versions/Current"
+for item in "Chromium Embedded Framework" Libraries Resources; do
+  ln -sfn "Versions/Current/$item" "$FW/$item"
+done
+codesign --force --sign - --timestamp=none "$FW"
 
+rm -rf "$FW_DIR"/*Helper*.app
 for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   name="Usun Browser Helper${suffix}"
   dst="$FW_DIR/$name.app"
-  rm -rf "$dst"
   cp -R "$HELPER_SRC" "$dst"
+  [ ! -L "$dst" ] || { echo "error: $dst is a symlink, expected a copied bundle" >&2; exit 1; }
   if [ -n "$suffix" ]; then
     mv "$dst/Contents/MacOS/Usun Browser Helper" "$dst/Contents/MacOS/$name"
   fi
