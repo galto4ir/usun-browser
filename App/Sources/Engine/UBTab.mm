@@ -1,0 +1,103 @@
+#import "UBTab+Internal.h"
+#import "UBEngine+Internal.h"
+#import "UBProfileContext+Internal.h"
+#import "UBTabClient.h"
+
+@implementation UBTab {
+  CefRefPtr<UBTabClient> _client;
+  CefRefPtr<CefBrowser> _browser;
+  NSString* _pendingURL;
+  BOOL _closing;
+}
+
+- (instancetype)initWithURL:(NSString*)url profile:(UBProfileContext*)profile {
+  if (!(self = [super init])) {
+    return nil;
+  }
+  _view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 800, 600)];
+  _view.autoresizesSubviews = YES;
+  _url = [url copy];
+  _title = @"";
+  _client = new UBTabClient(self);
+
+  CefWindowInfo window_info;
+  window_info.SetAsChild((__bridge void*)_view, CefRect(0, 0, 800, 600));
+  CefBrowserSettings browser_settings;
+  CefBrowserHost::CreateBrowser(window_info, _client, url.UTF8String,
+                                browser_settings, nullptr,
+                                [profile requestContext]);
+  [UBEngine tabDidOpen:self];
+  return self;
+}
+
+- (void)loadURL:(NSString*)url {
+  if (_browser) {
+    _browser->GetMainFrame()->LoadURL(url.UTF8String);
+  } else {
+    _pendingURL = [url copy];
+  }
+}
+
+- (void)goBack {
+  if (_browser) _browser->GoBack();
+}
+
+- (void)goForward {
+  if (_browser) _browser->GoForward();
+}
+
+- (void)reload {
+  if (_browser) _browser->Reload();
+}
+
+- (void)stopLoading {
+  if (_browser) _browser->StopLoad();
+}
+
+- (void)close {
+  if (_closing) {
+    return;
+  }
+  _closing = YES;
+  if (_browser) {
+    _browser->GetHost()->CloseBrowser(true);
+  }
+  // Not created yet: browserCreated: closes it as soon as it exists.
+}
+
+#pragma mark - UBTabClient callbacks
+
+- (void)browserCreated:(CefRefPtr<CefBrowser>)browser {
+  _browser = browser;
+  NSView* browserView = (__bridge NSView*)browser->GetHost()->GetWindowHandle();
+  browserView.frame = _view.bounds;
+  browserView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  if (_closing) {
+    _browser->GetHost()->CloseBrowser(true);
+    return;
+  }
+  if (_pendingURL) {
+    _browser->GetMainFrame()->LoadURL(_pendingURL.UTF8String);
+    _pendingURL = nil;
+  }
+}
+
+- (void)browserWillClose {
+  if (!_browser) {
+    return;
+  }
+  NSView* browserView = (__bridge NSView*)_browser->GetHost()->GetWindowHandle();
+  [browserView removeFromSuperview];
+}
+
+- (void)browserClosed {
+  _browser = nullptr;
+  _client = nullptr;
+  [UBEngine tabDidClose:self];
+}
+
+- (void)stateChanged {
+  [self.delegate tabDidChangeState:self];
+}
+
+@end

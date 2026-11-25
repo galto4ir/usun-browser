@@ -1455,6 +1455,8 @@ NS_ASSUME_NONNULL_END
 ```objc
 #import "UBProfileContext+Internal.h"
 
+#include "include/cef_request_context_handler.h"
+
 @implementation UBProfileContext {
   CefRefPtr<CefRequestContext> _requestContext;
 }
