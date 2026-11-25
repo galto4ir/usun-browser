@@ -6,7 +6,7 @@
   CefRefPtr<CefRequestContext> _requestContext;
 }
 
-- (instancetype)initWithCachePath:(NSString*)cachePath {
+- (nullable instancetype)initWithCachePath:(NSString*)cachePath {
   if (!(self = [super init])) {
     return nil;
   }
@@ -19,6 +19,9 @@
   CefString(&settings.cache_path) = cachePath.UTF8String;
   settings.persist_session_cookies = true;
   _requestContext = CefRequestContext::CreateContext(settings, nullptr);
+  if (!_requestContext) {
+    return nil;
+  }
   return self;
 }
 

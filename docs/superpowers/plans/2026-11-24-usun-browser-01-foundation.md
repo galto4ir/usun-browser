@@ -43,12 +43,20 @@ Each plan ends with an app that works.
 - **Sandbox is on from day one:**
   - Each helper calls `CefScopedSandboxContext::Initialize`, which loads `Libraries/libcef_sandbox.dylib` from the framework.
   - `CefSettings.no_sandbox = false`.
-- **Closing tabs:** `DoClose()` returns `true` and removes the CEF view, so closing a tab never closes the window. CEF's default sends `performClose:` to the whole window.
+- **Closing tabs:** `DoClose()` returns `true` and removes the CEF view (on the next run-loop turn), so closing a tab never closes the window. CEF's default sends `performClose:` to the whole window.
 - **Embedding style:** `SetAsChild()` sets `runtime_style = CEF_RUNTIME_STYLE_ALLOY` itself (`include/internal/cef_mac.h:111`).
 - **Build flags:** CEF's wrapper is built with `-Werror`. The build script removes that one flag (and fails if it is still there), because Xcode 27's clang adds warnings CEF hasn't been tested with. The wrapper is configured against the current Xcode SDK (`CMAKE_OSX_SYSROOT`). The app includes CEF through `SYSTEM_HEADER_SEARCH_PATHS`, so CEF's own header warnings (`-Wcomma` in `cef_types_wrappers.h`) are not reported, and defines `CEF_USE_SANDBOX=1` like CEF's cmake does with `USE_SANDBOX=ON`.
 - **Framework layout:** `bundle-cef.sh` copies the framework in the standard versioned layout (`Versions/A`, `Versions/Current -> A`, top-level symlinks), as CEF's `COPY_MAC_FRAMEWORK` macro does. With it, Xcode's embedded-framework validation passes and `codesign --verify --deep --strict` succeeds, so no validation override is needed.
 - **Build-flag consistency:** the bridge compiles with `NDEBUG=1`, `-fno-rtti`, `-fno-exceptions` and C++20, matching how the Release wrapper library is built.
 - **Window frame:** the Profile-color gradient tints the whole window frame, and the web view is inset 8 pt with rounded corners. This replaces the spec's "1 pt sidebar border", because the web view no longer touches the sidebar.
+- **Engine review fixes:**
+  - *Popups:* `UBTabClient::OnBeforePopup` always returns `true`. CEF's default gives a popup the opener's client, so the tab would start tracking the popup and quit would hang. A popup with a user gesture loads its URL in the same tab (plan 2 opens a new tab instead).
+  - *One browser per client:* the client records the id from the first `OnAfterCreated` and ignores every other browser in all callbacks.
+  - *Closing:* `DoClose` takes the view from its `browser` argument and removes it on the next run-loop turn, so it works even if the tab is gone. A close requested before the browser exists is also deferred one turn. If `CreateBrowser` fails, the tab is marked closed and never registered.
+  - *Quit:* a 3 s watchdog in `closeAllTabsAndQuit` logs the stuck tabs and ends the loop anyway, and `CefQuitMessageLoop` is called only once. A tab created during quit closes right away.
+  - *Profile failure:* `UBProfileContext` returns nil if `CreateContext` fails, and the app shows an alert and quits. It never falls back to the in-memory global context.
+  - *Second launch:* `OnAlreadyRunningAppRelaunch` returns `true` and brings the running app forward. The new process gets `false` from `CefInitialize` with `CefGetExitCode() == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED` and exits 0. Without this, CEF opens a Chrome-styled window.
+  - *Privacy:* one merged `--disable-features=MediaRouter,DialMediaRouteProvider,PrivacySandboxAdsAPIs,OptimizationHints,InterestFeedContentSuggestions`, appended to any existing value.
 
 ## File map
 
@@ -1352,17 +1360,34 @@ NS_ASSUME_NONNULL_BEGIN
 /// Loads Chromium Embedded Framework from the app bundle. Call this first.
 + (BOOL)loadLibrary;
 
-/// Initializes CEF with every profile stored under `rootCachePath`.
+/// Initializes CEF. `rootCachePath` is CEF's root folder: each profile folder must be a
+/// direct child of it, and Chromium also keeps its own files there (for example its
+/// "Default" profile and "Local State").
 /// `onReady` runs on the main thread once CEF's browser context is ready; create tabs only after it.
+/// `onRelaunch` runs on the main thread when the app is launched again with the same root
+/// while this instance is running (the new launch exits); bring the app forward in it.
+/// Returns NO if CEF failed or wants an early exit; check `initializationExitCode` then.
 + (BOOL)startWithRootCachePath:(NSString*)rootCachePath
                        logFile:(NSString*)logFile
-                       onReady:(void (^)(void))onReady;
+                       onReady:(void (^)(void))onReady
+                    onRelaunch:(void (^)(void))onRelaunch;
+
+/// CEF's exit code after `start…` returned NO (0 after a successful start).
++ (int)initializationExitCode;
+
+/// YES if `start…` returned NO only because another instance using the same root is
+/// already running and was told about this launch (a normal exit, not an error).
++ (BOOL)initializationHandedOffToRunningInstance;
 
 /// Runs the CEF + AppKit event loop until quit.
 + (void)runMessageLoop;
 
 /// Closes every open tab, then ends the message loop once all are closed.
+/// If some tab has not closed after 3 seconds, the loop ends anyway.
 + (void)closeAllTabsAndQuit;
+
+/// YES once `closeAllTabsAndQuit` has been called.
+@property(class, nonatomic, readonly) BOOL isQuitting;
 
 /// Shuts CEF down. Call after runMessageLoop returns.
 + (void)shutdown;
@@ -1394,6 +1419,7 @@ NS_ASSUME_NONNULL_END
 
 #include <crt_externs.h>
 #include <memory>
+#include <string>
 
 #include "include/cef_app.h"
 #include "include/wrapper/cef_library_loader.h"
@@ -1403,10 +1429,28 @@ namespace {
 std::unique_ptr<CefScopedLibraryLoader> g_library_loader;
 NSMutableSet<UBTab*>* g_open_tabs;  // strong: a tab stays alive until CEF says it closed
 BOOL g_quitting = NO;
+BOOL g_quit_loop_called = NO;
+
+/// Seconds closeAllTabsAndQuit waits for tabs before ending the loop anyway.
+constexpr int64_t kQuitWatchdogSeconds = 3;
+
+/// Features that call home or advertise. Merged into any existing --disable-features.
+constexpr char kDisabledFeatures[] =
+    "MediaRouter,DialMediaRouteProvider,PrivacySandboxAdsAPIs,"
+    "OptimizationHints,InterestFeedContentSuggestions";
+
+void QuitMessageLoopOnce() {
+  if (g_quit_loop_called) {
+    return;
+  }
+  g_quit_loop_called = YES;
+  CefQuitMessageLoop();
+}
 
 class UBApp : public CefApp, public CefBrowserProcessHandler {
  public:
-  explicit UBApp(void (^on_ready)(void)) : on_ready_(on_ready) {}
+  UBApp(void (^on_ready)(void), void (^on_relaunch)(void))
+      : on_ready_(on_ready), on_relaunch_(on_relaunch) {}
   UBApp(const UBApp&) = delete;
   UBApp& operator=(const UBApp&) = delete;
 
@@ -1425,6 +1469,15 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     command_line->AppendSwitch("disable-component-update");
     command_line->AppendSwitch("disable-domain-reliability");
     command_line->AppendSwitch("no-pings");
+
+    std::string features = kDisabledFeatures;
+    if (command_line->HasSwitch("disable-features")) {
+      std::string existing = command_line->GetSwitchValue("disable-features");
+      if (!existing.empty()) {
+        features = existing + "," + features;
+      }
+    }
+    command_line->AppendSwitchWithValue("disable-features", features);
   }
 
   void OnContextInitialized() override {
@@ -1435,8 +1488,18 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     }
   }
 
+  bool OnAlreadyRunningAppRelaunch(CefRefPtr<CefCommandLine> command_line,
+                                   const CefString& current_directory) override {
+    // Handled: CEF's default would open a new Chrome-styled window.
+    if (on_relaunch_) {
+      on_relaunch_();
+    }
+    return true;
+  }
+
  private:
   void (^on_ready_)(void);
+  void (^on_relaunch_)(void);
   IMPLEMENT_REFCOUNTING(UBApp);
 };
 
@@ -1451,7 +1514,8 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 
 + (BOOL)startWithRootCachePath:(NSString*)rootCachePath
                        logFile:(NSString*)logFile
-                       onReady:(void (^)(void))onReady {
+                       onReady:(void (^)(void))onReady
+                    onRelaunch:(void (^)(void))onRelaunch {
   [[NSFileManager defaultManager] createDirectoryAtPath:rootCachePath
                             withIntermediateDirectories:YES
                                              attributes:nil
@@ -1466,8 +1530,16 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
   CefString(&settings.root_cache_path) = rootCachePath.UTF8String;
   CefString(&settings.log_file) = logFile.UTF8String;
 
-  CefRefPtr<UBApp> app(new UBApp(onReady));
+  CefRefPtr<UBApp> app(new UBApp(onReady, onRelaunch));
   return CefInitialize(main_args, settings, app.get(), nullptr) ? YES : NO;
+}
+
++ (int)initializationExitCode {
+  return CefGetExitCode();
+}
+
++ (BOOL)initializationHandedOffToRunningInstance {
+  return CefGetExitCode() == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED;
 }
 
 + (void)runMessageLoop {
@@ -1480,12 +1552,30 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
   }
   g_quitting = YES;
   if (g_open_tabs.count == 0) {
-    CefQuitMessageLoop();
+    QuitMessageLoopOnce();
     return;
   }
   for (UBTab* tab in [g_open_tabs allObjects]) {
     [tab close];
   }
+  // A browser that never reports OnBeforeClose must not keep the app running.
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kQuitWatchdogSeconds * NSEC_PER_SEC),
+                 dispatch_get_main_queue(), ^{
+                   if (g_quit_loop_called) {
+                     return;
+                   }
+                   NSMutableArray<NSString*>* stuck = [NSMutableArray array];
+                   for (UBTab* tab in g_open_tabs) {
+                     [stuck addObject:tab.url];
+                   }
+                   NSLog(@"Usun: %lu tab(s) did not close in time, quitting anyway: %@",
+                         (unsigned long)stuck.count, stuck);
+                   QuitMessageLoopOnce();
+                 });
+}
+
++ (BOOL)isQuitting {
+  return g_quitting;
 }
 
 + (void)shutdown {
@@ -1495,12 +1585,15 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 
 + (void)tabDidOpen:(UBTab*)tab {
   [g_open_tabs addObject:tab];
+  if (g_quitting) {
+    [tab close];  // created during quit: close it right away
+  }
 }
 
 + (void)tabDidClose:(UBTab*)tab {
   [g_open_tabs removeObject:tab];
   if (g_quitting && g_open_tabs.count == 0) {
-    CefQuitMessageLoop();
+    QuitMessageLoopOnce();
   }
 }
 
@@ -1520,7 +1613,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// `cachePath` must be a direct child of the root cache path passed to UBEngine; anywhere
 /// else Chromium logs "Cannot create profile" and silently uses an in-memory profile.
 /// Its name must not be "Default" (any case): that is Chromium's own profile folder.
-- (instancetype)initWithCachePath:(NSString*)cachePath NS_DESIGNATED_INITIALIZER;
+/// Returns nil if CEF cannot create the request context.
+- (nullable instancetype)initWithCachePath:(NSString*)cachePath NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
 @property(nonatomic, readonly, copy) NSString* cachePath;
@@ -1555,7 +1649,7 @@ NS_ASSUME_NONNULL_END
   CefRefPtr<CefRequestContext> _requestContext;
 }
 
-- (instancetype)initWithCachePath:(NSString*)cachePath {
+- (nullable instancetype)initWithCachePath:(NSString*)cachePath {
   if (!(self = [super init])) {
     return nil;
   }
@@ -1568,6 +1662,9 @@ NS_ASSUME_NONNULL_END
   CefString(&settings.cache_path) = cachePath.UTF8String;
   settings.persist_session_cookies = true;
   _requestContext = CefRequestContext::CreateContext(settings, nullptr);
+  if (!_requestContext) {
+    return nil;
+  }
   return self;
 }
 
@@ -1607,6 +1704,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL isLoading;
 @property(nonatomic, readonly) BOOL canGoBack;
 @property(nonatomic, readonly) BOOL canGoForward;
+/// True once the browser has closed, or if it could not be created at all.
+@property(nonatomic, readonly) BOOL isClosed;
 
 - (void)loadURL:(NSString*)url;
 - (void)goBack;
@@ -1637,8 +1736,6 @@ NS_ASSUME_NONNULL_END
 @property(nonatomic, readwrite) BOOL canGoForward;
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser;
-/// CEF is ready to close the browser: detach its view so only this tab goes away.
-- (void)browserWillClose;
 - (void)browserClosed;
 - (void)stateChanged;
 @end
@@ -1656,6 +1753,8 @@ NS_ASSUME_NONNULL_END
 @class UBTab;
 
 /// Receives CEF callbacks for one UBTab and forwards them to it.
+/// It serves exactly one browser: the first one created with it. Callbacks for any
+/// other browser are ignored (popups are cancelled, so there should never be one).
 class UBTabClient : public CefClient,
                     public CefLifeSpanHandler,
                     public CefLoadHandler,
@@ -1670,6 +1769,19 @@ class UBTabClient : public CefClient,
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
 
   // CefLifeSpanHandler
+  bool OnBeforePopup(CefRefPtr<CefBrowser> browser,
+                     CefRefPtr<CefFrame> frame,
+                     int popup_id,
+                     const CefString& target_url,
+                     const CefString& target_frame_name,
+                     WindowOpenDisposition target_disposition,
+                     bool user_gesture,
+                     const CefPopupFeatures& popupFeatures,
+                     CefWindowInfo& windowInfo,
+                     CefRefPtr<CefClient>& client,
+                     CefBrowserSettings& settings,
+                     CefRefPtr<CefDictionaryValue>& extra_info,
+                     bool* no_javascript_access) override;
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   bool DoClose(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -1688,7 +1800,13 @@ class UBTabClient : public CefClient,
                             bool canGoForward) override;
 
  private:
+  /// True only for the browser recorded in OnAfterCreated.
+  bool IsOwnBrowser(CefRefPtr<CefBrowser> browser) const {
+    return browser_id_ != 0 && browser->GetIdentifier() == browser_id_;
+  }
+
   __weak UBTab* tab_;
+  int browser_id_ = 0;  // CEF browser ids start at 1; 0 = not created yet
   IMPLEMENT_REFCOUNTING(UBTabClient);
 };
 ```
@@ -1705,25 +1823,61 @@ NSString* ToNSString(const CefString& value) {
 }
 }  // namespace
 
+bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
+                                CefRefPtr<CefFrame> frame,
+                                int popup_id,
+                                const CefString& target_url,
+                                const CefString& target_frame_name,
+                                WindowOpenDisposition target_disposition,
+                                bool user_gesture,
+                                const CefPopupFeatures& popupFeatures,
+                                CefWindowInfo& windowInfo,
+                                CefRefPtr<CefClient>& client,
+                                CefBrowserSettings& settings,
+                                CefRefPtr<CefDictionaryValue>& extra_info,
+                                bool* no_javascript_access) {
+  // Never let CEF create a native popup: by default it would share this client,
+  // and a second browser here would break the one-browser-per-tab model.
+  // A popup the user asked for opens in this tab; plan 2 makes it a new tab.
+  if (user_gesture && !target_url.empty() && IsOwnBrowser(browser)) {
+    browser->GetMainFrame()->LoadURL(target_url);
+  }
+  return true;  // cancel the popup
+}
+
 void UBTabClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
+  if (browser_id_ != 0) {
+    return;  // already serving a browser; ignore any other
+  }
+  browser_id_ = browser->GetIdentifier();
   [tab_ browserCreated:browser];
 }
 
 bool UBTabClient::DoClose(CefRefPtr<CefBrowser> browser) {
+  if (!IsOwnBrowser(browser)) {
+    return false;  // not ours: CEF's default
+  }
   // Returning false would make CEF send performClose: to the whole NSWindow.
-  // Instead detach this browser's view; that completes the close.
-  [tab_ browserWillClose];
+  // Instead detach this browser's view on the next run-loop turn (not inside
+  // CEF's callback); that completes the close. The block keeps the view alive.
+  NSView* view = (__bridge NSView*)browser->GetHost()->GetWindowHandle();
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [view removeFromSuperview];
+  });
   return true;
 }
 
 void UBTabClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+  if (!IsOwnBrowser(browser)) {
+    return;
+  }
   [tab_ browserClosed];
 }
 
 void UBTabClient::OnAddressChange(CefRefPtr<CefBrowser> browser,
                                   CefRefPtr<CefFrame> frame,
                                   const CefString& url) {
-  if (frame->IsMain()) {
+  if (IsOwnBrowser(browser) && frame->IsMain()) {
     tab_.url = ToNSString(url);
     [tab_ stateChanged];
   }
@@ -1731,6 +1885,9 @@ void UBTabClient::OnAddressChange(CefRefPtr<CefBrowser> browser,
 
 void UBTabClient::OnTitleChange(CefRefPtr<CefBrowser> browser,
                                 const CefString& title) {
+  if (!IsOwnBrowser(browser)) {
+    return;
+  }
   tab_.title = ToNSString(title);
   [tab_ stateChanged];
 }
@@ -1739,6 +1896,9 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
                                        bool isLoading,
                                        bool canGoBack,
                                        bool canGoForward) {
+  if (!IsOwnBrowser(browser)) {
+    return;
+  }
   tab_.isLoading = isLoading;
   tab_.canGoBack = canGoBack;
   tab_.canGoForward = canGoForward;
@@ -1774,10 +1934,18 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   CefWindowInfo window_info;
   window_info.SetAsChild((__bridge void*)_view, CefRect(0, 0, 800, 600));
   CefBrowserSettings browser_settings;
-  CefBrowserHost::CreateBrowser(window_info, _client, url.UTF8String,
-                                browser_settings, nullptr,
-                                [profile requestContext]);
-  [UBEngine tabDidOpen:self];
+  bool created = CefBrowserHost::CreateBrowser(window_info, _client, url.UTF8String,
+                                               browser_settings, nullptr,
+                                               [profile requestContext]);
+  if (created) {
+    [UBEngine tabDidOpen:self];
+  } else {
+    // No browser will ever exist: a closed, empty tab that the engine does not track.
+    NSLog(@"Usun: could not create a browser for %@", url);
+    _client = nullptr;
+    _closing = YES;
+    _isClosed = YES;
+  }
   return self;
 }
 
@@ -1824,7 +1992,12 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   browserView.frame = _view.bounds;
   browserView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   if (_closing) {
-    _browser->GetHost()->CloseBrowser(true);
+    // close was called before the browser existed. Close it on the next run-loop
+    // turn rather than from inside CEF's OnAfterCreated callback.
+    CefRefPtr<CefBrowser> pending = browser;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      pending->GetHost()->CloseBrowser(true);
+    });
     return;
   }
   if (_pendingURL) {
@@ -1833,17 +2006,10 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   }
 }
 
-- (void)browserWillClose {
-  if (!_browser) {
-    return;
-  }
-  NSView* browserView = (__bridge NSView*)_browser->GetHost()->GetWindowHandle();
-  [browserView removeFromSuperview];
-}
-
 - (void)browserClosed {
   _browser = nullptr;
   _client = nullptr;
+  _isClosed = YES;
   [UBEngine tabDidClose:self];
 }
 
@@ -2291,7 +2457,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Plan 2 replaces this single profile with the ProfileStore.
         // Not "default": Chromium keeps its own "Default" profile in the same folder,
         // and APFS is case-insensitive (AppPaths.isValidProfileID rejects it).
-        let profile = UBProfileContext(cachePath: paths.profileDirectory(id: "personal").path)
+        guard let profile = UBProfileContext(cachePath: paths.profileDirectory(id: "personal").path) else {
+            // Never fall back to an in-memory profile: the user would lose everything they do.
+            failToOpenProfile()
+            return
+        }
         self.profile = profile
 
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
@@ -2314,6 +2484,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             smokeRunner = runner
             runner.start()
         }
+    }
+
+    /// Another launch with the same data folder was handed to this instance: come forward.
+    func bringToFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        windowControllers.first?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func failToOpenProfile() {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Usun Browser could not open your profile"
+        alert.informativeText = "The profile folder could not be opened:\n\(paths.profileDirectory(id: "personal").path)"
+        alert.addButton(withTitle: "Quit")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+        NSApp.terminate(nil)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -2396,11 +2583,20 @@ app.delegate = delegate
 // 3. Start CEF; windows open once its context is ready.
 //    CEF's root is the Profiles folder: Chromium only gives a profile its own disk storage
 //    when its folder is a direct child of the root (otherwise it silently goes in-memory).
-let started = UBEngine.start(withRootCachePath: paths.cefRootCachePath.path, logFile: paths.cefLog.path) {
-    delegate.engineDidBecomeReady()
-}
+//    A second launch with the same root hands itself to the running instance (onRelaunch
+//    there) and CEF returns false here with a normal exit code: leave quietly.
+let started = UBEngine.start(
+    withRootCachePath: paths.cefRootCachePath.path,
+    logFile: paths.cefLog.path,
+    onReady: { delegate.engineDidBecomeReady() },
+    onRelaunch: { delegate.bringToFront() }
+)
 guard started else {
-    FileHandle.standardError.write(Data("Usun Browser: CEF failed to initialize\n".utf8))
+    if UBEngine.initializationHandedOffToRunningInstance() {
+        exit(0)
+    }
+    let code = UBEngine.initializationExitCode()
+    FileHandle.standardError.write(Data("Usun Browser: CEF failed to initialize (exit code \(code))\n".utf8))
     exit(1)
 }
 

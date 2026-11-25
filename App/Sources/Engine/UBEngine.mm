@@ -3,6 +3,7 @@
 
 #include <crt_externs.h>
 #include <memory>
+#include <string>
 
 #include "include/cef_app.h"
 #include "include/wrapper/cef_library_loader.h"
@@ -12,10 +13,28 @@ namespace {
 std::unique_ptr<CefScopedLibraryLoader> g_library_loader;
 NSMutableSet<UBTab*>* g_open_tabs;  // strong: a tab stays alive until CEF says it closed
 BOOL g_quitting = NO;
+BOOL g_quit_loop_called = NO;
+
+/// Seconds closeAllTabsAndQuit waits for tabs before ending the loop anyway.
+constexpr int64_t kQuitWatchdogSeconds = 3;
+
+/// Features that call home or advertise. Merged into any existing --disable-features.
+constexpr char kDisabledFeatures[] =
+    "MediaRouter,DialMediaRouteProvider,PrivacySandboxAdsAPIs,"
+    "OptimizationHints,InterestFeedContentSuggestions";
+
+void QuitMessageLoopOnce() {
+  if (g_quit_loop_called) {
+    return;
+  }
+  g_quit_loop_called = YES;
+  CefQuitMessageLoop();
+}
 
 class UBApp : public CefApp, public CefBrowserProcessHandler {
  public:
-  explicit UBApp(void (^on_ready)(void)) : on_ready_(on_ready) {}
+  UBApp(void (^on_ready)(void), void (^on_relaunch)(void))
+      : on_ready_(on_ready), on_relaunch_(on_relaunch) {}
   UBApp(const UBApp&) = delete;
   UBApp& operator=(const UBApp&) = delete;
 
@@ -34,6 +53,15 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     command_line->AppendSwitch("disable-component-update");
     command_line->AppendSwitch("disable-domain-reliability");
     command_line->AppendSwitch("no-pings");
+
+    std::string features = kDisabledFeatures;
+    if (command_line->HasSwitch("disable-features")) {
+      std::string existing = command_line->GetSwitchValue("disable-features");
+      if (!existing.empty()) {
+        features = existing + "," + features;
+      }
+    }
+    command_line->AppendSwitchWithValue("disable-features", features);
   }
 
   void OnContextInitialized() override {
@@ -44,8 +72,18 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     }
   }
 
+  bool OnAlreadyRunningAppRelaunch(CefRefPtr<CefCommandLine> command_line,
+                                   const CefString& current_directory) override {
+    // Handled: CEF's default would open a new Chrome-styled window.
+    if (on_relaunch_) {
+      on_relaunch_();
+    }
+    return true;
+  }
+
  private:
   void (^on_ready_)(void);
+  void (^on_relaunch_)(void);
   IMPLEMENT_REFCOUNTING(UBApp);
 };
 
@@ -60,7 +98,8 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 
 + (BOOL)startWithRootCachePath:(NSString*)rootCachePath
                        logFile:(NSString*)logFile
-                       onReady:(void (^)(void))onReady {
+                       onReady:(void (^)(void))onReady
+                    onRelaunch:(void (^)(void))onRelaunch {
   [[NSFileManager defaultManager] createDirectoryAtPath:rootCachePath
                             withIntermediateDirectories:YES
                                              attributes:nil
@@ -75,8 +114,16 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
   CefString(&settings.root_cache_path) = rootCachePath.UTF8String;
   CefString(&settings.log_file) = logFile.UTF8String;
 
-  CefRefPtr<UBApp> app(new UBApp(onReady));
+  CefRefPtr<UBApp> app(new UBApp(onReady, onRelaunch));
   return CefInitialize(main_args, settings, app.get(), nullptr) ? YES : NO;
+}
+
++ (int)initializationExitCode {
+  return CefGetExitCode();
+}
+
++ (BOOL)initializationHandedOffToRunningInstance {
+  return CefGetExitCode() == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED;
 }
 
 + (void)runMessageLoop {
@@ -89,12 +136,30 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
   }
   g_quitting = YES;
   if (g_open_tabs.count == 0) {
-    CefQuitMessageLoop();
+    QuitMessageLoopOnce();
     return;
   }
   for (UBTab* tab in [g_open_tabs allObjects]) {
     [tab close];
   }
+  // A browser that never reports OnBeforeClose must not keep the app running.
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kQuitWatchdogSeconds * NSEC_PER_SEC),
+                 dispatch_get_main_queue(), ^{
+                   if (g_quit_loop_called) {
+                     return;
+                   }
+                   NSMutableArray<NSString*>* stuck = [NSMutableArray array];
+                   for (UBTab* tab in g_open_tabs) {
+                     [stuck addObject:tab.url];
+                   }
+                   NSLog(@"Usun: %lu tab(s) did not close in time, quitting anyway: %@",
+                         (unsigned long)stuck.count, stuck);
+                   QuitMessageLoopOnce();
+                 });
+}
+
++ (BOOL)isQuitting {
+  return g_quitting;
 }
 
 + (void)shutdown {
@@ -104,12 +169,15 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 
 + (void)tabDidOpen:(UBTab*)tab {
   [g_open_tabs addObject:tab];
+  if (g_quitting) {
+    [tab close];  // created during quit: close it right away
+  }
 }
 
 + (void)tabDidClose:(UBTab*)tab {
   [g_open_tabs removeObject:tab];
   if (g_quitting && g_open_tabs.count == 0) {
-    CefQuitMessageLoop();
+    QuitMessageLoopOnce();
   }
 }
 

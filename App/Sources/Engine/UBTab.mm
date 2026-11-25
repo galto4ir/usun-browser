@@ -23,10 +23,18 @@
   CefWindowInfo window_info;
   window_info.SetAsChild((__bridge void*)_view, CefRect(0, 0, 800, 600));
   CefBrowserSettings browser_settings;
-  CefBrowserHost::CreateBrowser(window_info, _client, url.UTF8String,
-                                browser_settings, nullptr,
-                                [profile requestContext]);
-  [UBEngine tabDidOpen:self];
+  bool created = CefBrowserHost::CreateBrowser(window_info, _client, url.UTF8String,
+                                               browser_settings, nullptr,
+                                               [profile requestContext]);
+  if (created) {
+    [UBEngine tabDidOpen:self];
+  } else {
+    // No browser will ever exist: a closed, empty tab that the engine does not track.
+    NSLog(@"Usun: could not create a browser for %@", url);
+    _client = nullptr;
+    _closing = YES;
+    _isClosed = YES;
+  }
   return self;
 }
 
@@ -73,7 +81,12 @@
   browserView.frame = _view.bounds;
   browserView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   if (_closing) {
-    _browser->GetHost()->CloseBrowser(true);
+    // close was called before the browser existed. Close it on the next run-loop
+    // turn rather than from inside CEF's OnAfterCreated callback.
+    CefRefPtr<CefBrowser> pending = browser;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      pending->GetHost()->CloseBrowser(true);
+    });
     return;
   }
   if (_pendingURL) {
@@ -82,17 +95,10 @@
   }
 }
 
-- (void)browserWillClose {
-  if (!_browser) {
-    return;
-  }
-  NSView* browserView = (__bridge NSView*)_browser->GetHost()->GetWindowHandle();
-  [browserView removeFromSuperview];
-}
-
 - (void)browserClosed {
   _browser = nullptr;
   _client = nullptr;
+  _isClosed = YES;
   [UBEngine tabDidClose:self];
 }
 

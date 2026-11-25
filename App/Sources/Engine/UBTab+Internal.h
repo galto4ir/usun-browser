@@ -11,8 +11,6 @@
 @property(nonatomic, readwrite) BOOL canGoForward;
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser;
-/// CEF is ready to close the browser: detach its view so only this tab goes away.
-- (void)browserWillClose;
 - (void)browserClosed;
 - (void)stateChanged;
 @end

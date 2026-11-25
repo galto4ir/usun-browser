@@ -8,7 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// `cachePath` must be a direct child of the root cache path passed to UBEngine; anywhere
 /// else Chromium logs "Cannot create profile" and silently uses an in-memory profile.
 /// Its name must not be "Default" (any case): that is Chromium's own profile folder.
-- (instancetype)initWithCachePath:(NSString*)cachePath NS_DESIGNATED_INITIALIZER;
+/// Returns nil if CEF cannot create the request context.
+- (nullable instancetype)initWithCachePath:(NSString*)cachePath NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
 @property(nonatomic, readonly, copy) NSString* cachePath;

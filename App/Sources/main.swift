@@ -18,11 +18,20 @@ app.delegate = delegate
 // 3. Start CEF; windows open once its context is ready.
 //    CEF's root is the Profiles folder: Chromium only gives a profile its own disk storage
 //    when its folder is a direct child of the root (otherwise it silently goes in-memory).
-let started = UBEngine.start(withRootCachePath: paths.cefRootCachePath.path, logFile: paths.cefLog.path) {
-    delegate.engineDidBecomeReady()
-}
+//    A second launch with the same root hands itself to the running instance (onRelaunch
+//    there) and CEF returns false here with a normal exit code: leave quietly.
+let started = UBEngine.start(
+    withRootCachePath: paths.cefRootCachePath.path,
+    logFile: paths.cefLog.path,
+    onReady: { delegate.engineDidBecomeReady() },
+    onRelaunch: { delegate.bringToFront() }
+)
 guard started else {
-    FileHandle.standardError.write(Data("Usun Browser: CEF failed to initialize\n".utf8))
+    if UBEngine.initializationHandedOffToRunningInstance() {
+        exit(0)
+    }
+    let code = UBEngine.initializationExitCode()
+    FileHandle.standardError.write(Data("Usun Browser: CEF failed to initialize (exit code \(code))\n".utf8))
     exit(1)
 }
 

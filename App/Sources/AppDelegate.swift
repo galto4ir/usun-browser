@@ -21,7 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Plan 2 replaces this single profile with the ProfileStore.
         // Not "default": Chromium keeps its own "Default" profile in the same folder,
         // and APFS is case-insensitive (AppPaths.isValidProfileID rejects it).
-        let profile = UBProfileContext(cachePath: paths.profileDirectory(id: "personal").path)
+        guard let profile = UBProfileContext(cachePath: paths.profileDirectory(id: "personal").path) else {
+            // Never fall back to an in-memory profile: the user would lose everything they do.
+            failToOpenProfile()
+            return
+        }
         self.profile = profile
 
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
@@ -44,6 +48,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             smokeRunner = runner
             runner.start()
         }
+    }
+
+    /// Another launch with the same data folder was handed to this instance: come forward.
+    func bringToFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        windowControllers.first?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func failToOpenProfile() {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Usun Browser could not open your profile"
+        alert.informativeText = "The profile folder could not be opened:\n\(paths.profileDirectory(id: "personal").path)"
+        alert.addButton(withTitle: "Quit")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+        NSApp.terminate(nil)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

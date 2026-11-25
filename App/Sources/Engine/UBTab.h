@@ -24,6 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL isLoading;
 @property(nonatomic, readonly) BOOL canGoBack;
 @property(nonatomic, readonly) BOOL canGoForward;
+/// True once the browser has closed, or if it could not be created at all.
+@property(nonatomic, readonly) BOOL isClosed;
 
 - (void)loadURL:(NSString*)url;
 - (void)goBack;
