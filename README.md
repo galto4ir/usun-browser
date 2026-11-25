@@ -1,0 +1,74 @@
+<div align="center">
+
+<img src="icons/app-icon-512.png" width="128" alt="Usun Browser icon" />
+
+# Usun Browser
+
+**A calm, private browser with your Profiles in a sidebar.**
+
+`macOS` · `Swift` · `Chromium (CEF)` · `English / Монгол`
+
+</div>
+
+---
+
+Usun Browser is the second app in the **Usun** family, after Usun Terminal. It shares the
+same design, the same Profiles idea and the same principles: no accounts, no telemetry,
+no AI unless you turn it on, and your data stays on your Mac.
+
+> Status: early development (plan 1 of 6, the foundation). One window, one tab, a sidebar
+> with back, forward, reload and an address field that understands URLs and searches.
+
+## Getting started
+
+**Requirements:** macOS 14+ on Apple Silicon, Xcode 27+. No Homebrew needed.
+
+```bash
+make run      # first run downloads the build tools and Chromium, then builds and opens the app
+make test     # unit tests for the Swift core
+make smoke    # end-to-end: launches the app on local pages and checks they rendered
+```
+
+The first `make run` downloads pinned, checksum-verified copies of cmake, xcodegen
+(`tools.lock`) and Chromium Embedded Framework (`cef.lock`) into `vendor/`. After that,
+builds take seconds. The built app is at
+`build/DerivedData/Build/Products/Debug/Usun Browser.app`.
+
+| Command | What it does |
+|---|---|
+| `make tools` | Download cmake and xcodegen into `vendor/tools` |
+| `make cef` | Download CEF again and rebuild its C++ wrapper library |
+| `make build` | Generate the Xcode project and build the app |
+| `make clean` | Remove `build/` and the generated Xcode project (keeps `vendor/`) |
+
+## How it works
+
+```
+Usun Browser.app (Swift)
+  UI          SwiftUI + AppKit          App/Sources/
+  Core        pure Swift, tested        Packages/UsunCore/
+  Engine      Objective-C++ bridge      App/Sources/Engine/
+  Chromium    CEF 158, sandboxed        vendor/cef (downloaded)
+```
+
+- Every web page runs in a **sandboxed** Chromium helper process.
+- Each Profile gets its own isolated storage (cookies, logins, cache) under
+  `~/Library/Application Support/Usun Browser/Profiles/`.
+- Chromium's background services that call home are switched off, and the app opens on a
+  blank page instead of contacting a website on launch.
+- `docs/superpowers/` holds the design spec and the implementation plans.
+
+## License
+
+The code is open source under the [MIT License](LICENSE). The **Usun name and icons are not
+included**. See [TRADEMARKS.md](TRADEMARKS.md).
+
+---
+
+<div align="center">
+
+*Named after my daughter, Usun. Built with care, like everything that carries her name.*
+
+**Usun Browser** · Made by GaltOchir Davaa · [galto4ir.dev](https://galto4ir.dev)
+
+</div>

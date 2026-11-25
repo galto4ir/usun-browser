@@ -22,7 +22,7 @@ project: tools
 
 build: project $(CEF_WRAPPER)
 	xcodebuild -project UsunBrowser.xcodeproj -scheme UsunBrowser -configuration Debug \
-		-derivedDataPath build/DerivedData -quiet build
+		-destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData -quiet build
 
 run: build
 	open "$(APP)"

@@ -1238,7 +1238,7 @@ project: tools
 
 build: project $(CEF_WRAPPER)
 	xcodebuild -project UsunBrowser.xcodeproj -scheme UsunBrowser -configuration Debug \
-		-derivedDataPath build/DerivedData -quiet build
+		-destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData -quiet build
 
 run: build
 	open "$(APP)"
@@ -2903,21 +2903,30 @@ Usun Browser is the second app in the **Usun** family, after Usun Terminal. It s
 same design, the same Profiles idea and the same principles: no accounts, no telemetry,
 no AI unless you turn it on, and your data stays on your Mac.
 
-> Status: early development (plan 1 of 6, the foundation).
+> Status: early development (plan 1 of 6, the foundation). One window, one tab, a sidebar
+> with back, forward, reload and an address field that understands URLs and searches.
 
 ## Getting started
 
 **Requirements:** macOS 14+ on Apple Silicon, Xcode 27+. No Homebrew needed.
 
 ```bash
-make tools    # download pinned cmake + xcodegen into vendor/tools (SHA-256 checked)
-make cef      # download CEF (pinned in cef.lock, SHA-1 checked) and build its wrapper
-make run      # generate the Xcode project, build, and open "Usun Browser.app"
+make run      # first run downloads the build tools and Chromium, then builds and opens the app
 make test     # unit tests for the Swift core
-make smoke    # end-to-end: launches the app on a local page and checks it rendered
+make smoke    # end-to-end: launches the app on local pages and checks they rendered
 ```
 
-The built app is at `build/DerivedData/Build/Products/Debug/Usun Browser.app`.
+The first `make run` downloads pinned, checksum-verified copies of cmake, xcodegen
+(`tools.lock`) and Chromium Embedded Framework (`cef.lock`) into `vendor/`. After that,
+builds take seconds. The built app is at
+`build/DerivedData/Build/Products/Debug/Usun Browser.app`.
+
+| Command | What it does |
+|---|---|
+| `make tools` | Download cmake and xcodegen into `vendor/tools` |
+| `make cef` | Download CEF again and rebuild its C++ wrapper library |
+| `make build` | Generate the Xcode project and build the app |
+| `make clean` | Remove `build/` and the generated Xcode project (keeps `vendor/`) |
 
 ## How it works
 
@@ -2929,8 +2938,12 @@ Usun Browser.app (Swift)
   Chromium    CEF 158, sandboxed        vendor/cef (downloaded)
 ```
 
-Every web page runs in a sandboxed Chromium helper process. Each Profile gets its own
-isolated storage under `~/Library/Application Support/Usun Browser/Profiles/`.
+- Every web page runs in a **sandboxed** Chromium helper process.
+- Each Profile gets its own isolated storage (cookies, logins, cache) under
+  `~/Library/Application Support/Usun Browser/Profiles/`.
+- Chromium's background services that call home are switched off, and the app opens on a
+  blank page instead of contacting a website on launch.
+- `docs/superpowers/` holds the design spec and the implementation plans.
 
 ## License
 
@@ -2962,7 +2975,7 @@ git commit -m "docs: README with build steps and architecture"
 
 ## Done when
 
-- `make test`: 26 core tests pass.
+- `make test`: 28 core tests pass.
 - `make smoke`: prints `SMOKE PASS` for both pages, which proves CEF starts, popups without a gesture are cancelled without taking over the tab, the sandboxed renderer runs JavaScript, the profile is stored on disk (not in memory) and quitting leaves no helper processes behind.
 - `make run`: a Usun-styled window browses the web, and the address field resolves URLs and searches.
 - All 9 manual checks in Task 8, Step 10 pass.
