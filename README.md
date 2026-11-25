@@ -67,6 +67,7 @@ with `security find-identity -v -p codesigning`.
 | | Reload | <kbd>⌘</kbd><kbd>R</kbd> |
 | | Zoom | <kbd>⌘</kbd><kbd>=</kbd> / <kbd>⌘</kbd><kbd>-</kbd> / <kbd>⌘</kbd><kbd>0</kbd> |
 | | Inspect (DevTools, toggles) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>I</kbd> · right-click › Inspect |
+| | DevTools: docked ↔ separate window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> · View › Developer › Dock to Right / Bottom / Left · DevTools' own ⋮ › Dock side |
 | | View source (new tab) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>U</kbd> |
 | **Windows** | New window | <kbd>⌘</kbd><kbd>N</kbd> |
 | | Close window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>W</kbd> |

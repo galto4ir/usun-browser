@@ -2,7 +2,7 @@ import AppKit
 
 /// The menu bar. Shortcuts follow Usun Terminal where they overlap (⌘T, ⌘W, ⌘1–9,
 /// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌘⇧N, ⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
-/// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T, ⌥⌘I, ⌥⌘U).
+/// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T, ⌥⌘I, ⌥⌘U, ⌘⇧D).
 enum MainMenu {
     static func make() -> NSMenu {
         let main = NSMenu()
@@ -51,6 +51,15 @@ enum MainMenu {
         // While a DevTools window is key, AppDelegate's usunToggleDevTools(_:) closes it.
         developer.addItem(item("Inspect", #selector(BrowserWindowController.usunToggleDevTools(_:)), "i", [.command, .option]))
         developer.addItem(item("View Source", #selector(BrowserWindowController.usunViewSource(_:)), "u", [.command, .option]))
+        developer.addItem(.separator())
+        // Tags are DevToolsDock.allCases indices. From a DevTools window, AppDelegate's
+        // versions of these act on that window's DevTools.
+        for (index, title) in ["Dock to Right", "Dock to Bottom", "Dock to Left", "Open in Separate Window"].enumerated() {
+            let dock = item(title, #selector(BrowserWindowController.usunDockDevTools(_:)), "")
+            dock.tag = index
+            developer.addItem(dock)
+        }
+        developer.addItem(item("Toggle Dock", #selector(BrowserWindowController.usunToggleDevToolsDock(_:)), "d", [.command, .shift]))
         let developerItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
         developerItem.submenu = developer
         view.addItem(developerItem)

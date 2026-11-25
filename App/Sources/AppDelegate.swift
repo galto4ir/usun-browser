@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             showFatalAlert("Usun Browser could not open its data", detail: "\(paths.database.path)\n\(error)")
             return
         }
+        DevToolsSettings.shared.load(from: opened.store)
         // Folders of profiles deleted last time (Chromium had them open then).
         profiles.removeDeletedProfileFolders()
         profileManager = profiles
@@ -148,6 +149,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         window.performClose(sender)
     }
 
+    /// The tab whose undocked DevTools window is key (no browser window is in the
+    /// responder chain then, so the Developer menu's dock items come here).
+    private var tabOfKeyDevToolsWindow: UBTab? {
+        guard let window = NSApp.keyWindow, window.identifier?.rawValue == UBTab.devToolsWindowIdentifier
+        else { return nil }
+        for controller in windowControllers {
+            for model in controller.session.allModels where model.tab?.devToolsWindow === window {
+                return model.tab
+            }
+        }
+        return nil
+    }
+
+    /// Dock to Right / Bottom / Left from a DevTools window.
+    @objc func usunDockDevTools(_ sender: NSMenuItem) {
+        guard DevToolsDock.allCases.indices.contains(sender.tag) else { return }
+        let dock = DevToolsDock.allCases[sender.tag]
+        DevToolsSettings.shared.choose(dock)
+        tabOfKeyDevToolsWindow?.moveDevTools(to: dock.engineDock)
+    }
+
+    /// ⇧⌘D from a DevTools window: docks it again, on the last side.
+    @objc func usunToggleDevToolsDock(_ sender: Any?) {
+        if let tab = tabOfKeyDevToolsWindow { BrowserWindowController.toggleDock(of: tab) }
+    }
+
     /// ⌘N: brings back the main window (with its saved tabs) if it was closed; otherwise
     /// opens an extra window on the current profile with one new tab (not saved).
     @objc func usunNewWindow(_ sender: Any?) {
@@ -187,6 +214,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return keyController?.window?.attachedSheet == nil
         case #selector(usunDeleteProfile(_:)):
             return keyController?.window?.attachedSheet == nil && (profileManager?.profiles.count ?? 0) > 1
+        case #selector(usunDockDevTools(_:)):
+            BrowserWindowController.validateDockItem(item, tab: tabOfKeyDevToolsWindow)
+            return true
+        case #selector(usunToggleDevToolsDock(_:)):
+            return tabOfKeyDevToolsWindow != nil
         case #selector(usunToggleDevTools(_:)):
             let isDevTools = NSApp.keyWindow?.identifier?.rawValue == UBTab.devToolsWindowIdentifier
             item.state = isDevTools ? .on : .off

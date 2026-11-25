@@ -51,6 +51,7 @@ enum Theme {
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     static let nsBackground = NSColor(hex: 0x050816)
+    static let nsBorder = NSColor(hex: 0x1C2547)
 
     /// Interface text: Inter (bundled). 13 pt is the base size; labels use .medium.
     static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {

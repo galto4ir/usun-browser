@@ -11,6 +11,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     @Published private(set) var canGoForward = false
     @Published private(set) var favicon: NSImage?
     @Published private(set) var isCrashed = false
+    /// Changes whenever the tab's DevTools open, close or move (the window lays them out).
+    @Published private(set) var devToolsRevision = 0
     private(set) var tab: UBTab?
 
     /// The record changed (URL, title, name or last use): the window saves.
@@ -85,5 +87,14 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
 
     func tabRendererDidCrash(_ tab: UBTab) {
         isCrashed = true
+    }
+
+    func tabDevToolsDidChange(_ tab: UBTab) {
+        devToolsRevision += 1
+    }
+
+    /// DevTools' own Dock side menu (or its ⇧⌘D): open them there next time too.
+    func tab(_ tab: UBTab, devToolsDidMoveTo dock: UBDevToolsDock) {
+        DevToolsSettings.shared.choose(DevToolsDock(dock))
     }
 }

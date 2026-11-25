@@ -21,6 +21,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private static let autosaveName = "UsunBrowserWindow"
     private let webContainer = NSView()
+    /// The selected tab's page, with its DevTools when they are docked.
+    private let tabContent = TabContentView()
     private let emptyPanel: NSHostingView<EmptyTabsPanel>
     private let crashPanel: NSHostingView<CrashedTabPanel>
     private let revealEdge = EdgeHoverView()
@@ -30,6 +32,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var webLeading: NSLayoutConstraint?
     private var crashSink: AnyCancellable?
     private var titleSink: AnyCancellable?
+    private var devToolsSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
     private weak var boundState: WindowState?
     private var swipeMonitor: Any?
@@ -123,6 +126,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
+        tabContent.frame = webContainer.bounds
+        tabContent.autoresizingMask = [.width, .height]
+        webContainer.addSubview(tabContent)
         for panel in [emptyPanel as NSView, crashPanel] {
             panel.translatesAutoresizingMaskIntoConstraints = false
             panel.isHidden = true
@@ -178,15 +184,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         show(state.selected)
     }
 
-    /// Puts the selected tab's view in the content area (below the panels).
+    /// Puts the selected tab's view in the content area (below the panels), with its
+    /// DevTools if they are docked. Another tab's docked DevTools leave with that tab.
     private func show(_ model: TabViewModel?) {
-        for view in webContainer.subviews where view !== emptyPanel && view !== crashPanel {
-            view.removeFromSuperview()
-        }
-        if let view = model?.tab?.view {
-            view.frame = webContainer.bounds
-            view.autoresizingMask = [.width, .height]
-            webContainer.addSubview(view, positioned: .below, relativeTo: emptyPanel)
+        layOutTab(model)
+        devToolsSink = model?.$devToolsRevision.dropFirst().sink { [weak self, weak model] _ in
+            // After the change is published (the tab has updated its state by then).
+            DispatchQueue.main.async {
+                guard let self, let model, model === self.state.selected else { return }
+                self.layOutTab(model)
+            }
         }
         emptyPanel.isHidden = model != nil
         crashPanel.isHidden = true
@@ -198,6 +205,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         titleSink = model?.$record.map(\.displayTitle).removeDuplicates().sink { [weak self] title in
             self?.window?.title = title.isEmpty ? "Usun Browser" : title
         }
+    }
+
+    private func layOutTab(_ model: TabViewModel?) {
+        let tab = model?.tab
+        tabContent.show(page: tab?.view, devTools: tab?.dockedDevToolsView,
+                        dock: tab.map { DevToolsDock($0.devToolsDock) } ?? .right)
     }
 
     // MARK: Sidebar
@@ -277,6 +290,36 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    /// View > Developer > Dock to Right / Bottom / Left, Open in Separate Window (the
+    /// item's tag is a DevToolsDock index): moves open DevTools there and opens them there
+    /// from now on.
+    @objc func usunDockDevTools(_ sender: NSMenuItem) {
+        guard DevToolsDock.allCases.indices.contains(sender.tag) else { return }
+        let dock = DevToolsDock.allCases[sender.tag]
+        DevToolsSettings.shared.choose(dock)
+        state.selected?.tab?.moveDevTools(to: dock.engineDock)
+    }
+
+    /// ⇧⌘D: open DevTools go between the last docked side and a separate window.
+    @objc func usunToggleDevToolsDock(_ sender: Any?) {
+        guard let tab = state.selected?.tab, tab.hasDevTools else { return }
+        Self.toggleDock(of: tab)
+    }
+
+    static func toggleDock(of tab: UBTab) {
+        let dock = DevToolsSettings.shared.layout.toggled(from: DevToolsDock(tab.devToolsDock))
+        DevToolsSettings.shared.choose(dock)
+        tab.moveDevTools(to: dock.engineDock)
+    }
+
+    /// The checkmark of a Dock item: where the selected tab's DevTools are, or where they
+    /// would open.
+    static func validateDockItem(_ item: NSMenuItem, tab: UBTab?) {
+        let current = tab.flatMap { $0.hasDevTools ? DevToolsDock($0.devToolsDock) : nil }
+            ?? DevToolsSettings.shared.layout.dock
+        item.state = DevToolsDock.allCases.firstIndex(of: current) == item.tag ? .on : .off
+    }
+
     /// ⌥⌘U: the selected page's source in a new tab.
     @objc func usunViewSource(_ sender: Any?) {
         if let id = state.selectedID { state.viewSource(of: id) }
@@ -327,6 +370,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case #selector(usunToggleDevTools(_:)):
             item.state = tab?.tab?.hasDevTools == true ? .on : .off
             return tab?.tab.map { !$0.isClosed } ?? false
+        case #selector(usunDockDevTools(_:)):
+            Self.validateDockItem(item, tab: tab?.tab)
+            return true
+        case #selector(usunToggleDevToolsDock(_:)):
+            return tab?.tab?.hasDevTools ?? false
         case #selector(usunViewSource(_:)):
             return tab.flatMap { AddressResolver.viewSourceURL(for: $0.url) } != nil
         case #selector(usunReopenClosedTab(_:)):
