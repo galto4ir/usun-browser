@@ -48,7 +48,7 @@ run_app() {
     echo "App did not quit ($name). Log:" >&2
     cat "$log" >&2
     kill "$pid" 2>/dev/null || true
-    pkill -f "$HELPERS" 2>/dev/null || true
+    pkill -f "$HELPERS.*$WORK" 2>/dev/null || true
     exit 1
   fi
   if [ ! -f "$out" ]; then
@@ -61,10 +61,10 @@ run_app() {
   # Chromium's code-sign-clone-cleanup helper outlives the browser by design for a
   # moment (it deletes the bundle clone once the browser exits), so allow 5 s.
   for _ in $(seq 1 20); do
-    pgrep -f "$HELPERS" >/dev/null || break
+    pgrep -f "$HELPERS.*$WORK" >/dev/null || break
     sleep 0.25
   done
-  if pgrep -fl "$HELPERS" >&2; then
+  if pgrep -fl "$HELPERS.*$WORK" >&2; then
     echo "Leftover helper processes ($name)" >&2
     exit 1
   fi
