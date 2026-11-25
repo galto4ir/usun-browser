@@ -1,9 +1,11 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session runs one.
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles runs one.
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
 #   session  two tabs are saved on quit and restored on the next launch (lazily)
+#   profiles  a cookie set in profile 1 stays there (not in a new profile 2), survives a
+#             relaunch, and the main window comes back on profile 2 with its tab
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -100,5 +102,13 @@ if want session; then
   run_app session-write smoke.html session-write "Usun Tab Two" "$WORK/session" tab-two.html
   [ -f "$WORK/session/app.sqlite" ] || { echo "No app.sqlite after session-write" >&2; exit 1; }
   run_app session-check smoke.html session-check "Usun Tab Two" "$WORK/session" tab-two.html
+fi
+if want profiles; then
+  run_app profiles-write smoke.html profiles-write "Usun Tab Two" "$WORK/profiles" tab-two.html
+  if ! ls -d "$WORK/profiles/Profiles"/p-* >/dev/null 2>&1; then
+    echo "No p-* profile folder after profiles-write" >&2
+    exit 1
+  fi
+  run_app profiles-check smoke.html profiles-check "Usun Tab Two" "$WORK/profiles" tab-two.html
 fi
 echo "SMOKE PASS"
