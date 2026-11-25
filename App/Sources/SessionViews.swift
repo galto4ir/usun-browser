@@ -11,7 +11,8 @@ struct SessionBackground: View {
     }
 }
 
-/// A window's sidebar: one rounded translucent panel, tinted with the shown profile's
+/// A window's sidebar: the navigation buttons in the traffic lights' row, then one
+/// rounded translucent panel, tinted with the shown profile's
 /// color and lightly grained, holding the profile's tabs above the row of profile icons.
 /// On a profile switch the tabs slide sideways with the neighbour's sidebar beside them
 /// (ProfileSlide). Under the panel lies the same tint as the window frame, so the
@@ -27,6 +28,21 @@ struct SessionSidebar: View {
     private var session: WindowSession { slide.session }
 
     var body: some View {
+        VStack(spacing: 0) {
+            NavRow(state: session.current)
+                .frame(height: Theme.titlebarRowHeight)
+                .padding(.trailing, 2)
+            panel
+        }
+        .padding([.leading, .trailing, .bottom], Theme.contentInset)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+        .background(SlideTint(slide: slide, fadesBase: false) { ProfileBackground(accent: $0) })
+        .coordinateSpace(name: sidebarCoordinateSpace)
+        .onPreferenceChange(SwipeExclusionKey.self) { slide.swipeExclusions = $0 }
+    }
+
+    /// The rounded panel: the sliding tabs above the profile icons.
+    private var panel: some View {
         VStack(spacing: 0) {
             GeometryReader { proxy in
                 let width = proxy.size.width
@@ -58,11 +74,6 @@ struct SessionSidebar: View {
         }
         .background(SlideTint(slide: slide, fadesBase: true) { SidebarPanel(accent: $0) })
         .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
-        .padding(Theme.contentInset)
-        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-        .background(SlideTint(slide: slide, fadesBase: false) { ProfileBackground(accent: $0) })
-        .coordinateSpace(name: sidebarCoordinateSpace)
-        .onPreferenceChange(SwipeExclusionKey.self) { slide.swipeExclusions = $0 }
     }
 
     /// The neighbour's still sidebar on `side`, `x` points from the shown one's place.

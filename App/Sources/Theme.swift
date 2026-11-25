@@ -30,6 +30,9 @@ enum Theme {
     // Sidebar (Arc-like): one rounded translucent panel; rows are plain until hovered or
     // selected, the selected one a soft light pill.
     static let panelRadius: CGFloat = 12
+    /// The top row shared with the traffic lights (their centre is 16 pt down); the
+    /// sidebar panel starts below it.
+    static let titlebarRowHeight: CGFloat = 32
     static let tabRowHeight: CGFloat = 34
     static let rowRadius: CGFloat = 10
     static let rowText = Color.white.opacity(0.92)

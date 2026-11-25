@@ -2,7 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UsunCore
 
-/// The sidebar: navigation, the address field, Pinned and Today tabs, New Tab.
+/// A profile's sidebar inside the panel: its title row, the address field, Pinned and
+/// Today tabs, New Tab.
 struct SidebarView: View {
     @ObservedObject var state: WindowState
     /// The shown profile (its current name, icon and color).
@@ -27,29 +28,6 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Shares the top row with the window's traffic lights (they sit on the left).
-            HStack(spacing: 2) {
-                Spacer()
-                NavButton(symbol: "chevron.left", help: "Back (⌘[)", enabled: selected?.canGoBack ?? false) {
-                    selected?.tab?.goBack()
-                }
-                NavButton(symbol: "chevron.right", help: "Forward (⌘])", enabled: selected?.canGoForward ?? false) {
-                    selected?.tab?.goForward()
-                }
-                NavButton(
-                    symbol: (selected?.isLoading ?? false) ? "xmark" : "arrow.clockwise",
-                    help: (selected?.isLoading ?? false) ? "Stop" : "Reload (⌘R)",
-                    enabled: selected?.isLoaded ?? false
-                ) {
-                    if selected?.isLoading ?? false {
-                        selected?.tab?.stopLoading()
-                    } else {
-                        selected?.tab?.reload()
-                    }
-                }
-            }
-            .frame(height: 28)
-
             ProfileTitleRow(profile: profile, onEdit: onEditProfile)
 
             TextField("Search or enter address", text: $address)
@@ -89,6 +67,7 @@ struct SidebarView: View {
             }
         }
         .padding(.horizontal, 8)
+        .padding(.top, 10)
         .padding(.bottom, 4)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
@@ -144,6 +123,37 @@ struct SidebarView: View {
         addressFocused = false
         // After SwiftUI has let go of the text field, hand the keyboard to the page.
         DispatchQueue.main.async { state.selected?.tab?.focusPage() }
+    }
+}
+
+/// Back, Forward and Reload/Stop for the selected tab. It sits above the panel, in the
+/// row of the window's traffic lights (they are on the left).
+struct NavRow: View {
+    @ObservedObject var state: WindowState
+
+    private var selected: TabViewModel? { state.selected }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Spacer()
+            NavButton(symbol: "chevron.left", help: "Back (⌘[)", enabled: selected?.canGoBack ?? false) {
+                selected?.tab?.goBack()
+            }
+            NavButton(symbol: "chevron.right", help: "Forward (⌘])", enabled: selected?.canGoForward ?? false) {
+                selected?.tab?.goForward()
+            }
+            NavButton(
+                symbol: (selected?.isLoading ?? false) ? "xmark" : "arrow.clockwise",
+                help: (selected?.isLoading ?? false) ? "Stop" : "Reload (⌘R)",
+                enabled: selected?.isLoaded ?? false
+            ) {
+                if selected?.isLoading ?? false {
+                    selected?.tab?.stopLoading()
+                } else {
+                    selected?.tab?.reload()
+                }
+            }
+        }
     }
 }
 

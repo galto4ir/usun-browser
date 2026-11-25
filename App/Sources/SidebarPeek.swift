@@ -17,14 +17,6 @@ struct SidebarPeek: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 2) {
-                Spacer()
-                NavButton(symbol: "chevron.left", help: "", enabled: false) {}
-                NavButton(symbol: "chevron.right", help: "", enabled: false) {}
-                NavButton(symbol: "arrow.clockwise", help: "", enabled: false) {}
-            }
-            .frame(height: 28)
-
             ProfileTitleRow(profile: snapshot.profile, onEdit: {})
 
             Text("Search or enter address")
@@ -45,6 +37,7 @@ struct SidebarPeek: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
+        .padding(.top, 10)
         .padding(.bottom, 4)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
