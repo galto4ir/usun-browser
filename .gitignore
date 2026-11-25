@@ -5,3 +5,4 @@ build/
 UsunBrowser.xcodeproj/
 Packages/UsunCore/.build/
 Packages/UsunCore/.swiftpm/
+signing.local

@@ -20,9 +20,16 @@ $(CEF_WRAPPER): | tools
 project: tools
 	$(XCODEGEN) generate
 
+# Optional, not committed: signing.local with USUN_SIGN_IDENTITY=<certificate SHA-1 or name>.
+# A stable signature lets macOS remember "Always Allow" for the Keychain across rebuilds;
+# without it builds are signed ad hoc and the Keychain asks again after every build.
+-include signing.local
+SIGN_FLAGS := $(if $(USUN_SIGN_IDENTITY),CODE_SIGN_IDENTITY="$(USUN_SIGN_IDENTITY)",)
+
 build: project $(CEF_WRAPPER)
 	xcodebuild -project UsunBrowser.xcodeproj -scheme UsunBrowser -configuration Debug \
-		-destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData -quiet build
+		-destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData -quiet build \
+		$(SIGN_FLAGS)
 
 run: build
 	open "$(APP)"
