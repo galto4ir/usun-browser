@@ -50,10 +50,10 @@ Each plan ends with an app that works.
 - **Build-flag consistency:** the bridge compiles with `NDEBUG=1`, `-fno-rtti`, `-fno-exceptions` and C++20, matching how the Release wrapper library is built.
 - **Window frame:** the Profile-color gradient tints the whole window frame, and the web view is inset 8 pt with rounded corners. This replaces the spec's "1 pt sidebar border", because the web view no longer touches the sidebar.
 - **Engine review fixes:**
-  - *Popups:* `UBTabClient::OnBeforePopup` always returns `true`. CEF's default gives a popup the opener's client, so the tab would start tracking the popup and quit would hang. A popup with a user gesture loads its URL in the same tab (plan 2 opens a new tab instead).
+  - *Popups:* `UBTabClient::OnBeforePopup` always returns `true`. CEF's default gives a popup the opener's client, so the tab would start tracking the popup and quit would hang. A popup with a user gesture loads its URL in the same tab (plan 2 opens a new tab instead), but only for `http`/`https` URLs (checked with `CefParseURL`) or exactly `about:blank`.
   - *One browser per client:* the client records the id from the first `OnAfterCreated` and ignores every other browser in all callbacks.
-  - *Closing:* `DoClose` takes the view from its `browser` argument and removes it on the next run-loop turn, so it works even if the tab is gone. A close requested before the browser exists is also deferred one turn. If `CreateBrowser` fails, the tab is marked closed and never registered.
-  - *Quit:* a 3 s watchdog in `closeAllTabsAndQuit` logs the stuck tabs and ends the loop anyway, and `CefQuitMessageLoop` is called only once. A tab created during quit closes right away.
+  - *Closing:* `DoClose` takes the view from its `browser` argument and removes it on the next run-loop turn, so it works even if the tab is gone. A close requested before the browser exists is also deferred one turn. If `CreateBrowser` fails, the tab is marked closed and never registered, and the app shows "Usun Browser could not open a browser tab" and quits instead of showing a blank window.
+  - *Quit:* a 3 s watchdog in `closeAllTabsAndQuit` logs the stuck tabs and ends the loop anyway, and `CefQuitMessageLoop` is called only once (the flag is also set when `CefRunMessageLoop` returns, so a late watchdog never fires during `CefShutdown`). A tab created during quit closes right away, and no first window opens once quit has started. Before `CefShutdown`, `shutdown` makes every tab still registered drop its `CefBrowser`/client (`releaseEngineObjects`), so nothing is released into a torn-down libcef at `exit()`.
   - *Profile failure:* `UBProfileContext` returns nil if `CreateContext` fails, and the app shows an alert and quits. It never falls back to the in-memory global context.
   - *Second launch:* `OnAlreadyRunningAppRelaunch` returns `true` and brings the running app forward. The new process gets `false` from `CefInitialize` with `CefGetExitCode() == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED` and exits 0. Without this, CEF opens a Chrome-styled window.
   - *App shell:* `UBTabDelegate` gains optional `tabDidClose:`; if a tab dies on its own while its window is open and the app isn't quitting, the window closes. `UBApplication.terminate:` asks `applicationShouldTerminate:` first and treats `NSTerminateLater` as now. After the loop, main.swift posts `willTerminateNotification` and calls `tearDown()` (drops windows, tabs and the profile) before `CefShutdown`. The first window opens once both `applicationDidFinishLaunching` and `engineDidBecomeReady` have happened. The start page is `about:blank`. `SmokeRunner` and `windowWillClose` defer their work one run-loop turn. `isMovableByWindowBackground` is off so it can't steal drags from web content.
@@ -1425,7 +1425,7 @@ NS_ASSUME_NONNULL_END
 
 ```objc
 #import "UBEngine+Internal.h"
-#import "UBTab.h"
+#import "UBTab+Internal.h"
 
 #include <crt_externs.h>
 #include <memory>
@@ -1554,6 +1554,9 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 
 + (void)runMessageLoop {
   CefRunMessageLoop();
+  // However the loop ended, a pending watchdog must never call CefQuitMessageLoop
+  // now (during or after CefShutdown).
+  g_quit_loop_called = YES;
 }
 
 + (void)closeAllTabsAndQuit {
@@ -1589,7 +1592,14 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 }
 
 + (void)shutdown {
+  // Tabs still registered here (watchdog quit, SIGTERM, quit before ready) still hold
+  // CEF objects: release them now, not at exit() after libcef is gone.
+  for (UBTab* tab in g_open_tabs) {
+    [tab releaseEngineObjects];
+  }
+  [g_open_tabs removeAllObjects];
   CefShutdown();
+  g_open_tabs = nil;
   g_library_loader.reset();
 }
 
@@ -1751,6 +1761,9 @@ NS_ASSUME_NONNULL_END
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser;
 - (void)browserClosed;
+/// Called by UBEngine just before CefShutdown for a tab whose browser never reported
+/// closing: drops the CEF objects so nothing is released after libcef is torn down.
+- (void)releaseEngineObjects;
 - (void)stateChanged;
 @end
 ```
@@ -1831,9 +1844,24 @@ class UBTabClient : public CefClient,
 #import "UBTabClient.h"
 #import "UBTab+Internal.h"
 
+#include "include/cef_parser.h"
+
 namespace {
 NSString* ToNSString(const CefString& value) {
   return [NSString stringWithUTF8String:value.ToString().c_str()] ?: @"";
+}
+
+/// Only web pages (and a blank page) may replace the tab's page from a popup request.
+bool IsAllowedPopupURL(const CefString& url) {
+  if (url == "about:blank") {
+    return true;
+  }
+  CefURLParts parts;
+  if (!CefParseURL(url, parts)) {
+    return false;
+  }
+  const std::string scheme = CefString(&parts.scheme).ToString();  // lower case
+  return scheme == "http" || scheme == "https";
 }
 }  // namespace
 
@@ -1852,8 +1880,10 @@ bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                 bool* no_javascript_access) {
   // Never let CEF create a native popup: by default it would share this client,
   // and a second browser here would break the one-browser-per-tab model.
-  // A popup the user asked for opens in this tab; plan 2 makes it a new tab.
-  if (user_gesture && !target_url.empty() && IsOwnBrowser(browser)) {
+  // A popup the user asked for opens in this tab if it is a web page; plan 2
+  // makes it a new tab.
+  if (user_gesture && !target_url.empty() && IsAllowedPopupURL(target_url) &&
+      IsOwnBrowser(browser)) {
     browser->GetMainFrame()->LoadURL(target_url);
   }
   return true;  // cancel the popup
@@ -2029,6 +2059,13 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   if ([delegate respondsToSelector:@selector(tabDidClose:)]) {
     [delegate tabDidClose:self];
   }
+}
+
+- (void)releaseEngineObjects {
+  _browser = nullptr;
+  _client = nullptr;
+  _closing = YES;
+  _isClosed = YES;
 }
 
 - (void)stateChanged {
@@ -2506,6 +2543,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openFirstWindowIfReady() {
         guard didFinishLaunching, engineIsReady, !didOpenFirstWindow else { return }
         didOpenFirstWindow = true
+        // Quit was requested before the engine was ready: never create a tab now.
+        guard !UBEngine.isQuitting else { return }
 
         // Plan 2 replaces this single profile with the ProfileStore.
         // Not "default": Chromium keeps its own "Default" profile in the same folder,
@@ -2526,6 +2565,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             startURL: startURL,
             resolver: AddressResolver(searchEngine: .google)
         )
+        guard !controller.tabModel.tab.isClosed else {
+            // CEF could not create the browser: a window would stay blank forever.
+            showFatalAlert(
+                "Usun Browser could not open a browser tab",
+                detail: "Chromium could not create a browser. See the log for details:\n\(paths.cefLog.path)"
+            )
+            return
+        }
         controller.onClose = { [weak self, weak controller] in
             self?.windowControllers.removeAll { $0 === controller }
         }
@@ -2559,10 +2606,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func failToOpenProfile() {
+        showFatalAlert(
+            "Usun Browser could not open your profile",
+            detail: "The profile folder could not be opened:\n\(paths.profileDirectory(id: "personal").path)"
+        )
+    }
+
+    /// Shows a critical alert, then quits.
+    private func showFatalAlert(_ message: String, detail: String) {
         let alert = NSAlert()
         alert.alertStyle = .critical
-        alert.messageText = "Usun Browser could not open your profile"
-        alert.informativeText = "The profile folder could not be opened:\n\(paths.profileDirectory(id: "personal").path)"
+        alert.messageText = message
+        alert.informativeText = detail
         alert.addButton(withTitle: "Quit")
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()

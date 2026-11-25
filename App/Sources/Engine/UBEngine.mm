@@ -1,5 +1,5 @@
 #import "UBEngine+Internal.h"
-#import "UBTab.h"
+#import "UBTab+Internal.h"
 
 #include <crt_externs.h>
 #include <memory>
@@ -128,6 +128,9 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 
 + (void)runMessageLoop {
   CefRunMessageLoop();
+  // However the loop ended, a pending watchdog must never call CefQuitMessageLoop
+  // now (during or after CefShutdown).
+  g_quit_loop_called = YES;
 }
 
 + (void)closeAllTabsAndQuit {
@@ -163,7 +166,14 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 }
 
 + (void)shutdown {
+  // Tabs still registered here (watchdog quit, SIGTERM, quit before ready) still hold
+  // CEF objects: release them now, not at exit() after libcef is gone.
+  for (UBTab* tab in g_open_tabs) {
+    [tab releaseEngineObjects];
+  }
+  [g_open_tabs removeAllObjects];
   CefShutdown();
+  g_open_tabs = nil;
   g_library_loader.reset();
 }
 

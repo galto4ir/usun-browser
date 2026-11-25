@@ -32,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openFirstWindowIfReady() {
         guard didFinishLaunching, engineIsReady, !didOpenFirstWindow else { return }
         didOpenFirstWindow = true
+        // Quit was requested before the engine was ready: never create a tab now.
+        guard !UBEngine.isQuitting else { return }
 
         // Plan 2 replaces this single profile with the ProfileStore.
         // Not "default": Chromium keeps its own "Default" profile in the same folder,
@@ -52,6 +54,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             startURL: startURL,
             resolver: AddressResolver(searchEngine: .google)
         )
+        guard !controller.tabModel.tab.isClosed else {
+            // CEF could not create the browser: a window would stay blank forever.
+            showFatalAlert(
+                "Usun Browser could not open a browser tab",
+                detail: "Chromium could not create a browser. See the log for details:\n\(paths.cefLog.path)"
+            )
+            return
+        }
         controller.onClose = { [weak self, weak controller] in
             self?.windowControllers.removeAll { $0 === controller }
         }
@@ -85,10 +95,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func failToOpenProfile() {
+        showFatalAlert(
+            "Usun Browser could not open your profile",
+            detail: "The profile folder could not be opened:\n\(paths.profileDirectory(id: "personal").path)"
+        )
+    }
+
+    /// Shows a critical alert, then quits.
+    private func showFatalAlert(_ message: String, detail: String) {
         let alert = NSAlert()
         alert.alertStyle = .critical
-        alert.messageText = "Usun Browser could not open your profile"
-        alert.informativeText = "The profile folder could not be opened:\n\(paths.profileDirectory(id: "personal").path)"
+        alert.messageText = message
+        alert.informativeText = detail
         alert.addButton(withTitle: "Quit")
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()

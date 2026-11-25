@@ -12,5 +12,8 @@
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser;
 - (void)browserClosed;
+/// Called by UBEngine just before CefShutdown for a tab whose browser never reported
+/// closing: drops the CEF objects so nothing is released after libcef is torn down.
+- (void)releaseEngineObjects;
 - (void)stateChanged;
 @end

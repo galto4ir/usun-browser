@@ -1,9 +1,24 @@
 #import "UBTabClient.h"
 #import "UBTab+Internal.h"
 
+#include "include/cef_parser.h"
+
 namespace {
 NSString* ToNSString(const CefString& value) {
   return [NSString stringWithUTF8String:value.ToString().c_str()] ?: @"";
+}
+
+/// Only web pages (and a blank page) may replace the tab's page from a popup request.
+bool IsAllowedPopupURL(const CefString& url) {
+  if (url == "about:blank") {
+    return true;
+  }
+  CefURLParts parts;
+  if (!CefParseURL(url, parts)) {
+    return false;
+  }
+  const std::string scheme = CefString(&parts.scheme).ToString();  // lower case
+  return scheme == "http" || scheme == "https";
 }
 }  // namespace
 
@@ -22,8 +37,10 @@ bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                 bool* no_javascript_access) {
   // Never let CEF create a native popup: by default it would share this client,
   // and a second browser here would break the one-browser-per-tab model.
-  // A popup the user asked for opens in this tab; plan 2 makes it a new tab.
-  if (user_gesture && !target_url.empty() && IsOwnBrowser(browser)) {
+  // A popup the user asked for opens in this tab if it is a web page; plan 2
+  // makes it a new tab.
+  if (user_gesture && !target_url.empty() && IsAllowedPopupURL(target_url) &&
+      IsOwnBrowser(browser)) {
     browser->GetMainFrame()->LoadURL(target_url);
   }
   return true;  // cancel the popup

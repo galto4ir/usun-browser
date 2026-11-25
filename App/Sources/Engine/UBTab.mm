@@ -106,6 +106,13 @@
   }
 }
 
+- (void)releaseEngineObjects {
+  _browser = nullptr;
+  _client = nullptr;
+  _closing = YES;
+  _isClosed = YES;
+}
+
 - (void)stateChanged {
   [self.delegate tabDidChangeState:self];
 }
