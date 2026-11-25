@@ -1,42 +1,84 @@
-import Foundation
+import AppKit
+import UsunCore
 
-/// SwiftUI-observable mirror of one UBTab's state.
-final class TabViewModel: NSObject, ObservableObject, UBTabDelegate {
-    let tab: UBTab
-
-    @Published private(set) var url = ""
-    @Published private(set) var title = ""
+/// One tab in the sidebar. Its Chromium browser (`tab`) is created only when the tab is
+/// first shown or opened in the background, so restored tabs cost nothing until clicked.
+final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegate {
+    let id: String
+    @Published private(set) var record: TabRecord
     @Published private(set) var isLoading = false
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
+    @Published private(set) var favicon: NSImage?
+    @Published private(set) var isCrashed = false
+    private(set) var tab: UBTab?
 
-    /// Called once the tab's browser has closed (it can no longer show anything).
-    var onTabClosed: (() -> Void)?
+    /// The record changed (URL, title, name or last use): the window saves.
+    var onChange: (() -> Void)?
+    /// The browser closed; the tab can no longer show anything.
+    var onClosed: ((TabViewModel) -> Void)?
+    /// The page asked for a new tab (URL, open in background).
+    var onWantsNewTab: ((TabViewModel, URL, Bool) -> Void)?
 
-    init(tab: UBTab) {
-        self.tab = tab
+    init(record: TabRecord) {
+        id = record.id
+        self.record = record
         super.init()
-        tab.delegate = self
-        refresh()
     }
 
-    var displayTitle: String {
-        title.isEmpty ? url : title
+    var url: String { record.url }
+    var displayTitle: String { record.displayTitle }
+    var isLoaded: Bool { tab != nil }
+
+    /// Creates the browser if it doesn't exist yet. Returns false if Chromium could not.
+    @discardableResult
+    func load(in profile: UBProfileContext, hidden: Bool) -> Bool {
+        if let tab { return !tab.isClosed }
+        let tab = UBTab(url: record.url.isEmpty ? "about:blank" : record.url, profile: profile)
+        tab.setHidden(hidden)
+        tab.delegate = self
+        self.tab = tab
+        return !tab.isClosed
     }
+
+    /// Marks the tab as used now (the 12-hour archive rule counts from here).
+    func touch(_ date: Date) {
+        update { $0.lastActive = date }
+    }
+
+    func update(_ change: (inout TabRecord) -> Void) {
+        var next = record
+        change(&next)
+        guard next != record else { return }
+        record = next
+        onChange?()
+    }
+
+    // MARK: UBTabDelegate
 
     func tabDidChangeState(_ tab: UBTab) {
-        refresh()
-    }
-
-    func tabDidClose(_ tab: UBTab) {
-        onTabClosed?()
-    }
-
-    private func refresh() {
-        if url != tab.url { url = tab.url }
-        if title != tab.title { title = tab.title }
+        update { record in
+            record.url = tab.url
+            // Keep a restored title until the page has its own.
+            if !tab.title.isEmpty { record.title = tab.title }
+        }
         if isLoading != tab.isLoading { isLoading = tab.isLoading }
         if canGoBack != tab.canGoBack { canGoBack = tab.canGoBack }
         if canGoForward != tab.canGoForward { canGoForward = tab.canGoForward }
+        if favicon !== tab.favicon { favicon = tab.favicon }
+        if isCrashed != tab.isCrashed { isCrashed = tab.isCrashed }
+    }
+
+    func tabDidClose(_ tab: UBTab) {
+        onClosed?(self)
+    }
+
+    func tab(_ tab: UBTab, wantsNewTabWithURL url: String, background: Bool) {
+        guard let target = URL(string: url) else { return }
+        onWantsNewTab?(self, target, background)
+    }
+
+    func tabRendererDidCrash(_ tab: UBTab) {
+        isCrashed = true
     }
 }

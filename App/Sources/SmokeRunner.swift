@@ -2,43 +2,87 @@ import AppKit
 import Combine
 import UsunCore
 
-/// Waits for the smoke page to set its success title, writes the result, then quits.
+/// Runs one smoke scenario (see SmokeConfig.Scenario), writes the result, then quits.
 final class SmokeRunner {
+    static let firstPageTitle = "Usun Smoke OK"
+    static let secondPageName = "tab-two.html"
+
     private let config: SmokeConfig
-    private let tab: TabViewModel
+    private let state: WindowState
+    private weak var window: NSWindow?
     private let started = Date()
     private var cancellable: AnyCancellable?
     private var finished = false
+    private var openedSecondTab = false
 
-    init(config: SmokeConfig, tab: TabViewModel) {
+    init(config: SmokeConfig, state: WindowState, window: NSWindow?) {
         self.config = config
-        self.tab = tab
+        self.state = state
+        self.window = window
     }
 
     func start() {
-        // @Published emits the new value before the property changes, so use the emitted value.
-        cancellable = tab.$title.sink { [weak self] title in
-            guard let self, title == self.config.expectedTitle else { return }
-            self.finish(ok: true, title: title)
+        if config.scenario == .sessionCheck, let problem = restoredSessionProblem() {
+            NSLog("Usun smoke: %@", problem)
+            finish(ok: false)
+            return
         }
+        // Check after every change, on the next run-loop turn (objectWillChange fires before it).
+        cancellable = state.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.check() }
+        }
+        DispatchQueue.main.async { [weak self] in self?.check() }
         DispatchQueue.main.asyncAfter(deadline: .now() + config.timeout) { [weak self] in
-            guard let self else { return }
-            self.finish(ok: false, title: self.tab.title)
+            self?.finish(ok: false)
         }
     }
 
-    private func finish(ok: Bool, title: String) {
+    private func check() {
+        guard !finished, let selected = state.selected else { return }
+        let title = selected.record.title
+        switch config.scenario {
+        case .page, .sessionCheck:
+            if title == config.expectedTitle { finish(ok: true) }
+        case .sessionWrite:
+            if !openedSecondTab, title == Self.firstPageTitle {
+                openedSecondTab = true
+                let second = config.url.deletingLastPathComponent().appendingPathComponent(Self.secondPageName)
+                state.newTab(url: second)
+            } else if openedSecondTab, title == config.expectedTitle {
+                finish(ok: true)
+            }
+        }
+    }
+
+    /// session-check: the previous run's two tabs must be back in order, the second one
+    /// selected, and the first one not loaded (restored tabs load only when shown).
+    private func restoredSessionProblem() -> String? {
+        let tabs = state.list.all
+        let urls = tabs.map(\.url)
+        guard tabs.count == 2, urls[0].hasSuffix("/smoke.html"), urls[1].hasSuffix("/" + Self.secondPageName) else {
+            return "restored tabs are \(urls)"
+        }
+        guard state.selectedID == tabs[1].id else {
+            return "the second tab is not selected"
+        }
+        guard state.model(tabs[0].id)?.isLoaded == false else {
+            return "the first tab loaded although it was not selected"
+        }
+        return nil
+    }
+
+    private func finish(ok: Bool) {
         guard !finished else { return }
         finished = true
-        // Only the tab's own window may be on screen: anything else is a stray popup.
-        let strays = NSApp.windows.filter { $0.isVisible && $0 !== tab.tab.view.window }
+        // Only this window may be on screen: anything else is a stray popup.
+        let strays = NSApp.windows.filter { $0.isVisible && $0 !== window }
         if !strays.isEmpty {
             NSLog("Usun smoke: \(strays.count) unexpected window(s) open: \(strays.map { $0.frame })")
         }
         let result = SmokeConfig.Result(
             ok: ok && strays.isEmpty,
-            title: title,
-            url: tab.url,
+            title: state.selected?.record.title ?? "",
+            url: state.selected?.url ?? "",
             elapsedMs: Int(Date().timeIntervalSince(started) * 1000)
         )
         do {
@@ -46,7 +90,7 @@ final class SmokeRunner {
         } catch {
             NSLog("Usun smoke: could not write result: \(error)")
         }
-        // Not from inside the publisher callback: quit on the next run-loop turn.
+        // Not from inside a publisher callback: quit on the next run-loop turn.
         DispatchQueue.main.async {
             NSApp.terminate(nil)
         }

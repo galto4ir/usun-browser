@@ -3189,7 +3189,8 @@ private struct NewTabRow: View {
 private struct TabDropDelegate: DropDelegate {
     let state: WindowState
     let target: String?
-    let section: TabSection
+    // Qualified: SwiftUI (macOS 15) has its own TabSection.
+    let section: UsunCore.TabSection
 
     func performDrop(info: DropInfo) -> Bool {
         guard let provider = info.itemProviders(for: [.text]).first else { return false }
@@ -3670,6 +3671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return controller
     }
 
+    @discardableResult
     private func show(_ state: WindowState) -> BrowserWindowController {
         let controller = BrowserWindowController(state: state)
         controller.onClose = { [weak self, weak controller] in

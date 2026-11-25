@@ -1,50 +1,80 @@
 import AppKit
 
-/// The menu bar. ⌘W closes the window for now (one tab per window); plan 2 makes it close the tab.
+/// The menu bar. Shortcuts follow Usun Terminal where they overlap (⌘T, ⌘W, ⌘1–9,
+/// ⌘⇧[ / ⌘⇧], ⌃Tab) and browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T).
 enum MainMenu {
     static func make() -> NSMenu {
         let main = NSMenu()
 
         let app = submenu(in: main, title: "Usun Browser")
-        app.addItem(withTitle: "About Usun Browser",
-                    action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "")
+        app.addItem(item("About Usun Browser", #selector(AppDelegate.showAbout(_:)), ""))
         app.addItem(.separator())
-        app.addItem(withTitle: "Hide Usun Browser", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "Hide Others",
-                    action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
-            .keyEquivalentModifierMask = [.command, .option]
-        app.addItem(withTitle: "Show All",
-                    action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(item("Hide Usun Browser", #selector(NSApplication.hide(_:)), "h"))
+        app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
+        app.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""))
         app.addItem(.separator())
-        app.addItem(withTitle: "Quit Usun Browser",
-                    action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(item("Quit Usun Browser", #selector(NSApplication.terminate(_:)), "q"))
+
+        let file = submenu(in: main, title: "File")
+        file.addItem(item("New Tab", #selector(BrowserWindowController.usunNewTab(_:)), "t"))
+        file.addItem(item("New Window", #selector(AppDelegate.usunNewWindow(_:)), "n"))
+        file.addItem(item("Reopen Closed Tab", #selector(BrowserWindowController.usunReopenClosedTab(_:)), "t", [.command, .shift]))
+        file.addItem(item("Open Location…", #selector(BrowserWindowController.usunOpenLocation(_:)), "l"))
+        file.addItem(.separator())
+        file.addItem(item("Close Tab", #selector(BrowserWindowController.usunCloseTab(_:)), "w"))
+        file.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]))
 
         let edit = submenu(in: main, title: "Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
-            .keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(item("Undo", Selector(("undo:")), "z"))
+        edit.addItem(item("Redo", Selector(("redo:")), "z", [.command, .shift]))
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
+        edit.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
+        edit.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
+        edit.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
 
         let view = submenu(in: main, title: "View")
-        view.addItem(withTitle: "Reload Page",
-                     action: #selector(BrowserWindowController.usunReload(_:)), keyEquivalent: "r")
-        view.addItem(withTitle: "Back",
-                     action: #selector(BrowserWindowController.usunGoBack(_:)), keyEquivalent: "[")
-        view.addItem(withTitle: "Forward",
-                     action: #selector(BrowserWindowController.usunGoForward(_:)), keyEquivalent: "]")
+        view.addItem(item("Hide Sidebar", #selector(BrowserWindowController.usunToggleSidebar(_:)), "s"))
+        view.addItem(.separator())
+        view.addItem(item("Reload Page", #selector(BrowserWindowController.usunReload(_:)), "r"))
+        view.addItem(item("Back", #selector(BrowserWindowController.usunGoBack(_:)), "["))
+        view.addItem(item("Forward", #selector(BrowserWindowController.usunGoForward(_:)), "]"))
+        view.addItem(.separator())
+        view.addItem(item("Zoom In", #selector(BrowserWindowController.usunZoomIn(_:)), "="))
+        view.addItem(item("Zoom Out", #selector(BrowserWindowController.usunZoomOut(_:)), "-"))
+        view.addItem(item("Actual Size", #selector(BrowserWindowController.usunResetZoom(_:)), "0"))
+
+        let tab = submenu(in: main, title: "Tab")
+        tab.addItem(item("Select Next Tab", #selector(BrowserWindowController.usunNextTab(_:)), "}"))
+        tab.addItem(item("Select Previous Tab", #selector(BrowserWindowController.usunPreviousTab(_:)), "{"))
+        tab.addItem(hidden(item("Select Next Tab", #selector(BrowserWindowController.usunNextTab(_:)), "\t", [.control])))
+        tab.addItem(hidden(item("Select Previous Tab", #selector(BrowserWindowController.usunPreviousTab(_:)), "\t", [.control, .shift])))
+        for number in 1...9 {
+            let select = item("Select Tab \(number)", #selector(BrowserWindowController.usunSelectTabNumber(_:)), "\(number)")
+            select.tag = number
+            tab.addItem(hidden(select))
+        }
 
         let window = submenu(in: main, title: "Window")
-        window.addItem(withTitle: "Minimize",
-                       action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        window.addItem(withTitle: "Close Window",
-                       action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
         NSApp.windowsMenu = window
 
         return main
+    }
+
+    private static func item(
+        _ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags = [.command]
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = modifiers
+        return item
+    }
+
+    /// A shortcut that works but doesn't clutter the menu.
+    private static func hidden(_ item: NSMenuItem) -> NSMenuItem {
+        item.isHidden = true
+        item.allowsKeyEquivalentWhenHidden = true
+        return item
     }
 
     private static func submenu(in main: NSMenu, title: String) -> NSMenu {

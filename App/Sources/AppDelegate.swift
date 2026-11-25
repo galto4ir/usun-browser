@@ -3,6 +3,9 @@ import UsunCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let paths: AppPaths
+    private let resolver = AddressResolver(searchEngine: .google)
+    private var store: BrowserStore?
+    private var profileRecord: ProfileRecord?
     private var profile: UBProfileContext?
     private var windowControllers: [BrowserWindowController] = []
     private var smokeRunner: SmokeRunner?
@@ -40,51 +43,123 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Quit was requested before the engine was ready: never create a tab now.
         guard !UBEngine.isQuitting else { return }
 
-        // Plan 2 replaces this single profile with the ProfileStore.
-        // Not "default": Chromium keeps its own "Default" profile in the same folder,
-        // and APFS is case-insensitive (AppPaths.isValidProfileID rejects it).
-        guard let profile = UBProfileContext(cachePath: paths.profileDirectory(id: "personal").path) else {
+        let opened: (store: BrowserStore, backup: URL?)
+        let record: ProfileRecord
+        do {
+            opened = try BrowserStore.open(at: paths.database)
+            record = try opened.store.profilesCreatingDefault()[0]
+        } catch BrowserStoreError.newerVersion {
+            showFatalAlert(
+                "Your data was made by a newer version of Usun Browser",
+                detail: "This version can't read it and has left it untouched. Install the newer version "
+                    + "of Usun Browser to open it.\n\(paths.database.path)"
+            )
+            return
+        } catch {
+            showFatalAlert("Usun Browser could not open its data", detail: "\(paths.database.path)\n\(error)")
+            return
+        }
+        store = opened.store
+        profileRecord = record
+
+        // Plan 2B switches between several profiles; for now the first one.
+        guard let profile = UBProfileContext(cachePath: paths.profileDirectory(id: record.id).path) else {
             // Never fall back to an in-memory profile: the user would lose everything they do.
-            failToOpenProfile()
+            showFatalAlert(
+                "Usun Browser could not open your profile",
+                detail: "The profile folder could not be opened:\n\(paths.profileDirectory(id: record.id).path)"
+            )
             return
         }
         self.profile = profile
 
-        // about:blank so launching the app connects to nothing; typed searches still work.
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
-        let startURL = smoke?.url ?? URL(string: "about:blank")!
+        let startURL = smoke?.scenario == .sessionCheck ? nil : smoke?.url
+        guard let controller = openMainWindow(startURL: startURL) else { return }
+        NSApp.activate(ignoringOtherApps: true)
 
-        let controller = BrowserWindowController(
-            profile: profile,
-            startURL: startURL,
-            resolver: AddressResolver(searchEngine: .google)
+        if let backup = opened.backup {
+            showWarning(
+                "Your saved tabs could not be read",
+                detail: "They were reset. The damaged file was kept as \(backup.lastPathComponent)\n"
+                    + "in \(backup.deletingLastPathComponent().path)."
+            )
+        }
+        if let smoke {
+            let runner = SmokeRunner(config: smoke, state: controller.state, window: controller.window)
+            smokeRunner = runner
+            runner.start()
+        }
+    }
+
+    /// Opens the window whose tabs are saved and restored. `startURL` opens as a new tab
+    /// (smoke tests); otherwise an empty session gets one blank tab ready for typing.
+    @discardableResult
+    private func openMainWindow(startURL: URL? = nil) -> BrowserWindowController? {
+        guard let store, let profileRecord, let profile else { return nil }
+        let restored = (try? store.openTabs(profileID: profileRecord.id)) ?? []
+        let selected = (try? store.setting(SettingKey.selectedTab(profileID: profileRecord.id))) ?? nil
+        let state = WindowState(
+            profileRecord: profileRecord, profile: profile, store: store, resolver: resolver,
+            restoredTabs: restored, selectedID: selected
         )
-        guard !controller.tabModel.tab.isClosed else {
-            // CEF could not create the browser: a window would stay blank forever.
+        let controller = show(state)
+        state.showInitialTab()
+        if let startURL {
+            state.newTab(url: startURL)
+        } else if state.list.isEmpty {
+            state.newTabForTyping()
+        }
+        if let tab = state.selected?.tab, tab.isClosed {
+            // CEF could not create the browser: the window would stay blank forever.
             showFatalAlert(
                 "Usun Browser could not open a browser tab",
                 detail: "Chromium could not create a browser. See the log for details:\n\(paths.cefLog.path)"
             )
-            return
+            return nil
         }
+        state.startArchiving()
+        return controller
+    }
+
+    @discardableResult
+    private func show(_ state: WindowState) -> BrowserWindowController {
+        let controller = BrowserWindowController(state: state)
         controller.onClose = { [weak self, weak controller] in
             self?.windowControllers.removeAll { $0 === controller }
         }
         windowControllers.append(controller)
         controller.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        return controller
+    }
 
-        if let smoke {
-            let runner = SmokeRunner(config: smoke, tab: controller.tabModel)
-            smokeRunner = runner
-            runner.start()
+    /// ⌘N: brings back the main window (with its saved tabs) if it was closed; otherwise
+    /// opens an extra window with one new tab. Extra windows are not saved.
+    @objc func usunNewWindow(_ sender: Any?) {
+        guard let profileRecord, let profile, !UBEngine.isQuitting else { return }
+        if !windowControllers.contains(where: { $0.state.isSaved }) {
+            openMainWindow()
+            return
         }
+        let state = WindowState(profileRecord: profileRecord, profile: profile, store: nil, resolver: resolver)
+        show(state)
+        state.showInitialTab()
+        state.newTabForTyping()
     }
 
     /// Another launch with the same data folder was handed to this instance: come forward.
     func bringToFront() {
         NSApp.activate(ignoringOtherApps: true)
         windowControllers.first?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Asked by UBApplication before quitting: save every window's tabs now, before
+    /// UBEngine closes the browsers (closing must not change the saved session).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        for controller in windowControllers {
+            controller.state.shutDown()
+        }
+        return .terminateNow
     }
 
     /// Called by main.swift after the message loop ends and before CEF shuts down:
@@ -97,13 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         windowControllers.removeAll()
         profile = nil
-    }
-
-    private func failToOpenProfile() {
-        showFatalAlert(
-            "Usun Browser could not open your profile",
-            detail: "The profile folder could not be opened:\n\(paths.profileDirectory(id: "personal").path)"
-        )
+        store = nil
     }
 
     /// Shows a critical alert, then quits.
@@ -116,6 +185,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
         NSApp.terminate(nil)
+    }
+
+    private func showWarning(_ message: String, detail: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = message
+        alert.informativeText = detail
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

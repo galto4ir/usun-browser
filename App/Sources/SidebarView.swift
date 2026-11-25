@@ -1,30 +1,38 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UsunCore
 
+/// The sidebar: navigation, the address field, Pinned and Today tabs, New Tab.
 struct SidebarView: View {
-    @ObservedObject var tab: TabViewModel
-    let resolver: AddressResolver
+    @ObservedObject var state: WindowState
 
     @State private var address = ""
     @FocusState private var addressFocused: Bool
+    @State private var renamingID: String?
+
+    private var selected: TabViewModel? { state.selected }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Shares the top row with the window's traffic lights (they sit on the left).
             HStack(spacing: 2) {
                 Spacer()
-                NavButton(symbol: "chevron.left", help: "Back (⌘[)", enabled: tab.canGoBack) {
-                    tab.tab.goBack()
+                NavButton(symbol: "chevron.left", help: "Back (⌘[)", enabled: selected?.canGoBack ?? false) {
+                    selected?.tab?.goBack()
                 }
-                NavButton(symbol: "chevron.right", help: "Forward (⌘])", enabled: tab.canGoForward) {
-                    tab.tab.goForward()
+                NavButton(symbol: "chevron.right", help: "Forward (⌘])", enabled: selected?.canGoForward ?? false) {
+                    selected?.tab?.goForward()
                 }
                 NavButton(
-                    symbol: tab.isLoading ? "xmark" : "arrow.clockwise",
-                    help: tab.isLoading ? "Stop" : "Reload (⌘R)",
-                    enabled: true
+                    symbol: (selected?.isLoading ?? false) ? "xmark" : "arrow.clockwise",
+                    help: (selected?.isLoading ?? false) ? "Stop" : "Reload (⌘R)",
+                    enabled: selected?.isLoaded ?? false
                 ) {
-                    tab.isLoading ? tab.tab.stopLoading() : tab.tab.reload()
+                    if selected?.isLoading ?? false {
+                        selected?.tab?.stopLoading()
+                    } else {
+                        selected?.tab?.reload()
+                    }
                 }
             }
             .frame(height: 30)
@@ -41,24 +49,81 @@ struct SidebarView: View {
                 )
                 .focused($addressFocused)
                 .onSubmit(submitAddress)
+                .onExitCommand {
+                    syncAddress()
+                    addressFocused = false
+                }
 
-            TabRow(title: tab.displayTitle, isLoading: tab.isLoading)
-
-            Spacer()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 2) {
+                    ForEach(state.list.pinned) { record in
+                        row(record)
+                    }
+                    PinDivider()
+                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: nil, section: .pinned))
+                    ForEach(state.list.today) { record in
+                        row(record)
+                    }
+                    NewTabRow { state.newTabForTyping() }
+                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: nil, section: .today))
+                }
+            }
         }
         .padding(.top, 6)
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onReceive(tab.$url) { newURL in
-            if !addressFocused { address = newURL }
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear {
+            syncAddress()
+            if state.addressFocusRequest > 0 { addressFocused = true }
+        }
+        .onChange(of: state.selectedID) { syncAddress() }
+        .onChange(of: selected?.url) {
+            if !addressFocused { syncAddress() }
+        }
+        .onChange(of: addressFocused) {
+            if !addressFocused { syncAddress() }
+        }
+        .onChange(of: state.addressFocusRequest) { addressFocused = true }
+    }
+
+    @ViewBuilder
+    private func row(_ record: TabRecord) -> some View {
+        if let model = state.model(record.id) {
+            TabRowView(
+                model: model,
+                isSelected: state.selectedID == record.id,
+                isRenaming: renamingID == record.id,
+                isPinned: record.section == .pinned,
+                onSelect: { state.select(record.id) },
+                onClose: { state.closeTab(record.id) },
+                onTogglePin: { state.togglePin(record.id) },
+                onStartRename: { renamingID = record.id },
+                onFinishRename: { name in
+                    if let name { state.rename(record.id, to: name) }
+                    renamingID = nil
+                }
+            )
+            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: record.id, section: record.section))
         }
     }
 
+    /// Shows the selected tab's address (blank for a new tab, so the placeholder shows).
+    private func syncAddress() {
+        let url = selected?.url ?? ""
+        address = url == "about:blank" ? "" : url
+    }
+
     private func submitAddress() {
-        guard let url = resolver.resolve(address) else { return }
-        tab.tab.loadURL(url.absoluteString)
+        guard let url = state.resolver.resolve(address) else { return }
+        if let tab = selected?.tab, !tab.isClosed {
+            tab.loadURL(url.absoluteString)
+        } else {
+            state.newTab(url: url)
+        }
         addressFocused = false
+        // After SwiftUI has let go of the text field, hand the keyboard to the page.
+        DispatchQueue.main.async { state.selected?.tab?.focusPage() }
     }
 }
 
@@ -88,32 +153,189 @@ private struct NavButton: View {
     }
 }
 
-private struct TabRow: View {
-    let title: String
-    let isLoading: Bool
+private struct TabRowView: View {
+    @ObservedObject var model: TabViewModel
+    let isSelected: Bool
+    let isRenaming: Bool
+    let isPinned: Bool
+    let onSelect: () -> Void
+    let onClose: () -> Void
+    let onTogglePin: () -> Void
+    let onStartRename: () -> Void
+    /// The new name, or nil when renaming was cancelled.
+    let onFinishRename: (String?) -> Void
+
+    @State private var hovering = false
+    @State private var draft = ""
+    @FocusState private var draftFocused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
-            Group {
-                if isLoading {
-                    ProgressView().controlSize(.small).scaleEffect(0.6)
-                } else {
-                    Image(systemName: "globe")
-                }
-            }
-            .frame(width: 16, height: 16)
-            .foregroundColor(Theme.muted)
+            TabIcon(model: model)
+                .frame(width: 16, height: 16)
 
-            Text(title.isEmpty ? "New Tab" : title)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .foregroundColor(Theme.foreground)
+            if isRenaming {
+                TextField("Tab name", text: $draft)
+                    .textFieldStyle(.plain)
+                    .foregroundColor(Theme.foreground)
+                    .focused($draftFocused)
+                    .onSubmit { onFinishRename(draft) }
+                    .onExitCommand { onFinishRename(nil) }
+                    .onAppear {
+                        draft = model.displayTitle
+                        draftFocused = true
+                    }
+            } else {
+                Text(model.displayTitle)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundColor(Theme.foreground)
+            }
 
             Spacer(minLength: 0)
+
+            if hovering && !isRenaming {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(Theme.muted)
+                .help("Close Tab (⌘W)")
+            }
         }
         .font(.system(size: 13))
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.10)))
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.white.opacity(isSelected ? 0.12 : (hovering ? 0.05 : 0)))
+        )
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(perform: onSelect)
+        .simultaneousGesture(TapGesture(count: 2).onEnded(onStartRename))
+        .overlay(MiddleClickCatcher(action: onClose))
+        .contextMenu {
+            Button(isPinned ? "Unpin Tab" : "Pin Tab", action: onTogglePin)
+            Button("Rename…", action: onStartRename)
+            Button("Copy Link") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(model.url, forType: .string)
+            }
+            Divider()
+            Button("Close Tab", action: onClose)
+        }
+        .onDrag { NSItemProvider(object: model.id as NSString) }
+    }
+}
+
+private struct TabIcon: View {
+    @ObservedObject var model: TabViewModel
+
+    var body: some View {
+        Group {
+            if model.isLoading {
+                ProgressView().controlSize(.small).scaleEffect(0.6)
+            } else if model.isCrashed {
+                Image(systemName: "exclamationmark.triangle")
+            } else if let favicon = model.favicon {
+                Image(nsImage: favicon).resizable().interpolation(.high)
+            } else {
+                Image(systemName: "globe")
+            }
+        }
+        .foregroundColor(Theme.muted)
+    }
+}
+
+/// The line between Pinned and Today; dropping a tab on it pins the tab.
+private struct PinDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Theme.border)
+            .frame(height: 1)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+            .help("Drop a tab here to pin it")
+    }
+}
+
+private struct NewTabRow: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .frame(width: 16, height: 16)
+                Text("New Tab")
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 13))
+            .foregroundColor(Theme.muted)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(hovering ? 0.05 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("New Tab (⌘T)")
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Drops a dragged tab (its id as text) before `target`, or at the end of `section`.
+private struct TabDropDelegate: DropDelegate {
+    let state: WindowState
+    let target: String?
+    // Qualified: SwiftUI (macOS 15) has its own TabSection.
+    let section: UsunCore.TabSection
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard let provider = info.itemProviders(for: [.text]).first else { return false }
+        provider.loadObject(ofClass: NSString.self) { object, _ in
+            guard let id = (object as? NSString).map(String.init) else { return }
+            DispatchQueue.main.async {
+                if let target {
+                    state.moveTab(id, before: target)
+                } else {
+                    state.moveTab(id, toEndOf: section)
+                }
+            }
+        }
+        return true
+    }
+}
+
+/// Middle-click on a row closes the tab. SwiftUI has no middle-click gesture, so this
+/// view takes part in hit-testing only for "other mouse" events and lets clicks through.
+private struct MiddleClickCatcher: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> CatcherView { CatcherView() }
+
+    func updateNSView(_ view: CatcherView, context: Context) {
+        view.action = action
+    }
+
+    final class CatcherView: NSView {
+        var action: (() -> Void)?
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            switch NSApp.currentEvent?.type {
+            case .otherMouseDown, .otherMouseUp: return super.hitTest(point)
+            default: return nil
+            }
+        }
+
+        override func otherMouseDown(with event: NSEvent) {}
+
+        override func otherMouseUp(with event: NSEvent) {
+            if event.buttonNumber == 2 { action?() }
+        }
     }
 }
