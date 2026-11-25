@@ -234,6 +234,21 @@ final class WindowState: ObservableObject {
         archiveTimer = nil
     }
 
+    /// The profile was deleted: close every tab without saving anything. The state is
+    /// dead afterwards.
+    func discard() {
+        saveWork?.cancel()
+        saveWork = nil
+        isShuttingDown = true
+        archiveTimer?.invalidate()
+        archiveTimer = nil
+        onSelectionChange = nil
+        for model in models.values {
+            model.onClosed = nil
+            model.tab?.close()
+        }
+    }
+
     /// Archives idle Today tabs now and every 10 minutes (main window only).
     func startArchiving() {
         guard store != nil else { return }

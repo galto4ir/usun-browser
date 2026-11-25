@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UsunCore
 
 /// USUN brand tokens (docs/brand/usun-brand-guidelines.md, spec §5). Dark surfaces stay
 /// dominant: blue and violet are for highlights only, the gradient for selection and
@@ -53,6 +54,13 @@ extension Color {
             blue: Double(hex & 0xFF) / 255,
             opacity: 1
         )
+    }
+}
+
+extension Color {
+    /// A profile's "#rrggbb" color (Astral Blue if it can't be read).
+    init(profileHex: String) {
+        self.init(hex: ProfilePalette.rgb(fromHex: profileHex) ?? 0x00C2FF)
     }
 }
 

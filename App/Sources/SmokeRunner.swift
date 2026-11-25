@@ -8,16 +8,17 @@ final class SmokeRunner {
     static let secondPageName = "tab-two.html"
 
     private let config: SmokeConfig
-    private let state: WindowState
+    private let session: WindowSession
+    private var state: WindowState { session.current }
     private weak var window: NSWindow?
     private let started = Date()
     private var cancellable: AnyCancellable?
     private var finished = false
     private var openedSecondTab = false
 
-    init(config: SmokeConfig, state: WindowState, window: NSWindow?) {
+    init(config: SmokeConfig, session: WindowSession, window: NSWindow?) {
         self.config = config
-        self.state = state
+        self.session = session
         self.window = window
     }
 

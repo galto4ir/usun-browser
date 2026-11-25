@@ -5,6 +5,9 @@ import UsunCore
 /// The sidebar: navigation, the address field, Pinned and Today tabs, New Tab.
 struct SidebarView: View {
     @ObservedObject var state: WindowState
+    /// The shown profile (its current name, icon and color).
+    let profile: ProfileRecord
+    let onEditProfile: () -> Void
 
     @State private var address = ""
     @FocusState private var addressFocused: Bool
@@ -36,6 +39,8 @@ struct SidebarView: View {
                 }
             }
             .frame(height: 30)
+
+            ProfileTitleRow(profile: profile, onEdit: onEditProfile)
 
             TextField("Search or enter address", text: $address)
                 .textFieldStyle(.plain)
@@ -75,7 +80,7 @@ struct SidebarView: View {
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             syncAddress()
-            if state.addressFocusRequest > 0 { addressFocused = true }
+            if state.selected?.url == "about:blank" { addressFocused = true }
         }
         .onChange(of: state.selectedID) { syncAddress() }
         .onChange(of: selected?.url) {
@@ -150,6 +155,40 @@ private struct NavButton: View {
         .disabled(!enabled)
         .help(help)
         .onHover { hovering = $0 }
+    }
+}
+
+/// The profile's icon and name above the address field, with an edit button (⌘,).
+private struct ProfileTitleRow: View {
+    let profile: ProfileRecord
+    let onEdit: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(profile.icon)
+                .font(.system(size: 15))
+            Text(profile.name)
+                .font(Theme.ui(13, .semibold))
+                .foregroundColor(Theme.foreground)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button(action: onEdit) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 12))
+                    .frame(width: 24, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.white.opacity(hovering ? 0.08 : 0))
+                    )
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(Theme.muted)
+            .help("Edit Profile (⌘,)")
+            .onHover { hovering = $0 }
+        }
+        .padding(.horizontal, 6)
     }
 }
 

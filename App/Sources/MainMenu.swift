@@ -1,7 +1,8 @@
 import AppKit
 
 /// The menu bar. Shortcuts follow Usun Terminal where they overlap (⌘T, ⌘W, ⌘1–9,
-/// ⌘⇧[ / ⌘⇧], ⌃Tab) and browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T).
+/// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌘⇧N, ⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
+/// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T).
 enum MainMenu {
     static func make() -> NSMenu {
         let main = NSMenu()
@@ -55,6 +56,22 @@ enum MainMenu {
             let select = item("Select Tab \(number)", #selector(BrowserWindowController.usunSelectTabNumber(_:)), "\(number)")
             select.tag = number
             tab.addItem(hidden(select))
+        }
+
+        let profile = submenu(in: main, title: "Profile")
+        profile.addItem(item("New Profile…", #selector(AppDelegate.usunNewProfile(_:)), "n", [.command, .shift]))
+        profile.addItem(item("Edit Profile…", #selector(AppDelegate.usunEditProfile(_:)), ","))
+        profile.addItem(item("Delete Profile…", #selector(AppDelegate.usunDeleteProfile(_:)), ""))
+        profile.addItem(.separator())
+        let down = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+        let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+        profile.addItem(item("Next Profile", #selector(BrowserWindowController.usunNextProfile(_:)), down, [.command, .option]))
+        profile.addItem(item("Previous Profile", #selector(BrowserWindowController.usunPreviousProfile(_:)), up, [.command, .option]))
+        for number in 1...9 {
+            let select = item("Switch to Profile \(number)",
+                              #selector(BrowserWindowController.usunSelectProfileNumber(_:)), "\(number)", [.command, .option])
+            select.tag = number
+            profile.addItem(hidden(select))
         }
 
         let window = submenu(in: main, title: "Window")
