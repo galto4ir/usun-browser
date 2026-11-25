@@ -26,14 +26,16 @@ public struct TabList: Equatable, Sendable {
         tab(id: id) != nil
     }
 
-    /// Adds a tab at the end of Today, or right after `afterID` (in that tab's section).
-    /// A tab whose id is already in the list is ignored.
+    /// Adds a tab to Today: at the end, or next to the tab that opened it (`afterID`).
+    /// Opened from a Today tab, it goes right after that tab; opened from a pinned tab, it
+    /// goes to the top of Today (new tabs are never pinned). A tab whose id is already in
+    /// the list is ignored.
     public mutating func add(_ tab: TabRecord, after afterID: String? = nil) {
         guard !contains(id: tab.id) else { return }
         var tab = tab
         if let afterID, let anchor = self.tab(id: afterID) {
-            tab.section = anchor.section
-            insert(tab, at: anchor.position + 1)
+            tab.section = .today
+            insert(tab, at: anchor.section == .pinned ? 0 : anchor.position + 1)
         } else {
             tab.section = .today
             today.append(tab)

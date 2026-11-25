@@ -41,6 +41,8 @@ enum MainMenu {
         view.addItem(item("Forward", #selector(BrowserWindowController.usunGoForward(_:)), "]"))
         view.addItem(.separator())
         view.addItem(item("Zoom In", #selector(BrowserWindowController.usunZoomIn(_:)), "="))
+        // ⌘+ as well (⇧= on most keyboards), as in other browsers.
+        view.addItem(hidden(item("Zoom In", #selector(BrowserWindowController.usunZoomIn(_:)), "+")))
         view.addItem(item("Zoom Out", #selector(BrowserWindowController.usunZoomOut(_:)), "-"))
         view.addItem(item("Actual Size", #selector(BrowserWindowController.usunResetZoom(_:)), "0"))
 

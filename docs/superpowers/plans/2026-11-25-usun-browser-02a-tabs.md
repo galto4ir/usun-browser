@@ -56,7 +56,9 @@ This plan covers these follow-ups recorded in Plan 1:
 
 - **Data folder of the first profile:** the first profile's id is `personal`, so the folder `Profiles/personal` (with the logins from Plan 1) keeps working. New profiles (Plan 2B) will use `p-<random>` ids.
 - **Lazy restore:** restored tabs get no Chromium browser until they are first selected. Tabs opened in the background (⌘-click) load at once, off screen: a background tab's view is simply not in the window, and its page sees `document.visibilityState == "hidden"`. (`CefBrowserHost::WasHidden` is for off-screen rendering only, so windowed browsers don't use it.)
-- **Closing a tab (⌘W, ×, middle-click):** this calls `requestClose` → `CloseBrowser(false)`. The page may show "Leave site?". The tab leaves the sidebar only when `tabDidClose:` arrives.
+- **Closing a tab (⌘W, ×, middle-click):** this calls `requestClose` → `CloseBrowser(false)`. The page may show "Leave site?". The tab leaves the sidebar only when `tabDidClose:` arrives. A loaded background tab is selected first (as in Chrome), so the dialog appears over the visible tab; once it has closed, the previously selected tab comes back. The next tab is selected on the next run-loop turn, never from inside CEF's close callback.
+- **New tabs from pages** (`target=_blank`, `window.open` after a click, ⌘-click, middle-click) open next to the tab that asked; from a pinned tab, at the top of Today (`TabList.add(_:after:)`). A tab may ask for at most one new tab per 500 ms, so one click never opens several. Nothing opens once the window is shutting down.
+- **Saved tabs that can't be read:** the main window opens without a store, so nothing overwrites the session, and the app says so ("Your saved tabs could not be read; they are left untouched").
 - **Closing the window or quitting:** the session is saved first (`WindowState.shutDown()`), then the browsers are force-closed. There is no beforeunload prompt here; it would need a per-window close protocol, which is out of scope.
 - **Windows:**
   - The **main window** (the one with a store) saves and restores its tabs.
@@ -1281,12 +1283,22 @@ final class TabListTests: XCTestCase {
         XCTAssertEqual(list.tab(id: "a")?.title, "")
     }
 
-    func testAddAfterPutsTheTabNextToItsOpenerInTheSameSection() {
+    func testAddAfterATodayTabPutsTheTabNextToItsOpener() {
         var list = TabList([tab("p", .pinned, 0), tab("a", .today, 0), tab("b", .today, 1)])
         list.add(tab("x"), after: "a")
+        list.add(tab("y"), after: "b")
+        XCTAssertEqual(list.pinned.map(\.id), ["p"])
+        XCTAssertEqual(list.today.map(\.id), ["a", "x", "b", "y"])
+    }
+
+    func testAddAfterAPinnedTabPutsTheTabAtTheTopOfToday() {
+        var list = TabList([tab("p", .pinned, 0), tab("q", .pinned, 1), tab("a", .today, 0)])
+        list.add(tab("x"), after: "q")
         list.add(tab("y"), after: "p")
-        XCTAssertEqual(list.pinned.map(\.id), ["p", "y"])
-        XCTAssertEqual(list.today.map(\.id), ["a", "x", "b"])
+        XCTAssertEqual(list.pinned.map(\.id), ["p", "q"])
+        XCTAssertEqual(list.today.map(\.id), ["y", "x", "a"])
+        XCTAssertEqual(list.today.map(\.position), [0, 1, 2])
+        XCTAssertEqual(list.tab(id: "x")?.section, .today)
     }
 
     func testRemoveReturnsTheTabAndRenumbers() {
@@ -1396,14 +1408,16 @@ public struct TabList: Equatable, Sendable {
         tab(id: id) != nil
     }
 
-    /// Adds a tab at the end of Today, or right after `afterID` (in that tab's section).
-    /// A tab whose id is already in the list is ignored.
+    /// Adds a tab to Today: at the end, or next to the tab that opened it (`afterID`).
+    /// Opened from a Today tab, it goes right after that tab; opened from a pinned tab, it
+    /// goes to the top of Today (new tabs are never pinned). A tab whose id is already in
+    /// the list is ignored.
     public mutating func add(_ tab: TabRecord, after afterID: String? = nil) {
         guard !contains(id: tab.id) else { return }
         var tab = tab
         if let afterID, let anchor = self.tab(id: afterID) {
-            tab.section = anchor.section
-            insert(tab, at: anchor.position + 1)
+            tab.section = .today
+            insert(tab, at: anchor.section == .pinned ? 0 : anchor.position + 1)
         } else {
             tab.section = .today
             today.append(tab)
@@ -1502,7 +1516,7 @@ public struct TabList: Equatable, Sendable {
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `swift test --filter TabListTests`
-Expected: `Executed 12 tests, with 0 failures`
+Expected: `Executed 13 tests, with 0 failures`
 
 - [ ] **Step 5: Commit**
 
@@ -1754,7 +1768,7 @@ Also update the doc comment above the struct so its list of variables includes `
 - [ ] **Step 4: Run the whole core suite**
 
 Run: `swift test`
-Expected: `Executed 80 tests, with 0 failures`. That is 28 from Plan 1, plus 12 Database, 18 BrowserStore, 12 TabList, 3 ClosedTabStack, 4 TabArchiver and 3 SmokeConfig.
+Expected: `Executed 81 tests, with 0 failures`. That is 28 from Plan 1, plus 12 Database, 18 BrowserStore, 13 TabList, 3 ClosedTabStack, 4 TabArchiver and 3 SmokeConfig.
 
 - [ ] **Step 5: Commit**
 
@@ -2617,6 +2631,14 @@ final class WindowState: ObservableObject {
     /// Set once the window is closing or the app is quitting: browsers closing after
     /// that must not change the saved session.
     private(set) var isShuttingDown = false
+    /// When each tab last asked for a new tab (one tab per user action, see onWantsNewTab).
+    private var lastNewTabRequest: [String: Date] = [:]
+    /// A background tab being closed (it was selected first, see closeTab) and the tab
+    /// to go back to once it has closed.
+    private var closingBackgroundTab: (id: String, returnTo: String)?
+
+    /// A page may ask for at most one new tab in this time (one per user action).
+    static let newTabRequestInterval: TimeInterval = 0.5
 
     /// The selected tab changed (nil: no tabs left); the window shows its view.
     var onSelectionChange: ((TabViewModel?) -> Void)?
@@ -2662,8 +2684,10 @@ final class WindowState: ObservableObject {
 
     // MARK: Opening, selecting, closing
 
+    /// Opens a tab (none once the window is shutting down: returns nil).
     @discardableResult
-    func newTab(url: URL? = nil, after afterID: String? = nil, select shouldSelect: Bool = true) -> TabViewModel {
+    func newTab(url: URL? = nil, after afterID: String? = nil, select shouldSelect: Bool = true) -> TabViewModel? {
+        guard !isShuttingDown else { return nil }
         let date = now()
         let record = TabRecord(
             profileID: profileRecord.id, url: url?.absoluteString ?? "about:blank",
@@ -2684,11 +2708,13 @@ final class WindowState: ObservableObject {
 
     /// ⌘T: a blank tab with the address field focused.
     func newTabForTyping() {
-        newTab()
+        guard newTab() != nil else { return }
         focusAddressField()
     }
 
+    /// Focuses the address field, showing the sidebar if it is hidden.
     func focusAddressField() {
+        sidebarVisible = true
         addressFocusRequest += 1
     }
 
@@ -2697,6 +2723,9 @@ final class WindowState: ObservableObject {
         if id == selectedID, model.isLoaded { return }
         if let previous = selected, previous.id != id {
             previous.touch(now())
+        }
+        if let closing = closingBackgroundTab, closing.id != id {
+            closingBackgroundTab = nil  // the user moved on
         }
         selectedID = id
         if !model.load(in: profile) {
@@ -2713,18 +2742,24 @@ final class WindowState: ObservableObject {
 
     /// ⌘W, the × button, middle-click: asks the page first. The tab leaves the sidebar
     /// once its browser has closed. Tabs that never loaded go at once.
+    /// A loaded background tab is selected first (as Chrome does), so a "Leave site?"
+    /// dialog appears over it; once it has closed, the previous tab is selected again.
     func closeTab(_ id: String) {
         guard let model = models[id] else { return }
-        if let tab = model.tab, !tab.isClosed {
-            tab.requestClose()
-        } else {
+        guard let tab = model.tab, !tab.isClosed else {
             remove(model)
+            return
         }
+        if let previous = selectedID, previous != id {
+            select(id)
+            closingBackgroundTab = (id: id, returnTo: previous)
+        }
+        tab.requestClose()
     }
 
     /// ⌘⇧T
     func reopenClosedTab() {
-        guard var record = closedTabs.pop() else { return }
+        guard !isShuttingDown, var record = closedTabs.pop() else { return }
         record.id = TabRecord.newID()
         record.lastActive = now()
         let model = TabViewModel(record: record)
@@ -2756,7 +2791,8 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
-    /// Drag and drop onto a tab: `id` takes `targetID`'s place (in its section).
+    /// Drag and drop onto a tab: puts the tab just before the target (in its section).
+    /// Dropping a tab onto the tab right below it changes nothing.
     func moveTab(_ id: String, before targetID: String) {
         guard id != targetID, let source = list.tab(id: id), let target = list.tab(id: targetID) else { return }
         let sameSectionAbove = source.section == target.section && source.position < target.position
@@ -2849,8 +2885,22 @@ final class WindowState: ObservableObject {
             self?.browserDidClose(model)
         }
         model.onWantsNewTab = { [weak self] model, url, background in
-            self?.newTab(url: url, after: model.id, select: !background)
+            self?.openRequestedTab(url: url, from: model, background: background)
         }
+    }
+
+    /// A page asked for a new tab: next to it (top of Today for a pinned tab). At most
+    /// one per `newTabRequestInterval` per tab, so one click never opens several tabs.
+    private func openRequestedTab(url: URL, from opener: TabViewModel, background: Bool) {
+        guard !isShuttingDown, models[opener.id] != nil else { return }
+        let date = now()
+        if let last = lastNewTabRequest[opener.id],
+           date.timeIntervalSince(last) < Self.newTabRequestInterval, date >= last {
+            NSLog("Usun: ignored a second new-tab request from one tab: %@", url.absoluteString)
+            return
+        }
+        lastNewTabRequest[opener.id] = date
+        newTab(url: url, after: opener.id, select: !background)
     }
 
     private func browserDidClose(_ model: TabViewModel) {
@@ -2861,20 +2911,36 @@ final class WindowState: ObservableObject {
     private func remove(_ model: TabViewModel) {
         guard models[model.id] != nil else { return }
         let wasSelected = selectedID == model.id
-        let next = wasSelected ? list.selectionAfterRemoving(id: model.id) : nil
+        var next = wasSelected ? list.selectionAfterRemoving(id: model.id) : nil
+        if let closing = closingBackgroundTab, closing.id == model.id {
+            closingBackgroundTab = nil
+            if wasSelected, models[closing.returnTo] != nil { next = closing.returnTo }
+        }
         list.remove(id: model.id)
         closedTabs.push(model.record)
         models[model.id] = nil
+        lastNewTabRequest[model.id] = nil
         if wasSelected {
             selectedID = nil
             selectedSink = nil
-            if let next {
-                select(next)
-            } else {
-                onSelectionChange?(nil)
+            // Usually called from CEF's close callback (OnBeforeClose): select the next
+            // tab, which may create a browser, on the next run-loop turn instead.
+            DispatchQueue.main.async { [weak self] in
+                self?.selectAfterRemoval(next)
             }
         }
         scheduleSave()
+    }
+
+    /// Selects `next` unless the window changed meanwhile: something else got selected,
+    /// the window is closing, or `next` is gone too (then the first tab, if any).
+    private func selectAfterRemoval(_ next: String?) {
+        guard selectedID == nil, !isShuttingDown else { return }
+        if let id = next.flatMap({ models[$0] != nil ? $0 : nil }) ?? list.all.first?.id {
+            select(id)
+        } else {
+            onSelectionChange?(nil)
+        }
     }
 
     private func scheduleSave() {
@@ -3124,6 +3190,7 @@ private struct TabRowView: View {
 
     @State private var hovering = false
     @State private var draft = ""
+    @State private var renameFinished = false
     @FocusState private var draftFocused: Bool
 
     var body: some View {
@@ -3136,10 +3203,15 @@ private struct TabRowView: View {
                     .textFieldStyle(.plain)
                     .foregroundColor(Theme.foreground)
                     .focused($draftFocused)
-                    .onSubmit { onFinishRename(draft) }
-                    .onExitCommand { onFinishRename(nil) }
+                    .onSubmit { finishRename(draft) }
+                    .onExitCommand { finishRename(nil) }
+                    // Clicking elsewhere keeps the new name, as in Finder.
+                    .onChange(of: draftFocused) {
+                        if !draftFocused { finishRename(draft) }
+                    }
                     .onAppear {
                         draft = model.displayTitle
+                        renameFinished = false
                         draftFocused = true
                     }
             } else {
@@ -3185,6 +3257,13 @@ private struct TabRowView: View {
             Button("Close Tab", action: onClose)
         }
         .onDrag { NSItemProvider(object: model.id as NSString) }
+    }
+
+    /// Ends renaming once: Enter, Esc (nil) or losing focus, whichever comes first.
+    private func finishRename(_ name: String?) {
+        guard isRenaming, !renameFinished else { return }
+        renameFinished = true
+        onFinishRename(name)
     }
 }
 
@@ -3252,8 +3331,14 @@ private struct TabDropDelegate: DropDelegate {
     // Qualified: SwiftUI (macOS 15) has its own TabSection.
     let section: UsunCore.TabSection
 
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
     func performDrop(info: DropInfo) -> Bool {
-        guard let provider = info.itemProviders(for: [.text]).first else { return false }
+        guard let provider = info.itemProviders(for: [.text]).first,
+              provider.canLoadObject(ofClass: NSString.self)
+        else { return false }
         provider.loadObject(ofClass: NSString.self) { object, _ in
             guard let id = (object as? NSString).map(String.init) else { return }
             DispatchQueue.main.async {
@@ -3319,6 +3404,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var sidebarWidth: NSLayoutConstraint?
     private var webLeading: NSLayoutConstraint?
     private var crashSink: AnyCancellable?
+    private var titleSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
 
     init(state: WindowState) {
@@ -3433,7 +3519,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         crashSink = model?.$isCrashed.sink { [weak self] crashed in
             self?.crashPanel.isHidden = !crashed
         }
-        window?.title = model?.displayTitle ?? "Usun Browser"
+        // The window title (Window menu, Mission Control) follows the tab's title.
+        window?.title = "Usun Browser"
+        titleSink = model?.$record.map(\.displayTitle).removeDuplicates().sink { [weak self] title in
+            self?.window?.title = title.isEmpty ? "Usun Browser" : title
+        }
     }
 
     private func setSidebar(visible: Bool) {
@@ -3563,6 +3653,8 @@ enum MainMenu {
         view.addItem(item("Forward", #selector(BrowserWindowController.usunGoForward(_:)), "]"))
         view.addItem(.separator())
         view.addItem(item("Zoom In", #selector(BrowserWindowController.usunZoomIn(_:)), "="))
+        // ⌘+ as well (⇧= on most keyboards), as in other browsers.
+        view.addItem(hidden(item("Zoom In", #selector(BrowserWindowController.usunZoomIn(_:)), "+")))
         view.addItem(item("Zoom Out", #selector(BrowserWindowController.usunZoomOut(_:)), "-"))
         view.addItem(item("Actual Size", #selector(BrowserWindowController.usunResetZoom(_:)), "0"))
 
@@ -3708,13 +3800,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opens the window whose tabs are saved and restored. `startURL` opens as a new tab
     /// (smoke tests); otherwise an empty session gets one blank tab ready for typing.
+    /// If the saved tabs can't be read, the window opens without saving (so the session
+    /// is never overwritten) and says so.
     @discardableResult
     private func openMainWindow(startURL: URL? = nil) -> BrowserWindowController? {
         guard let store, let profileRecord, let profile else { return nil }
-        let restored = (try? store.openTabs(profileID: profileRecord.id)) ?? []
-        let selected = (try? store.setting(SettingKey.selectedTab(profileID: profileRecord.id))) ?? nil
+        let restored: [TabRecord]
+        var windowStore: BrowserStore? = store
+        do {
+            restored = try store.openTabs(profileID: profileRecord.id)
+        } catch {
+            NSLog("Usun: could not read the saved tabs: %@", "\(error)")
+            restored = []
+            windowStore = nil
+            showWarning(
+                "Your saved tabs could not be read; they are left untouched",
+                detail: "Tabs you open in this window won't be saved.\n\(error)"
+            )
+        }
+        // Only a preference: a failed read just selects the first tab.
+        let selected = windowStore == nil
+            ? nil : (try? store.setting(SettingKey.selectedTab(profileID: profileRecord.id))) ?? nil
         let state = WindowState(
-            profileRecord: profileRecord, profile: profile, store: store, resolver: resolver,
+            profileRecord: profileRecord, profile: profile, store: windowStore, resolver: resolver,
             restoredTabs: restored, selectedID: selected
         )
         let controller = show(state)
@@ -4161,7 +4269,7 @@ searchable from the command bar). Pinned tabs stay.
 - [ ] **Step 3: Full check**
 
 Run: `make test && make smoke`
-Expected: `Executed 80 tests, with 0 failures`, then `SMOKE PASS`.
+Expected: `Executed 81 tests, with 0 failures`, then `SMOKE PASS`.
 
 - [ ] **Step 4: Commit**
 
@@ -4182,15 +4290,15 @@ git commit -m "docs: tab shortcuts in README; Plan 2 split into 2A tabs and 2B p
    - Right-click a tab → Pin Tab moves it above the line.
    - Drag a tab onto another to reorder.
    - Drag a tab onto the line to pin it.
-4. **Renaming:** double-click a tab, type a name, and press Enter. The name stays after relaunch. Renaming to an empty name brings back the page title.
+4. **Renaming:** double-click a tab, type a name, and press Enter. The name stays after relaunch. Renaming to an empty name brings back the page title. Clicking elsewhere while renaming also keeps the new name; Esc cancels.
 5. **Closing:**
    - Close a tab with ⌘W, with the × and with a middle-click.
    - ⌘⇧T brings back the last one.
    - Closing the last tab shows "No tabs open".
-6. **Leave site?** On a page with unsaved form input that sets `onbeforeunload`, ⌘W shows "Leave site?". "Stay" keeps the tab. Try https://www.w3schools.com/tags/tryit.asp?filename=tryhtml5_ev_onbeforeunload, or any page you can edit.
-7. **New tabs from links:** on a page with links, ⌘-click opens a background tab next to the current one (with its favicon). A `target=_blank` link opens a selected new tab.
+6. **Leave site?** On a page with unsaved form input that sets `onbeforeunload`, ⌘W shows "Leave site?". "Stay" keeps the tab. Then select another tab and close the first one with its × (or a middle-click): it is selected, the dialog appears over it, and after "Leave" the tab you came from is selected again. Try https://www.w3schools.com/tags/tryit.asp?filename=tryhtml5_ev_onbeforeunload, or any page you can edit.
+7. **New tabs from links:** on a page with links, ⌘-click and middle-click open a background tab next to the current one (with its favicon). A `target=_blank` link opens a selected new tab. In a pinned tab, these open at the top of Today, not in Pinned.
 8. **Favicons:** they appear for sites like github.com and wikipedia.org.
-9. **Crash panel:** in another tab, open `chrome://crash` from the address field. If it is blocked, kill a renderer with `pkill -f "Usun Browser Helper (Renderer)"`. The crash panel appears, Reload recovers, and the other tabs are fine.
+9. **Crash panel:** in another tab, open `chrome://crash` from the address field. If it is blocked, kill a renderer with `pkill -f "Usun Browser Helper (Renderer)"`. The crash panel appears, Reload recovers, and the other tabs are fine. Typing a new address in a crashed tab also clears the panel.
 10. **Restore:**
     - Quit with ⌘Q and relaunch. The same tabs come back in the same order, with the same selection.
     - Only the selected tab loads; the others load when clicked.
@@ -4198,11 +4306,11 @@ git commit -m "docs: tab shortcuts in README; Plan 2 split into 2A tabs and 2B p
     - ⌘N opens an extra window cascaded from the first. Closing it doesn't affect the main window's saved tabs.
     - Close the main window, then press ⌘N: the main window comes back with its tabs (only while an extra window keeps the app running).
 12. **Sidebar:** ⌘S hides and shows the sidebar, with an animation.
-13. **Zoom:** ⌘= / ⌘- / ⌘0 zoom the page.
+13. **Zoom:** ⌘= (or ⌘+) / ⌘- / ⌘0 zoom the page in Chrome's preset steps; at the largest or smallest step the menu item is disabled.
 
 ## Done when
 
-- `make test`: 80 core tests pass.
+- `make test`: 81 core tests pass.
 - `make smoke`: page, popup, session-write and session-check all pass. That proves:
   - CEF and the sandboxed renderer work;
   - popups don't take over tabs;

@@ -16,6 +16,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var sidebarWidth: NSLayoutConstraint?
     private var webLeading: NSLayoutConstraint?
     private var crashSink: AnyCancellable?
+    private var titleSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
 
     init(state: WindowState) {
@@ -130,7 +131,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         crashSink = model?.$isCrashed.sink { [weak self] crashed in
             self?.crashPanel.isHidden = !crashed
         }
-        window?.title = model?.displayTitle ?? "Usun Browser"
+        // The window title (Window menu, Mission Control) follows the tab's title.
+        window?.title = "Usun Browser"
+        titleSink = model?.$record.map(\.displayTitle).removeDuplicates().sink { [weak self] title in
+            self?.window?.title = title.isEmpty ? "Usun Browser" : title
+        }
     }
 
     private func setSidebar(visible: Bool) {

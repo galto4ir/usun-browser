@@ -94,13 +94,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opens the window whose tabs are saved and restored. `startURL` opens as a new tab
     /// (smoke tests); otherwise an empty session gets one blank tab ready for typing.
+    /// If the saved tabs can't be read, the window opens without saving (so the session
+    /// is never overwritten) and says so.
     @discardableResult
     private func openMainWindow(startURL: URL? = nil) -> BrowserWindowController? {
         guard let store, let profileRecord, let profile else { return nil }
-        let restored = (try? store.openTabs(profileID: profileRecord.id)) ?? []
-        let selected = (try? store.setting(SettingKey.selectedTab(profileID: profileRecord.id))) ?? nil
+        let restored: [TabRecord]
+        var windowStore: BrowserStore? = store
+        do {
+            restored = try store.openTabs(profileID: profileRecord.id)
+        } catch {
+            NSLog("Usun: could not read the saved tabs: %@", "\(error)")
+            restored = []
+            windowStore = nil
+            showWarning(
+                "Your saved tabs could not be read; they are left untouched",
+                detail: "Tabs you open in this window won't be saved.\n\(error)"
+            )
+        }
+        // Only a preference: a failed read just selects the first tab.
+        let selected = windowStore == nil
+            ? nil : (try? store.setting(SettingKey.selectedTab(profileID: profileRecord.id))) ?? nil
         let state = WindowState(
-            profileRecord: profileRecord, profile: profile, store: store, resolver: resolver,
+            profileRecord: profileRecord, profile: profile, store: windowStore, resolver: resolver,
             restoredTabs: restored, selectedID: selected
         )
         let controller = show(state)

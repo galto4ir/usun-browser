@@ -167,6 +167,7 @@ private struct TabRowView: View {
 
     @State private var hovering = false
     @State private var draft = ""
+    @State private var renameFinished = false
     @FocusState private var draftFocused: Bool
 
     var body: some View {
@@ -179,10 +180,15 @@ private struct TabRowView: View {
                     .textFieldStyle(.plain)
                     .foregroundColor(Theme.foreground)
                     .focused($draftFocused)
-                    .onSubmit { onFinishRename(draft) }
-                    .onExitCommand { onFinishRename(nil) }
+                    .onSubmit { finishRename(draft) }
+                    .onExitCommand { finishRename(nil) }
+                    // Clicking elsewhere keeps the new name, as in Finder.
+                    .onChange(of: draftFocused) {
+                        if !draftFocused { finishRename(draft) }
+                    }
                     .onAppear {
                         draft = model.displayTitle
+                        renameFinished = false
                         draftFocused = true
                     }
             } else {
@@ -228,6 +234,13 @@ private struct TabRowView: View {
             Button("Close Tab", action: onClose)
         }
         .onDrag { NSItemProvider(object: model.id as NSString) }
+    }
+
+    /// Ends renaming once: Enter, Esc (nil) or losing focus, whichever comes first.
+    private func finishRename(_ name: String?) {
+        guard isRenaming, !renameFinished else { return }
+        renameFinished = true
+        onFinishRename(name)
     }
 }
 
@@ -295,8 +308,14 @@ private struct TabDropDelegate: DropDelegate {
     // Qualified: SwiftUI (macOS 15) has its own TabSection.
     let section: UsunCore.TabSection
 
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
     func performDrop(info: DropInfo) -> Bool {
-        guard let provider = info.itemProviders(for: [.text]).first else { return false }
+        guard let provider = info.itemProviders(for: [.text]).first,
+              provider.canLoadObject(ofClass: NSString.self)
+        else { return false }
         provider.loadObject(ofClass: NSString.self) { object, _ in
             guard let id = (object as? NSString).map(String.init) else { return }
             DispatchQueue.main.async {

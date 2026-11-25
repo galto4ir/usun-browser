@@ -40,12 +40,22 @@ final class TabListTests: XCTestCase {
         XCTAssertEqual(list.tab(id: "a")?.title, "")
     }
 
-    func testAddAfterPutsTheTabNextToItsOpenerInTheSameSection() {
+    func testAddAfterATodayTabPutsTheTabNextToItsOpener() {
         var list = TabList([tab("p", .pinned, 0), tab("a", .today, 0), tab("b", .today, 1)])
         list.add(tab("x"), after: "a")
+        list.add(tab("y"), after: "b")
+        XCTAssertEqual(list.pinned.map(\.id), ["p"])
+        XCTAssertEqual(list.today.map(\.id), ["a", "x", "b", "y"])
+    }
+
+    func testAddAfterAPinnedTabPutsTheTabAtTheTopOfToday() {
+        var list = TabList([tab("p", .pinned, 0), tab("q", .pinned, 1), tab("a", .today, 0)])
+        list.add(tab("x"), after: "q")
         list.add(tab("y"), after: "p")
-        XCTAssertEqual(list.pinned.map(\.id), ["p", "y"])
-        XCTAssertEqual(list.today.map(\.id), ["a", "x", "b"])
+        XCTAssertEqual(list.pinned.map(\.id), ["p", "q"])
+        XCTAssertEqual(list.today.map(\.id), ["y", "x", "a"])
+        XCTAssertEqual(list.today.map(\.position), [0, 1, 2])
+        XCTAssertEqual(list.tab(id: "x")?.section, .today)
     }
 
     func testRemoveReturnsTheTabAndRenumbers() {

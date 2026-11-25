@@ -27,6 +27,14 @@ final class WindowState: ObservableObject {
     /// Set once the window is closing or the app is quitting: browsers closing after
     /// that must not change the saved session.
     private(set) var isShuttingDown = false
+    /// When each tab last asked for a new tab (one tab per user action, see onWantsNewTab).
+    private var lastNewTabRequest: [String: Date] = [:]
+    /// A background tab being closed (it was selected first, see closeTab) and the tab
+    /// to go back to once it has closed.
+    private var closingBackgroundTab: (id: String, returnTo: String)?
+
+    /// A page may ask for at most one new tab in this time (one per user action).
+    static let newTabRequestInterval: TimeInterval = 0.5
 
     /// The selected tab changed (nil: no tabs left); the window shows its view.
     var onSelectionChange: ((TabViewModel?) -> Void)?
@@ -72,8 +80,10 @@ final class WindowState: ObservableObject {
 
     // MARK: Opening, selecting, closing
 
+    /// Opens a tab (none once the window is shutting down: returns nil).
     @discardableResult
-    func newTab(url: URL? = nil, after afterID: String? = nil, select shouldSelect: Bool = true) -> TabViewModel {
+    func newTab(url: URL? = nil, after afterID: String? = nil, select shouldSelect: Bool = true) -> TabViewModel? {
+        guard !isShuttingDown else { return nil }
         let date = now()
         let record = TabRecord(
             profileID: profileRecord.id, url: url?.absoluteString ?? "about:blank",
@@ -94,11 +104,13 @@ final class WindowState: ObservableObject {
 
     /// ⌘T: a blank tab with the address field focused.
     func newTabForTyping() {
-        newTab()
+        guard newTab() != nil else { return }
         focusAddressField()
     }
 
+    /// Focuses the address field, showing the sidebar if it is hidden.
     func focusAddressField() {
+        sidebarVisible = true
         addressFocusRequest += 1
     }
 
@@ -107,6 +119,9 @@ final class WindowState: ObservableObject {
         if id == selectedID, model.isLoaded { return }
         if let previous = selected, previous.id != id {
             previous.touch(now())
+        }
+        if let closing = closingBackgroundTab, closing.id != id {
+            closingBackgroundTab = nil  // the user moved on
         }
         selectedID = id
         if !model.load(in: profile) {
@@ -123,18 +138,24 @@ final class WindowState: ObservableObject {
 
     /// ⌘W, the × button, middle-click: asks the page first. The tab leaves the sidebar
     /// once its browser has closed. Tabs that never loaded go at once.
+    /// A loaded background tab is selected first (as Chrome does), so a "Leave site?"
+    /// dialog appears over it; once it has closed, the previous tab is selected again.
     func closeTab(_ id: String) {
         guard let model = models[id] else { return }
-        if let tab = model.tab, !tab.isClosed {
-            tab.requestClose()
-        } else {
+        guard let tab = model.tab, !tab.isClosed else {
             remove(model)
+            return
         }
+        if let previous = selectedID, previous != id {
+            select(id)
+            closingBackgroundTab = (id: id, returnTo: previous)
+        }
+        tab.requestClose()
     }
 
     /// ⌘⇧T
     func reopenClosedTab() {
-        guard var record = closedTabs.pop() else { return }
+        guard !isShuttingDown, var record = closedTabs.pop() else { return }
         record.id = TabRecord.newID()
         record.lastActive = now()
         let model = TabViewModel(record: record)
@@ -166,7 +187,8 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
-    /// Drag and drop onto a tab: `id` takes `targetID`'s place (in its section).
+    /// Drag and drop onto a tab: puts the tab just before the target (in its section).
+    /// Dropping a tab onto the tab right below it changes nothing.
     func moveTab(_ id: String, before targetID: String) {
         guard id != targetID, let source = list.tab(id: id), let target = list.tab(id: targetID) else { return }
         let sameSectionAbove = source.section == target.section && source.position < target.position
@@ -259,8 +281,22 @@ final class WindowState: ObservableObject {
             self?.browserDidClose(model)
         }
         model.onWantsNewTab = { [weak self] model, url, background in
-            self?.newTab(url: url, after: model.id, select: !background)
+            self?.openRequestedTab(url: url, from: model, background: background)
         }
+    }
+
+    /// A page asked for a new tab: next to it (top of Today for a pinned tab). At most
+    /// one per `newTabRequestInterval` per tab, so one click never opens several tabs.
+    private func openRequestedTab(url: URL, from opener: TabViewModel, background: Bool) {
+        guard !isShuttingDown, models[opener.id] != nil else { return }
+        let date = now()
+        if let last = lastNewTabRequest[opener.id],
+           date.timeIntervalSince(last) < Self.newTabRequestInterval, date >= last {
+            NSLog("Usun: ignored a second new-tab request from one tab: %@", url.absoluteString)
+            return
+        }
+        lastNewTabRequest[opener.id] = date
+        newTab(url: url, after: opener.id, select: !background)
     }
 
     private func browserDidClose(_ model: TabViewModel) {
@@ -271,20 +307,36 @@ final class WindowState: ObservableObject {
     private func remove(_ model: TabViewModel) {
         guard models[model.id] != nil else { return }
         let wasSelected = selectedID == model.id
-        let next = wasSelected ? list.selectionAfterRemoving(id: model.id) : nil
+        var next = wasSelected ? list.selectionAfterRemoving(id: model.id) : nil
+        if let closing = closingBackgroundTab, closing.id == model.id {
+            closingBackgroundTab = nil
+            if wasSelected, models[closing.returnTo] != nil { next = closing.returnTo }
+        }
         list.remove(id: model.id)
         closedTabs.push(model.record)
         models[model.id] = nil
+        lastNewTabRequest[model.id] = nil
         if wasSelected {
             selectedID = nil
             selectedSink = nil
-            if let next {
-                select(next)
-            } else {
-                onSelectionChange?(nil)
+            // Usually called from CEF's close callback (OnBeforeClose): select the next
+            // tab, which may create a browser, on the next run-loop turn instead.
+            DispatchQueue.main.async { [weak self] in
+                self?.selectAfterRemoval(next)
             }
         }
         scheduleSave()
+    }
+
+    /// Selects `next` unless the window changed meanwhile: something else got selected,
+    /// the window is closing, or `next` is gone too (then the first tab, if any).
+    private func selectAfterRemoval(_ next: String?) {
+        guard selectedID == nil, !isShuttingDown else { return }
+        if let id = next.flatMap({ models[$0] != nil ? $0 : nil }) ?? list.all.first?.id {
+            select(id)
+        } else {
+            onSelectionChange?(nil)
+        }
     }
 
     private func scheduleSave() {
