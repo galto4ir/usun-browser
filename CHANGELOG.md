@@ -46,6 +46,24 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   Profile's icon sits in the selection pill.
 - Smoke: the profiles run makes its second Profile light and checks the window's
   appearance before and after the switch, and after the relaunch.
+- Arc's sidebar layout: the address pill, the favorites grid (four rounded tiles to a
+  row, the selected one in the selection pill; a click selects the tab), a small Profile
+  label row (icon and name; "…" on hover and a right-click give Edit and Delete Profile),
+  Pinned with its folders, the divider with Clear, "+ New Tab", then Today. The big title
+  row is gone. Rows are 32 pt, Inter 13.5 medium.
+- Pinned folders: a folder row (folder icon, filled while open) opens and closes with a
+  click, and that is saved; children are indented 14 pt per level; an open empty folder
+  shows "Empty". Dragging a tab onto a tab inside a folder puts it there.
+- The window now saves folders and favorites with the tabs, so imported folders, their
+  open or closed state and favorites survive a relaunch (before, the tabs were restored
+  without their folders).
+- Site icons: tabs that haven't loaded show the icon saved for their site; live icons
+  are saved (PNG, at most 64 × 64, http and https only) as pages load.
+- The sliding copy of a neighbour's sidebar during a Profile switch has the same layout
+  (favorites as tiles, folders open or closed as saved, saved site icons).
+- Smoke: a relaunch after the import run (import-check) finds the imported favorite, the
+  folder tree, the folder the first run closed still closed, and the saved icon of a tab
+  that hasn't loaded.
 
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 

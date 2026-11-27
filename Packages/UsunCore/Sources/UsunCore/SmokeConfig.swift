@@ -4,7 +4,7 @@ import Foundation
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
 /// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check,
-/// devtools, devtools-dock, command-bar, blocking, import or bench; default page),
+/// devtools, devtools-dock, command-bar, blocking, import, import-check or bench; default page),
 /// USUN_SMOKE_HOLD (seconds to stay open after writing the result, default 0).
 /// The import scenario also reads USUN_SMOKE_IMPORT_ROOT (a made-up stand-in for
 /// ~/Library/Application Support) and USUN_SMOKE_IMPORT_PASSWORD (its Safe Storage password).
@@ -50,6 +50,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// tabs, bookmark, history entry and decrypted cookie (in that profile only); pass
         /// when the window shows that profile and its pinned tab's title is `expectedTitle`.
         case importBrowser = "import"
+        /// Run on the data folder of an import run: the window comes back on the imported
+        /// profile with its favorite, its Pinned folders (the inner one closed, as the import
+        /// run left it) and the saved site icon of a tab that hasn't loaded; pass when the
+        /// selected favorite's title is `expectedTitle`.
+        case importCheck = "import-check"
         /// Load `url`, then open tab-two.html in 19 more tabs, each selected so it loads;
         /// pass when all 20 have finished loading (`elapsedMs` is the time for all of them).
         case bench

@@ -32,7 +32,12 @@ enum Theme {
     /// The top row shared with the traffic lights (their centre is 16 pt down); the
     /// sidebar panel starts below it.
     static let titlebarRowHeight: CGFloat = 32
-    static let tabRowHeight: CGFloat = 34
+    static let tabRowHeight: CGFloat = 32
+    /// Tab and folder rows: Inter 13.5 medium, as in Arc.
+    static let rowFont = Font.custom("Inter", size: 13.5).weight(.medium)
+    /// The favorites grid's tiles.
+    static let favoriteColumns = 4
+    static let favoriteTileHeight: CGFloat = 48
     static let rowRadius: CGFloat = 10
     /// The command bar's line between the field and the results.
     static let hairline = Color.white.opacity(0.08)

@@ -2,13 +2,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UsunCore
 
-/// A profile's sidebar inside the panel: its title row, the address pill, Pinned and
-/// Today tabs, New Tab.
+/// A profile's sidebar, laid out as in Arc: the address pill, the favorites grid, the
+/// small profile label row, Pinned (tabs and folders), a divider, New Tab, then Today.
 struct SidebarView: View {
     @ObservedObject var state: WindowState
-    /// The shown profile (its current name, icon and color).
+    /// The shown profile (its current name, icon and theme).
     let profile: ProfileRecord
+    let canDeleteProfile: Bool
     let onEditProfile: () -> Void
+    let onDeleteProfile: () -> Void
 
     @State private var renamingID: String?
     @Namespace private var selectionPill
@@ -25,27 +27,46 @@ struct SidebarView: View {
     }
 
     var body: some View {
+        let pinnedRows = PinnedRow.rows(state.list.pinnedTree)
         VStack(alignment: .leading, spacing: 10) {
-            ProfileTitleRow(profile: profile, onEdit: onEditProfile)
-
             AddressPill(url: selected?.url ?? "", blockedCount: selected?.blockedCount ?? 0) { state.requestCommandBar(.editCurrent) }
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 2) {
-                    ForEach(state.list.pinned) { record in
-                        row(record)
+                    if !state.list.favorites.isEmpty {
+                        FavoritesGrid(
+                            favorites: state.list.favorites,
+                            selectedID: state.selectedID,
+                            model: { state.model($0) },
+                            onSelect: { state.select($0) }
+                        )
+                        .padding(.bottom, 8)
+                    }
+                    ProfileLabelRow(profile: profile, actions: ProfileLabelRow.Actions(
+                        canDelete: canDeleteProfile, onEdit: onEditProfile, onDelete: onDeleteProfile
+                    ))
+                    ForEach(pinnedRows) { row in
+                        pinnedRow(row)
                     }
                     TodayDivider(showsClear: !state.list.today.isEmpty) { state.clearToday() }
-                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: nil, section: .pinned))
-                    ForEach(state.list.today) { record in
-                        row(record)
-                    }
+                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .endOf(.pinned)))
                     NewTabRow { state.requestCommandBar(.newTab) }
-                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: nil, section: .today))
+                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .topOfToday))
+                    ForEach(state.list.today) { record in
+                        row(record, depth: 0)
+                    }
+                    // Below the last Today tab: dropping here moves a tab to the end of Today.
+                    Color.clear
+                        .frame(height: 40)
+                        .contentShape(Rectangle())
+                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .endOf(.today)))
                 }
                 // The selection pill glides to the new row; rows open, close and move.
                 .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: state.selectedID)
-                .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: state.list.all.map(\.id))
+                .animation(
+                    reduceMotion ? Theme.crossFade : Theme.spring,
+                    value: state.list.favorites.map(\.id) + pinnedRows.map(\.id) + state.list.today.map(\.id)
+                )
             }
         }
         .padding(.horizontal, 8)
@@ -55,7 +76,21 @@ struct SidebarView: View {
     }
 
     @ViewBuilder
-    private func row(_ record: TabRecord) -> some View {
+    private func pinnedRow(_ pinned: PinnedRow) -> some View {
+        switch pinned {
+        case .tab(let record, let depth):
+            row(record, depth: depth)
+        case .folder(let folder, let depth):
+            FolderRow(folder: folder, depth: depth) { state.toggleFolder(folder.id) }
+                .transition(rowTransition)
+        case .empty(_, let depth):
+            EmptyFolderRow(depth: depth)
+                .transition(rowTransition)
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ record: TabRecord, depth: Int) -> some View {
         if let model = state.model(record.id) {
             TabRowView(
                 model: model,
@@ -72,7 +107,8 @@ struct SidebarView: View {
                     renamingID = nil
                 }
             )
-            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: record.id, section: record.section))
+            .padding(.leading, PinnedRow.indent(depth))
+            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .before(record.id)))
             .transition(rowTransition)
         }
     }
@@ -133,40 +169,6 @@ struct NavButton: View {
         .disabled(!enabled)
         .help(help)
         .onHover { hovering = $0 }
-    }
-}
-
-/// The profile's icon and name above the address field, with an edit button (⌘,).
-struct ProfileTitleRow: View {
-    let profile: ProfileRecord
-    let onEdit: () -> Void
-
-    @State private var hovering = false
-    @Environment(\.themePalette) private var palette
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ProfileIconView(profile: profile, size: 15)
-            Text(profile.name)
-                .font(Theme.ui(13, .semibold))
-                .foregroundColor(palette.primaryText.color)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            Button(action: onEdit) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 12))
-                    .frame(width: 24, height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(hovering ? palette.hover.color : .clear)
-                    )
-            }
-            .buttonStyle(.plain)
-            .foregroundColor(palette.secondaryText.color)
-            .help("Edit Profile (⌘,)")
-            .onHover { hovering = $0 }
-        }
-        .padding(.horizontal, 6)
     }
 }
 
@@ -277,7 +279,7 @@ private struct TabRowView: View {
                 .help("Close Tab (⌘W)")
             }
         }
-        .font(Theme.ui(13))
+        .font(Theme.rowFont)
         .padding(.horizontal, 10)
         .frame(height: Theme.tabRowHeight)
         .background {
@@ -398,7 +400,7 @@ struct NewTabLabel: View {
             Text("New Tab")
             Spacer(minLength: 0)
         }
-        .font(Theme.ui(13))
+        .font(Theme.rowFont)
         .foregroundColor(hovering ? palette.primaryText.color : palette.secondaryText.color)
         .padding(.horizontal, 10)
         .frame(height: Theme.tabRowHeight)
@@ -406,12 +408,18 @@ struct NewTabLabel: View {
     }
 }
 
-/// Drops a dragged tab (its id as text) before `target`, or at the end of `section`.
+/// Drops a dragged tab (its id as text): before a tab, at the end of Pinned's top level
+/// or of Today, or at the top of Today ("New Tab").
 private struct TabDropDelegate: DropDelegate {
+    enum Target {
+        case before(String)
+        // Qualified: SwiftUI (macOS 15) has its own TabSection.
+        case endOf(UsunCore.TabSection)
+        case topOfToday
+    }
+
     let state: WindowState
-    let target: String?
-    // Qualified: SwiftUI (macOS 15) has its own TabSection.
-    let section: UsunCore.TabSection
+    let target: Target
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         DropProposal(operation: .move)
@@ -424,10 +432,10 @@ private struct TabDropDelegate: DropDelegate {
         provider.loadObject(ofClass: NSString.self) { object, _ in
             guard let id = (object as? NSString).map(String.init) else { return }
             DispatchQueue.main.async {
-                if let target {
-                    state.moveTab(id, before: target)
-                } else {
-                    state.moveTab(id, toEndOf: section)
+                switch target {
+                case .before(let targetID): state.moveTab(id, before: targetID)
+                case .endOf(let section): state.moveTab(id, toEndOf: section)
+                case .topOfToday: state.moveTabToTopOfToday(id)
                 }
             }
         }

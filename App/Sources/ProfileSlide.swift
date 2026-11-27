@@ -80,23 +80,35 @@ final class ProfileSlide: ObservableObject {
     }
 
     /// A still picture of `id`'s sidebar for sliding: its live tabs if the window has
-    /// shown it, else its saved tabs (read once per slide).
+    /// shown it, else its saved tabs and folders, with their saved site icons (read once
+    /// per slide).
     func peek(_ id: String) -> SidebarPeek.Snapshot {
         let profile = session.profiles.profile(id) ?? session.currentProfile
         if let state = session.states[id] {
             return SidebarPeek.Snapshot(
-                profile: profile, pinned: state.list.pinned, today: state.list.today,
-                selectedID: state.selectedID, favicons: state.models.compactMapValues(\.favicon)
+                profile: profile, favorites: state.list.favorites, pinnedTree: state.list.pinnedTree,
+                today: state.list.today, selectedID: state.selectedID,
+                favicons: state.models.compactMapValues(\.favicon)
             )
         }
         if let cached = peekCache[id], cached.profile == profile { return cached }
-        var snapshot = SidebarPeek.Snapshot(profile: profile, pinned: [], today: [], selectedID: nil, favicons: [:])
-        if session.isSaved, let tabs = try? session.profiles.store.openTabs(profileID: id) {
-            let list = TabList(tabs)
-            snapshot.pinned = list.pinned
+        var snapshot = SidebarPeek.Snapshot(
+            profile: profile, favorites: [], pinnedTree: [], today: [], selectedID: nil, favicons: [:]
+        )
+        let store = session.profiles.store
+        if session.isSaved, let tabs = try? store.openTabs(profileID: id) {
+            let list = TabList(tabs, folders: (try? store.folders(profileID: id)) ?? [])
+            snapshot.favorites = list.favorites
+            snapshot.pinnedTree = list.pinnedTree
             snapshot.today = list.today
-            snapshot.selectedID = ((try? session.profiles.store.setting(SettingKey.selectedTab(profileID: id))) ?? nil)
+            snapshot.selectedID = ((try? store.setting(SettingKey.selectedTab(profileID: id))) ?? nil)
                 ?? list.all.first?.id
+            let favicons = session.profiles.favicons
+            for tab in list.all {
+                if let data = favicons.pngData(forURL: tab.url, profileID: id), let image = NSImage(data: data) {
+                    snapshot.favicons[tab.id] = image
+                }
+            }
         }
         peekCache[id] = snapshot
         return snapshot

@@ -95,6 +95,12 @@ final class SmokeConfigTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .importBrowser)
     }
 
+    func testParsesImportCheckScenario() throws {
+        var env = full
+        env["USUN_SMOKE_SCENARIO"] = "import-check"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .importCheck)
+    }
+
     func testParsesBlockingScenario() throws {
         var env = full
         env["USUN_SMOKE_SCENARIO"] = "blocking"

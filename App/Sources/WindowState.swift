@@ -13,6 +13,8 @@ final class WindowState: ObservableObject {
     let bookmarks: BookmarkStore?
     var resolver: AddressResolver { SearchSettings.shared.resolver }
     private let store: BrowserStore?
+    /// Site icons on disk: tabs that haven't loaded show their saved icon.
+    private let favicons: FaviconCache?
     private let now: () -> Date
 
     @Published private(set) var list: TabList
@@ -46,7 +48,9 @@ final class WindowState: ObservableObject {
         store: BrowserStore?,
         history: HistoryStore? = nil,
         bookmarks: BookmarkStore? = nil,
+        favicons: FaviconCache? = nil,
         restoredTabs: [TabRecord] = [],
+        restoredFolders: [FolderRecord] = [],
         selectedID: String? = nil,
         now: @escaping () -> Date = Date.init
     ) {
@@ -55,12 +59,13 @@ final class WindowState: ObservableObject {
         self.store = store
         self.history = history
         self.bookmarks = bookmarks
+        self.favicons = favicons
         self.now = now
-        let list = TabList(restoredTabs)
+        let list = TabList(restoredTabs, folders: restoredFolders)
         self.list = list
         initialSelection = selectedID.flatMap { list.contains(id: $0) ? $0 : nil } ?? list.all.first?.id
         for record in list.all {
-            register(TabViewModel(record: record))
+            register(makeModel(record))
         }
     }
 
@@ -92,7 +97,7 @@ final class WindowState: ObservableObject {
             profileID: profileRecord.id, url: url?.absoluteString ?? "about:blank",
             lastActive: date, created: date
         )
-        let model = TabViewModel(record: record)
+        let model = makeModel(record)
         register(model)
         list.add(record, after: afterID)
         if shouldSelect {
@@ -172,7 +177,7 @@ final class WindowState: ObservableObject {
         guard !isShuttingDown, var record = closedTabs.pop() else { return }
         record.id = TabRecord.newID()
         record.lastActive = now()
-        let model = TabViewModel(record: record)
+        let model = makeModel(record)
         register(model)
         list.add(record)
         select(model.id)
@@ -201,7 +206,7 @@ final class WindowState: ObservableObject {
         var reopened = record
         reopened.id = TabRecord.newID()
         reopened.lastActive = now()
-        let model = TabViewModel(record: reopened)
+        let model = makeModel(reopened)
         register(model)
         list.add(reopened)
         select(model.id)
@@ -230,20 +235,48 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
-    /// Drag and drop onto a tab: puts the tab just before the target (in its section).
-    /// Dropping a tab onto the tab right below it changes nothing.
+    /// Drag and drop onto a tab: puts the tab just before the target (in its section, and
+    /// in Pinned in the target's folder). Dropping a tab onto the tab right below it
+    /// changes nothing.
     func moveTab(_ id: String, before targetID: String) {
         guard id != targetID, let source = list.tab(id: id), let target = list.tab(id: targetID) else { return }
-        let sameSectionAbove = source.section == target.section && source.position < target.position
-        list.move(id: id, to: target.section, index: sameSectionAbove ? target.position - 1 : target.position)
+        if target.section == .pinned {
+            let siblings = list.items(inFolder: target.folderID)
+            guard var index = siblings.firstIndex(of: .tab(targetID)) else { return }
+            if let sourceIndex = siblings.firstIndex(of: .tab(id)), sourceIndex < index { index -= 1 }
+            list.moveTab(id: id, toFolder: target.folderID, index: index)
+        } else {
+            let sameSectionAbove = source.section == target.section && source.position < target.position
+            list.move(id: id, to: target.section, index: sameSectionAbove ? target.position - 1 : target.position)
+        }
         scheduleSave()
     }
 
-    /// Drag and drop below the last tab of a section.
+    /// Drag and drop below the last tab of a section (for Pinned: its top level).
     func moveTab(_ id: String, toEndOf section: TabSection) {
         guard let source = list.tab(id: id) else { return }
-        let count = section == .pinned ? list.pinned.count : list.today.count
-        list.move(id: id, to: section, index: source.section == section ? count - 1 : count)
+        if section == .pinned {
+            let siblings = list.items(inFolder: nil)
+            let isThere = siblings.contains(.tab(id))
+            list.moveTab(id: id, toFolder: nil, index: isThere ? siblings.count - 1 : siblings.count)
+        } else {
+            let count = section == .favorite ? list.favorites.count : list.today.count
+            list.move(id: id, to: section, index: source.section == section ? count - 1 : count)
+        }
+        scheduleSave()
+    }
+
+    /// Drag and drop onto "New Tab", just above Today: the tab goes to the top of Today.
+    func moveTabToTopOfToday(_ id: String) {
+        guard list.contains(id: id) else { return }
+        list.move(id: id, to: .today, index: 0)
+        scheduleSave()
+    }
+
+    /// A click on a folder row opens or closes it; that is saved.
+    func toggleFolder(_ id: String) {
+        guard list.folder(id: id) != nil else { return }
+        list.toggleFolder(id: id)
         scheduleSave()
     }
 
@@ -288,13 +321,13 @@ final class WindowState: ObservableObject {
 
     // MARK: Saving and archiving
 
-    /// Writes the tabs and selection now (on quit, on window close, or 1 s after a change).
+    /// Writes the tabs, folders and selection now (on quit, on window close, or 1 s after a change).
     func saveNow() {
         saveWork?.cancel()
         saveWork = nil
         guard let store, !isShuttingDown else { return }
         do {
-            try store.replaceOpenTabs(profileID: profileRecord.id, with: list.all)
+            try store.replaceOpenTabs(profileID: profileRecord.id, with: list.all, folders: list.folders)
             try store.setSetting(SettingKey.selectedTab(profileID: profileRecord.id), to: selectedID)
         } catch {
             NSLog("Usun: could not save tabs: %@", "\(error)")
@@ -390,6 +423,10 @@ final class WindowState: ObservableObject {
     }
 
     // MARK: Private
+
+    private func makeModel(_ record: TabRecord) -> TabViewModel {
+        TabViewModel(record: record, favicons: favicons)
+    }
 
     private func register(_ model: TabViewModel) {
         models[model.id] = model

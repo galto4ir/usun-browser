@@ -49,6 +49,9 @@ final class SmokeRunner {
         if config.scenario == .sessionCheck, let problem = restoredSessionProblem() {
             return fail(problem)
         }
+        if config.scenario == .importCheck, let problem = restoredImportProblem() {
+            return fail(problem)
+        }
         if config.scenario == .profilesCheck {
             if let problem = restoredProfilesProblem() { return fail(problem) }
             checkCookies()
@@ -103,6 +106,8 @@ final class SmokeRunner {
             checkBenchStep(selected)
         case .importBrowser:
             checkImportStep(selected, title: title, onFirstProfile: onFirstProfile)
+        case .importCheck:
+            if selected.id == state.list.favorites.first?.id, title == config.expectedTitle { finish(ok: true) }
         }
     }
 
@@ -350,7 +355,15 @@ final class SmokeRunner {
             guard let id = importedProfileID else { return }
             guard session.switchTo(id) else { return fail("could not switch to the imported profile") }
             guard let favorite = state.list.favorites.first else { return fail("the imported profile shows no favorite") }
+            // The window's own tab list has the folders too (it saves them on quit).
+            let tree = Self.describe(state.list.pinnedTree)
+            guard tree == Self.importedTree else { return fail("the window shows Pinned as \(tree)") }
             state.select(favorite.id)
+            // Closed in this run, it must come back closed (import-check).
+            guard let inner = state.list.folders.first(where: { $0.title == "Smoke Inner" }), inner.isOpen else {
+                return fail("the imported folder “Smoke Inner” is missing or closed")
+            }
+            state.toggleFolder(inner.id)
         case 2:
             guard !onFirstProfile, selected.id == state.list.favorites.first?.id, title == config.expectedTitle else { return }
             finish(ok: true)
@@ -382,16 +395,8 @@ final class SmokeRunner {
         }
         // The Arc profile's favorite in Favorites; Pinned with its folders; Today.
         let list = TabList((try? store.openTabs(profileID: id)) ?? [], folders: (try? store.folders(profileID: id)) ?? [])
-        func describe(_ nodes: [PinnedNode]) -> String {
-            nodes.map { node -> String in
-                switch node {
-                case .tab(let tab): return tab.url.hasPrefix("file:") ? (tab.url as NSString).lastPathComponent : tab.url
-                case .folder(let folder, let children): return "\(folder.title)[\(describe(children))]"
-                }
-            }.joined(separator: ", ")
-        }
-        let tree = describe(list.pinnedTree)
-        let expectedTree = "smoke.html, Smoke Folder[https://icon.usun.test/, Smoke Inner[https://inner.usun.test/]]"
+        let tree = Self.describe(list.pinnedTree)
+        let expectedTree = Self.importedTree
         if list.favorites.count != 1 || !(list.favorites.first?.url.hasSuffix("/smoke.html?favorite") ?? false)
             || tree != expectedTree
             || list.today.count != 1 || !(list.today.first?.url.hasSuffix("/" + Self.secondPageName) ?? false) {
@@ -461,6 +466,46 @@ final class SmokeRunner {
                 }
             }
         }
+    }
+
+    /// The imported profile's Pinned section, as `describe` writes it.
+    static let importedTree = "smoke.html, Smoke Folder[https://icon.usun.test/, Smoke Inner[https://inner.usun.test/]]"
+
+    /// A Pinned tree in one line: file pages by name, folders with their children in [].
+    static func describe(_ nodes: [PinnedNode]) -> String {
+        nodes.map { node -> String in
+            switch node {
+            case .tab(let tab): return tab.url.hasPrefix("file:") ? (tab.url as NSString).lastPathComponent : tab.url
+            case .folder(let folder, let children): return "\(folder.title)[\(describe(children))]"
+            }
+        }.joined(separator: ", ")
+    }
+
+    /// import-check: the window is back on the imported profile with its favorite selected,
+    /// its folders as the import run saved them (the inner one closed), and the tab that
+    /// hasn't loaded shows its saved site icon.
+    private func restoredImportProblem() -> String? {
+        guard state.profileRecord.id != ProfileRecord.firstProfile.id else {
+            return "the main window shows profile 1, not the imported profile"
+        }
+        let list = state.list
+        guard list.favorites.count == 1, let favorite = list.favorites.first,
+              favorite.url.hasSuffix("/smoke.html?favorite") else {
+            return "the restored favorites are \(list.favorites.map(\.url))"
+        }
+        guard state.selectedID == favorite.id else { return "the favorite is not selected" }
+        let tree = Self.describe(list.pinnedTree)
+        guard tree == Self.importedTree else { return "the restored Pinned is \(tree), not \(Self.importedTree)" }
+        let open = Dictionary(uniqueKeysWithValues: list.folders.map { ($0.title, $0.isOpen) })
+        guard open["Smoke Folder"] == true, open["Smoke Inner"] == false else {
+            return "the restored folders' open states are \(open)"
+        }
+        guard let iconTab = list.pinned.first(where: { $0.url == "https://icon.usun.test/" }),
+              let model = state.model(iconTab.id) else { return "the icon.usun.test tab is missing" }
+        guard !model.isLoaded, model.favicon != nil else {
+            return "the unloaded icon.usun.test tab \(model.isLoaded ? "loaded" : "shows no saved site icon")"
+        }
+        return nil
     }
 
     private var secondPageURL: URL {

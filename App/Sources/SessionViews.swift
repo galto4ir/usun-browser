@@ -57,7 +57,9 @@ struct SessionSidebar: View {
                     SidebarView(
                         state: session.current,
                         profile: session.currentProfile,
-                        onEditProfile: { onEditProfile(session.current.profileRecord.id) }
+                        canDeleteProfile: session.profiles.profiles.count > 1,
+                        onEditProfile: { onEditProfile(session.current.profileRecord.id) },
+                        onDeleteProfile: { onDeleteProfile(session.current.profileRecord.id) }
                     )
                     .environment(\.themePalette, session.currentProfile.palette)
                     .id(session.current.profileRecord.id)

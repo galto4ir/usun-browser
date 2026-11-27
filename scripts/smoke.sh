@@ -21,7 +21,9 @@
 #             tabs (the Arc profile's favorite in Favorites, shown at the end; Pinned with a
 #             folder and a nested folder; Today), Arc's cached icon of one tab by its host,
 #             bookmark, history entry and decrypted cookie (in that profile only); the fake
-#             install's files are left exactly as they were
+#             install's files are left exactly as they were; a relaunch finds the imported
+#             profile again with its favorite, its folders (one closed by the first run) and
+#             the saved icon of a tab that hasn't loaded
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 # SMOKE_IMPORT_PASSWORD gives the "import" run another Safe Storage password than the one
@@ -187,6 +189,9 @@ if want import; then
   USUN_SMOKE_IMPORT_ROOT="$import_src" \
   USUN_SMOKE_IMPORT_PASSWORD="${SMOKE_IMPORT_PASSWORD:-$import_password}" \
     run_app import smoke.html import "Usun Smoke OK" "$WORK/import" "smoke.html?favorite"
+  # Relaunch: the imported profile comes back with its favorite, folders (as the import
+  # run left them) and saved site icons, so the window saved them.
+  run_app import-check smoke.html import-check "Usun Smoke OK" "$WORK/import" "smoke.html?favorite"
   # The importer reads copies: the source must be untouched (no change, no new file).
   if ! cmp -s "$import_cookies" "$WORK/import-cookies-before"; then
     echo "The import changed the source's Cookies file (import)" >&2

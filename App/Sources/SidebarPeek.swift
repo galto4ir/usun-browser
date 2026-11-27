@@ -2,14 +2,18 @@ import AppKit
 import SwiftUI
 import UsunCore
 
-/// A still copy of a profile's sidebar, laid out like SidebarView, that slides in beside
-/// the shown one during a profile switch. It takes no input and focuses nothing.
+/// A still copy of a profile's sidebar, laid out like SidebarView (favorites as tiles,
+/// the profile label row, Pinned with its folders open or closed as saved, the divider,
+/// New Tab, Today), that slides in beside the shown one during a profile switch. It takes
+/// no input and focuses nothing.
 struct SidebarPeek: View {
     struct Snapshot {
         var profile: ProfileRecord
-        var pinned: [TabRecord]
+        var favorites: [TabRecord]
+        var pinnedTree: [PinnedNode]
         var today: [TabRecord]
         var selectedID: String?
+        /// Icons by tab id (live, or saved for the tab's site).
         var favicons: [String: NSImage]
     }
 
@@ -18,8 +22,6 @@ struct SidebarPeek: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ProfileTitleRow(profile: snapshot.profile, onEdit: {})
-
             Text("Search or enter address")
                 .font(Theme.ui(13))
                 .foregroundColor(palette.secondaryText.color)
@@ -30,10 +32,21 @@ struct SidebarPeek: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(palette.addressFill(hovering: false).color))
 
             VStack(spacing: 2) {
-                ForEach(snapshot.pinned) { row($0) }
+                if !snapshot.favorites.isEmpty {
+                    FavoritesGrid(favorites: snapshot.favorites, selectedID: snapshot.selectedID, icons: snapshot.favicons)
+                        .padding(.bottom, 8)
+                }
+                ProfileLabelRow(profile: snapshot.profile)
+                ForEach(PinnedRow.rows(snapshot.pinnedTree)) { pinned in
+                    switch pinned {
+                    case .tab(let record, let depth): row(record).padding(.leading, PinnedRow.indent(depth))
+                    case .folder(let folder, let depth): FolderRow(folder: folder, depth: depth)
+                    case .empty(_, let depth): EmptyFolderRow(depth: depth)
+                    }
+                }
                 TodayDivider(showsClear: !snapshot.today.isEmpty) {}
-                ForEach(snapshot.today) { row($0) }
                 NewTabLabel()
+                ForEach(snapshot.today) { row($0) }
             }
             Spacer(minLength: 0)
         }
@@ -61,7 +74,7 @@ struct SidebarPeek: View {
                 .foregroundColor(palette.primaryText.color)
             Spacer(minLength: 0)
         }
-        .font(Theme.ui(13))
+        .font(Theme.rowFont)
         .padding(.horizontal, 10)
         .frame(height: Theme.tabRowHeight)
         .background {
