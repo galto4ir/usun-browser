@@ -16,6 +16,7 @@ enum CommandBarCommandID {
     static let archiveTab = "archive-tab"
     static let bookmark = "bookmark"
     static let clearHistory = "clear-history"
+    static let siteBlocking = "site-blocking"
 }
 
 /// How one result row looks.
@@ -174,6 +175,7 @@ final class CommandBarModel: ObservableObject {
         case CommandBarCommandID.archiveTab: "archivebox"
         case CommandBarCommandID.bookmark: "bookmark"
         case CommandBarCommandID.clearHistory: "clock.arrow.circlepath"
+        case CommandBarCommandID.siteBlocking: "shield.lefthalf.filled"
         default: "command"
         }
     }

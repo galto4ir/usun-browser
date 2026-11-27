@@ -20,6 +20,7 @@ enum MainMenu {
         let searchItem = NSMenuItem(title: "Search Engine", action: nil, keyEquivalent: "")
         searchItem.submenu = search
         app.addItem(searchItem)
+        app.addItem(item("Block Ads and Trackers", #selector(AppDelegate.usunToggleContentBlocking(_:)), ""))
         app.addItem(.separator())
         app.addItem(item("Hide Usun Browser", #selector(NSApplication.hide(_:)), "h"))
         app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
@@ -80,6 +81,8 @@ enum MainMenu {
 
         let bookmarks = submenu(in: main, title: "Bookmarks")
         bookmarks.addItem(item("Bookmark This Page", #selector(BrowserWindowController.usunToggleBookmark(_:)), "b", [.command, .shift]))
+        bookmarks.addItem(.separator())
+        bookmarks.addItem(item("Allow Ads on This Site", #selector(BrowserWindowController.usunToggleSiteBlocking(_:)), ""))
 
         let tab = submenu(in: main, title: "Tab")
         tab.addItem(item("Select Next Tab", #selector(BrowserWindowController.usunNextTab(_:)), "}"))

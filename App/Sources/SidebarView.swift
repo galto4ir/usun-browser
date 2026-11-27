@@ -28,7 +28,7 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 10) {
             ProfileTitleRow(profile: profile, onEdit: onEditProfile)
 
-            AddressPill(url: selected?.url ?? "") { state.requestCommandBar(.editCurrent) }
+            AddressPill(url: selected?.url ?? "", blockedCount: selected?.blockedCount ?? 0) { state.requestCommandBar(.editCurrent) }
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 2) {
@@ -173,6 +173,8 @@ struct ProfileTitleRow: View {
 /// placeholder for a new tab. Clicking it opens the command bar to edit it (⌘L), as in Arc.
 struct AddressPill: View {
     let url: String
+    /// Requests blocked on the page; above 0 shows the shield.
+    let blockedCount: Int
     let onEdit: () -> Void
 
     @State private var hovering = false
@@ -188,6 +190,15 @@ struct AddressPill: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 0)
+                if blockedCount > 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "shield.lefthalf.filled")
+                        Text("\(blockedCount)")
+                    }
+                    .font(Theme.ui(11, .medium))
+                    .foregroundColor(Theme.muted)
+                    .help("\(blockedCount) ads and trackers blocked on this page")
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)

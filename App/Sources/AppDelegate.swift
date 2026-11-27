@@ -59,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         DevToolsSettings.shared.load(from: opened.store)
         SearchSettings.shared.load(from: opened.store)
+        // Before any tab exists: the engine must know the list and settings first.
+        ContentBlockingSettings.shared.load(from: opened.store)
         do {
             try opened.store.history.prune(before: Date().addingTimeInterval(-HistoryStore.retention))
         } catch {
@@ -202,6 +204,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         SearchSettings.shared.choose(SearchEngine.allCases[sender.tag])
     }
 
+    /// App menu › Block Ads and Trackers: on or off everywhere; reloads the key window's
+    /// page so the change shows.
+    @objc func usunToggleContentBlocking(_ sender: Any?) {
+        let settings = ContentBlockingSettings.shared
+        settings.setEnabled(!settings.isEnabled)
+        keyController?.state.selected?.tab?.reload()
+    }
+
     // MARK: Profiles
 
     @objc func usunNewProfile(_ sender: Any?) {
@@ -236,6 +246,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return isDevTools
         case #selector(usunChooseSearchEngine(_:)):
             item.state = SearchEngine.allCases.firstIndex(of: SearchSettings.shared.engine) == item.tag ? .on : .off
+            return true
+        case #selector(usunToggleContentBlocking(_:)):
+            item.state = ContentBlockingSettings.shared.isEnabled ? .on : .off
             return true
         default:
             return true

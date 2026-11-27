@@ -317,6 +317,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             commands.append(CommandBarCommand(id: CommandBarCommandID.archiveTab, title: "Archive Tab",
                                               keywords: ["close"]))
         }
+        if let site = selectedSite {
+            commands.append(CommandBarCommand(id: CommandBarCommandID.siteBlocking, title: siteBlockingTitle(site),
+                                              keywords: ["ads", "trackers", "block", "allow"]))
+        }
         commands.append(CommandBarCommand(id: CommandBarCommandID.clearHistory, title: "Clear History…",
                                           keywords: ["delete", "forget", "erase"]))
         return commands
@@ -389,6 +393,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             if let id = state.selectedID { state.toggleBookmark(id) }
         case CommandBarCommandID.clearHistory:
             confirmClearHistory()
+        case CommandBarCommandID.siteBlocking:
+            usunToggleSiteBlocking(nil)
         default:
             break
         }
@@ -462,6 +468,24 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// ⇧⌘B: bookmarks the selected page, or removes its bookmark.
     @objc func usunToggleBookmark(_ sender: Any?) {
         if let id = state.selectedID { state.toggleBookmark(id) }
+    }
+
+    /// The selected page's site key, if it has one (http/https pages) and blocking is on.
+    private var selectedSite: String? {
+        state.selected.flatMap { ContentBlockingSettings.shared.model.isEnabled ? ContentBlocking.siteKey(forURL: $0.url) : nil }
+    }
+
+    /// The menu item's and command's title for `site`.
+    private func siteBlockingTitle(_ site: String) -> String {
+        ContentBlockingSettings.shared.isAllowed(site: site) ? "Block Ads on \(site)" : "Allow Ads on \(site)"
+    }
+
+    /// "Allow Ads on <site>" / "Block Ads on <site>": then reloads the page so it shows.
+    @objc func usunToggleSiteBlocking(_ sender: Any?) {
+        guard let site = selectedSite else { return }
+        let settings = ContentBlockingSettings.shared
+        settings.setAllowed(!settings.isAllowed(site: site), site: site)
+        state.selected?.tab?.reload()
     }
 
     /// History › Clear History…: asks, then forgets the shown profile's history.
@@ -555,6 +579,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return tab.map { HistoryStore.isRecorded($0.url) } ?? false
         case #selector(usunClearHistory(_:)):
             return window?.attachedSheet == nil
+        case #selector(usunToggleSiteBlocking(_:)):
+            guard let site = selectedSite else {
+                item.title = "Allow Ads on This Site"
+                return false
+            }
+            item.title = siteBlockingTitle(site)
+            return true
         default:
             return true
         }
