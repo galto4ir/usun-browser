@@ -60,12 +60,13 @@ final class ProfileManager: ObservableObject {
         }
     }
 
-    /// Adds a profile at the end of the list.
+    /// Adds a profile at the end of the list, with the new-profile theme unless told otherwise.
     @discardableResult
-    func create(name: String, icon: String, color: String) throws -> ProfileRecord {
+    func create(name: String, icon: String, color: String, theme: ProfileTheme = .newProfile) throws -> ProfileRecord {
         let record = ProfileRecord(
             id: ProfileRecord.newID(), name: name, icon: icon, color: color,
-            position: (profiles.map(\.position).max() ?? -1) + 1
+            position: (profiles.map(\.position).max() ?? -1) + 1,
+            appearance: theme.appearance, intensity: theme.intensity, grain: theme.grain
         )
         try store.insertProfile(record)
         profiles.append(record)

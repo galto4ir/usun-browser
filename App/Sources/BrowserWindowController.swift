@@ -3,10 +3,11 @@ import Combine
 import SwiftUI
 import UsunCore
 
-/// One browser window: frame tinted in the shown profile's color, the sidebar (tabs and
-/// profile icons) on the left and the selected tab's web view inset on the right (or the
-/// "no tabs" / "page crashed" panels). It shows its session's current profile and
-/// rebinds on every switch.
+/// One browser window: a see-through frame in the shown profile's theme (vibrancy, colour
+/// and grain, as in Arc), the sidebar (tabs and profile icons) on the left and the
+/// selected tab's web view in an opaque rounded card on the right (or the "no tabs" /
+/// "page crashed" panels). It shows its session's current profile and rebinds on every
+/// switch; its appearance (light or dark controls and menus) follows that profile's theme.
 final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     let session: WindowSession
     /// How the sidebar moves between profiles (swipe, click, shortcuts).
@@ -34,6 +35,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var titleSink: AnyCancellable?
     private var devToolsSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
+    private var profilesSink: AnyCancellable?
     private weak var boundState: WindowState?
     private var swipeMonitor: Any?
     private let swipe = SidebarSwipeTracker()
@@ -59,8 +61,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         window.title = "Usun Browser"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = Theme.nsBackground
-        window.appearance = NSAppearance(named: .darkAqua)
+        // See-through: the frame is vibrancy under the theme colour (ThemeBackground).
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.minSize = NSSize(width: 640, height: 400)
         window.isReleasedWhenClosed = false
 
@@ -81,6 +84,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
         session.onSwitch = { [weak self] state in self?.bind(state) }
         bind(session.current)
+        // A profile's theme can change while it is shown (Edit Profile, the theme editor).
+        profilesSink = session.profiles.$profiles.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.applyAppearance() }
+        }
         swipe.isInSwipeArea = { [weak self] event in self?.isInSwipeArea(event) ?? false }
         swipe.onBegan = { [weak self] in self?.slide.swipeBegan() }
         swipe.onChanged = { [weak self] distance in self?.slide.swipeChanged(distance) }
@@ -118,9 +125,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         revealEdge.onEnter = { [weak self] in self?.revealSidebarOverPage() }
         revealEdge.isHidden = true
 
+        // The page's card is opaque, whatever shows through the frame around it.
         webContainer.wantsLayer = true
         webContainer.layer?.cornerRadius = 8
         webContainer.layer?.masksToBounds = true
+        webContainer.layer?.backgroundColor = Theme.nsBackground.cgColor
 
         // Order matters: the sidebar sits above the page so it can slide out over it.
         for view in [background, webContainer, sidebar, revealEdge] {
@@ -180,6 +189,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             old.onCommandBarRequest = nil
         }
         boundState = state
+        applyAppearance()
         state.onSelectionChange = { [weak self] model in self?.show(model) }
         state.onCommandBarRequest = { [weak self] mode in self?.showCommandBar(mode) }
         sidebarSink = state.$sidebarVisible.dropFirst().removeDuplicates().sink { [weak self] visible in
@@ -216,6 +226,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let tab = model?.tab
         tabContent.show(page: tab?.view, devTools: tab?.dockedDevToolsView,
                         inspectedPageBounds: tab?.devToolsInspectedPageBounds ?? .zero)
+    }
+
+    /// Light or dark controls, menus and alerts, as the shown profile's theme draws its
+    /// text: `.aqua` under dark text, `.darkAqua` under light text. Usually that is the
+    /// theme's appearance; a colour too mid-toned for it switches the text, and then the
+    /// controls follow the text.
+    private func applyAppearance() {
+        let name: NSAppearance.Name = session.currentProfile.palette.hasLightText ? .darkAqua : .aqua
+        if window?.appearance?.name != name {
+            window?.appearance = NSAppearance(named: name)
+        }
     }
 
     // MARK: Sidebar

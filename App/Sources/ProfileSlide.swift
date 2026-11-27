@@ -5,8 +5,8 @@ import UsunCore
 
 /// How a window's sidebar moves between profiles. The shown profile's sidebar sits at
 /// `position` (a fraction of the sidebar's width: 0 at rest, -1 fully out to the left),
-/// with its neighbours' sidebars right beside it, and the tint blends toward the
-/// neighbour coming in. A swipe drives `position` with the fingers; a click or shortcut
+/// with its neighbours' sidebars right beside it, and the theme colour blends toward
+/// the neighbour coming in. A swipe drives `position` with the fingers; a click or shortcut
 /// springs it. The profile switches once the neighbour has slid fully in, so the swap is
 /// invisible. With Reduce Motion on, nothing slides: the sidebar and tint cross-fade.
 final class ProfileSlide: ObservableObject {
@@ -61,9 +61,22 @@ final class ProfileSlide: ObservableObject {
         Double(min(1, max(0, side == .leading ? position : -position)))
     }
 
-    func color(_ id: String?) -> Color {
-        let hex = id.flatMap { session.profiles.profile($0)?.color } ?? session.currentProfile.color
-        return Color(profileHex: hex)
+    /// The palette of `id` (nil: the shown profile).
+    func palette(_ id: String?) -> ThemePalette {
+        (id.flatMap { session.profiles.profile($0) } ?? session.currentProfile).palette
+    }
+
+    /// The shown profile's palette, blended toward the neighbour's as far as it has come
+    /// in: the window frame and the bars that don't slide (navigation, profile icons).
+    var blendedPalette: ThemePalette {
+        let base = palette(nil)
+        for side in [Side.leading, .trailing] {
+            let weight = self.weight(side)
+            if weight > 0, let id = neighbour(side) {
+                return ThemePalette.mix(base, palette(id), weight)
+            }
+        }
+        return base
     }
 
     /// A still picture of `id`'s sidebar for sliding: its live tabs if the window has

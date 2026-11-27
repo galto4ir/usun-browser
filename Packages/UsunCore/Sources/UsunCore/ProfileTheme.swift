@@ -89,6 +89,21 @@ public struct ThemePalette: Equatable, Sendable {
     public var backgroundOpacity: Double
     /// How opaque the grain is drawn.
     public var grainOpacity: Double
+
+    public init(
+        background: ThemeColor, primaryText: ThemeColor, secondaryText: ThemeColor, tertiaryText: ThemeColor,
+        selection: ThemeColor, hover: ThemeColor, hasLightText: Bool, backgroundOpacity: Double, grainOpacity: Double
+    ) {
+        self.background = background
+        self.primaryText = primaryText
+        self.secondaryText = secondaryText
+        self.tertiaryText = tertiaryText
+        self.selection = selection
+        self.hover = hover
+        self.hasLightText = hasLightText
+        self.backgroundOpacity = backgroundOpacity
+        self.grainOpacity = grainOpacity
+    }
 }
 
 /// How a profile's colour is shown: the appearance of the content over it, how much of the

@@ -13,7 +13,6 @@ enum Theme {
     static let border = Color(hex: 0x1C2547)       // a navy line between the two
     static let foreground = Color(hex: 0xFFFFFF)   // Pure White
     static let muted = Color(hex: 0xA1A9BC)        // Silver Gray
-    static let dim = Color(hex: 0x5B6380)          // disabled controls
     static let red = Color(hex: 0xFF6B6B)
 
     static let astralBlue = Color(hex: 0x00C2FF)
@@ -27,17 +26,15 @@ enum Theme {
         colors: [astralBlue, cosmicViolet, nebulaPurple], startPoint: .leading, endPoint: .trailing
     )
 
-    // Sidebar (Arc-like): one rounded translucent panel; rows are plain until hovered or
-    // selected, the selected one a soft light pill.
+    // Sidebar (Arc-like): rows are plain until hovered or selected, the selected one a
+    // soft light pill. Its colours come from the profile's theme (`themePalette`).
     static let panelRadius: CGFloat = 12
     /// The top row shared with the traffic lights (their centre is 16 pt down); the
     /// sidebar panel starts below it.
     static let titlebarRowHeight: CGFloat = 32
     static let tabRowHeight: CGFloat = 34
     static let rowRadius: CGFloat = 10
-    static let rowText = Color.white.opacity(0.92)
-    static let rowHover = Color.white.opacity(0.06)
-    static let selectionFill = Color.white.opacity(0.12)
+    /// The command bar's line between the field and the results.
     static let hairline = Color.white.opacity(0.08)
 
     /// The one spring for sidebar motion: profile slides, the selection pill, tab rows,
@@ -94,13 +91,59 @@ extension NSColor {
     }
 }
 
-/// Window frame tinted with the profile color (13% at the top, 5% at the bottom, over `panel`).
-struct ProfileBackground: View {
-    let accent: Color
+extension ThemeColor {
+    /// The SwiftUI colour (sRGB, with its alpha).
+    var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha) }
+}
 
-    var body: some View {
-        LinearGradient(colors: [accent.opacity(0.13), accent.opacity(0.05)], startPoint: .top, endPoint: .bottom)
-            .background(Theme.panel)
-            .ignoresSafeArea()
+extension ProfileRecord {
+    /// The colours its sidebar and window frame are drawn with (`ProfileTheme.palette`).
+    var palette: ThemePalette { theme.palette(color: color) }
+}
+
+extension ThemePalette {
+    /// The palette before themes, used where no profile applies.
+    static let fallback = ProfileRecord.firstProfile.palette
+
+    /// `a` moved towards `b` by `amount` (0 is `a`, 1 is `b`), every colour and opacity
+    /// alike. For the frame and bars during a profile slide. The text is light while the
+    /// mix is closer to the profile with light text.
+    static func mix(_ a: ThemePalette, _ b: ThemePalette, _ amount: Double) -> ThemePalette {
+        let t = min(max(amount, 0), 1)
+        if t == 0 { return a }
+        if t == 1 { return b }
+        return ThemePalette(
+            background: ThemeColor.mix(a.background, b.background, t),
+            primaryText: ThemeColor.mix(a.primaryText, b.primaryText, t),
+            secondaryText: ThemeColor.mix(a.secondaryText, b.secondaryText, t),
+            tertiaryText: ThemeColor.mix(a.tertiaryText, b.tertiaryText, t),
+            selection: ThemeColor.mix(a.selection, b.selection, t),
+            hover: ThemeColor.mix(a.hover, b.hover, t),
+            hasLightText: t < 0.5 ? a.hasLightText : b.hasLightText,
+            backgroundOpacity: a.backgroundOpacity + (b.backgroundOpacity - a.backgroundOpacity) * t,
+            grainOpacity: a.grainOpacity + (b.grainOpacity - a.grainOpacity) * t
+        )
+    }
+
+    /// A hairline between sections (the Today divider).
+    var hairline: ThemeColor { primaryText.withAlpha(hasLightText ? 0.10 : 0.12) }
+    /// The address pill's fill (brighter under the pointer).
+    func addressFill(hovering: Bool) -> ThemeColor {
+        hasLightText
+            ? ThemeColor(red: 1, green: 1, blue: 1, alpha: hovering ? 0.13 : 0.08)
+            : ThemeColor(red: 1, green: 1, blue: 1, alpha: hovering ? 0.55 : 0.40)
+    }
+}
+
+/// The shown profile's palette: every sidebar text and fill colour comes from it. Set at
+/// the session level (SessionSidebar), and per sidebar for the ones sliding in.
+private struct ThemePaletteKey: EnvironmentKey {
+    static let defaultValue = ThemePalette.fallback
+}
+
+extension EnvironmentValues {
+    var themePalette: ThemePalette {
+        get { self[ThemePaletteKey.self] }
+        set { self[ThemePaletteKey.self] = newValue }
     }
 }

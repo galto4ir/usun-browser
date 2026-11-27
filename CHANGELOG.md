@@ -33,6 +33,20 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   PNG ≤ 64 KB) goes into the new Profile's site icon cache. Chrome, Brave and Edge
   imports are unchanged.
 
+**App**
+- Each Profile's theme is drawn in the window, as in Arc: the frame and sidebar are
+  vibrancy (the desktop blurred through the window) under the theme colour at 88% and its
+  grain; the page stays in its opaque rounded card. During a Profile slide the colour
+  blends toward the Profile coming in.
+- Sidebar text, icons, the selection pill and hover come from the Profile's palette, so a
+  light theme gets dark text. The window's appearance (menus, alerts, text fields) follows
+  the theme and switches with the Profile. The command bar and the Profile and import
+  sheets keep their dark style.
+- Profile icons that are SF Symbols or a letter are drawn as such (not as text); the shown
+  Profile's icon sits in the selection pill.
+- Smoke: the profiles run makes its second Profile light and checks the window's
+  appearance before and after the switch, and after the relaunch.
+
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 
 **New**

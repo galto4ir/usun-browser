@@ -14,6 +14,7 @@ struct SidebarPeek: View {
     }
 
     let snapshot: Snapshot
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -21,12 +22,12 @@ struct SidebarPeek: View {
 
             Text("Search or enter address")
                 .font(Theme.ui(13))
-                .foregroundColor(Theme.muted.opacity(0.6))
+                .foregroundColor(palette.secondaryText.color)
                 .lineLimit(1)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(palette.addressFill(hovering: false).color))
 
             VStack(spacing: 2) {
                 ForEach(snapshot.pinned) { row($0) }
@@ -50,14 +51,14 @@ struct SidebarPeek: View {
                 if let favicon = snapshot.favicons[record.id] {
                     Image(nsImage: favicon).resizable().interpolation(.high)
                 } else {
-                    Image(systemName: "globe").foregroundColor(Theme.muted)
+                    Image(systemName: "globe").foregroundColor(palette.secondaryText.color)
                 }
             }
             .frame(width: 16, height: 16)
             Text(record.displayTitle)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .foregroundColor(Theme.rowText)
+                .foregroundColor(palette.primaryText.color)
             Spacer(minLength: 0)
         }
         .font(Theme.ui(13))
@@ -65,7 +66,7 @@ struct SidebarPeek: View {
         .frame(height: Theme.tabRowHeight)
         .background {
             if record.id == snapshot.selectedID {
-                RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.selectionFill)
+                RoundedRectangle(cornerRadius: Theme.rowRadius).fill(palette.selection.color)
             }
         }
     }

@@ -116,16 +116,17 @@ struct NavButton: View {
     let action: () -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: 26, height: 24)
-                .foregroundColor(enabled ? Theme.foreground : Theme.dim)
+                .foregroundColor(enabled ? palette.secondaryText.color : palette.tertiaryText.color.opacity(0.6))
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.white.opacity(hovering && enabled ? 0.08 : 0))
+                        .fill(hovering && enabled ? palette.hover.color : .clear)
                 )
         }
         .buttonStyle(.plain)
@@ -141,14 +142,14 @@ struct ProfileTitleRow: View {
     let onEdit: () -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(profile.icon)
-                .font(.system(size: 15))
+            ProfileIconView(profile: profile, size: 15)
             Text(profile.name)
                 .font(Theme.ui(13, .semibold))
-                .foregroundColor(Theme.foreground)
+                .foregroundColor(palette.primaryText.color)
                 .lineLimit(1)
             Spacer(minLength: 0)
             Button(action: onEdit) {
@@ -157,11 +158,11 @@ struct ProfileTitleRow: View {
                     .frame(width: 24, height: 22)
                     .background(
                         RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.white.opacity(hovering ? 0.08 : 0))
+                            .fill(hovering ? palette.hover.color : .clear)
                     )
             }
             .buttonStyle(.plain)
-            .foregroundColor(Theme.muted)
+            .foregroundColor(palette.secondaryText.color)
             .help("Edit Profile (⌘,)")
             .onHover { hovering = $0 }
         }
@@ -178,6 +179,7 @@ struct AddressPill: View {
     let onEdit: () -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
 
     private var isBlank: Bool { url.isEmpty || url == "about:blank" }
 
@@ -186,7 +188,7 @@ struct AddressPill: View {
             HStack(spacing: 0) {
                 Text(isBlank ? "Search or enter address" : CommandBarRanker.displayURL(url))
                     .font(Theme.ui(13))
-                    .foregroundColor(isBlank ? Theme.muted : Theme.foreground)
+                    .foregroundColor(isBlank ? palette.secondaryText.color : palette.primaryText.color)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 0)
@@ -196,7 +198,7 @@ struct AddressPill: View {
                         Text("\(blockedCount)")
                     }
                     .font(Theme.ui(11, .medium))
-                    .foregroundColor(Theme.muted)
+                    .foregroundColor(palette.secondaryText.color)
                     .help("\(blockedCount) ads and trackers blocked on this page")
                 }
             }
@@ -204,7 +206,7 @@ struct AddressPill: View {
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.white.opacity(hovering ? 0.10 : 0.06))
+                    .fill(palette.addressFill(hovering: hovering).color)
             )
             .contentShape(Rectangle())
         }
@@ -229,6 +231,7 @@ private struct TabRowView: View {
     let onFinishRename: (String?) -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
     @State private var draft = ""
     @State private var renameFinished = false
     @FocusState private var draftFocused: Bool
@@ -241,7 +244,7 @@ private struct TabRowView: View {
             if isRenaming {
                 TextField("Tab name", text: $draft)
                     .textFieldStyle(.plain)
-                    .foregroundColor(Theme.foreground)
+                    .foregroundColor(palette.primaryText.color)
                     .focused($draftFocused)
                     .onSubmit { finishRename(draft) }
                     .onExitCommand { finishRename(nil) }
@@ -258,7 +261,7 @@ private struct TabRowView: View {
                 Text(model.displayTitle)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .foregroundColor(Theme.rowText)
+                    .foregroundColor(palette.primaryText.color)
             }
 
             Spacer(minLength: 0)
@@ -270,7 +273,7 @@ private struct TabRowView: View {
                         .frame(width: 18, height: 18)
                 }
                 .buttonStyle(.plain)
-                .foregroundColor(Theme.muted)
+                .foregroundColor(palette.secondaryText.color)
                 .help("Close Tab (⌘W)")
             }
         }
@@ -279,14 +282,14 @@ private struct TabRowView: View {
         .frame(height: Theme.tabRowHeight)
         .background {
             if isSelected {
-                let pill = RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.selectionFill)
+                let pill = RoundedRectangle(cornerRadius: Theme.rowRadius).fill(palette.selection.color)
                 if let selectionPill {
                     pill.matchedGeometryEffect(id: "selection", in: selectionPill)
                 } else {
                     pill
                 }
             } else if hovering {
-                RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.rowHover)
+                RoundedRectangle(cornerRadius: Theme.rowRadius).fill(palette.hover.color)
             }
         }
         .contentShape(Rectangle())
@@ -317,6 +320,7 @@ private struct TabRowView: View {
 
 struct TabIcon: View {
     @ObservedObject var model: TabViewModel
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Group {
@@ -330,7 +334,7 @@ struct TabIcon: View {
                 Image(systemName: "globe")
             }
         }
-        .foregroundColor(Theme.muted)
+        .foregroundColor(palette.secondaryText.color)
     }
 }
 
@@ -341,17 +345,18 @@ struct TodayDivider: View {
     let onClear: () -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         HStack(spacing: 8) {
             Rectangle()
-                .fill(Theme.hairline)
+                .fill(palette.hairline.color)
                 .frame(height: 1)
             if showsClear {
                 Button(action: onClear) {
                     Text("Clear")
                         .font(Theme.ui(11, .medium))
-                        .foregroundColor(hovering ? Theme.muted : Theme.dim)
+                        .foregroundColor(hovering ? palette.secondaryText.color : palette.tertiaryText.color)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -383,6 +388,7 @@ struct NewTabRow: View {
 
 struct NewTabLabel: View {
     var hovering = false
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         HStack(spacing: 8) {
@@ -393,7 +399,7 @@ struct NewTabLabel: View {
             Spacer(minLength: 0)
         }
         .font(Theme.ui(13))
-        .foregroundColor(hovering ? Theme.muted : Theme.muted.opacity(0.65))
+        .foregroundColor(hovering ? palette.primaryText.color : palette.secondaryText.color)
         .padding(.horizontal, 10)
         .frame(height: Theme.tabRowHeight)
         .contentShape(Rectangle())

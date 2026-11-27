@@ -479,10 +479,16 @@ final class SmokeRunner {
             guard let self else { return }
             guard success else { return self.fail("Chromium refused the test cookie") }
             do {
-                let second = try profiles.create(name: "Smoke Two", icon: "🪐", color: "#6aa8ff")
+                // Light: the window's appearance must follow it (dark for the first profile).
+                let second = try profiles.create(
+                    name: "Smoke Two", icon: "🪐", color: "#6aa8ff",
+                    theme: ProfileTheme(appearance: .light, intensity: 0.5, grain: 0.3)
+                )
+                if let problem = self.appearanceProblem(expected: .darkAqua) { return self.fail(problem) }
                 guard self.session.switchTo(second.id) else {
                     return self.fail("could not switch to the new profile")
                 }
+                if let problem = self.appearanceProblem(expected: .aqua) { return self.fail(problem) }
                 self.state.newTab(url: self.secondPageURL)
                 self.checkCookies()
             } catch {
@@ -543,9 +549,23 @@ final class SmokeRunner {
         guard state.selected?.url.hasSuffix("/" + Self.secondPageName) == true else {
             return "profile 2's selected tab is \(state.selected?.url ?? "none")"
         }
+        if profiles.profiles[1].appearance != .light {
+            return "profile 2's theme is \(profiles.profiles[1].appearance), not light"
+        }
+        if let problem = appearanceProblem(expected: .aqua) { return problem }
         let firstTabs = ((try? profiles.store.openTabs(profileID: ProfileRecord.firstProfile.id)) ?? []).map(\.url)
         guard firstTabs.count == 1, firstTabs[0].hasSuffix("/smoke.html") else {
             return "profile 1's saved tabs are \(firstTabs)"
+        }
+        return nil
+    }
+
+    /// Whether the window's appearance is `expected` (it follows the shown profile's theme).
+    private func appearanceProblem(expected: NSAppearance.Name) -> String? {
+        let name = window?.appearance?.name
+        guard name == expected else {
+            return "the window's appearance is \(name?.rawValue ?? "unset") on “\(session.currentProfile.name)”, "
+                + "not \(expected.rawValue)"
         }
         return nil
     }
