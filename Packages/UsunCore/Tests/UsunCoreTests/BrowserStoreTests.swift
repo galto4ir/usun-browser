@@ -181,6 +181,26 @@ final class BrowserStoreTests: XCTestCase {
         XCTAssertEqual(try migrated.history.search(profileID: "personal", query: "alpha", limit: 5).count, 1)
     }
 
+    func testSchemaV3IndexesHistoryWrittenBeforeTheIndexExisted() throws {
+        let db = try Database(path: ":memory:")
+        do {
+            // A history row saved while the index (and its triggers) didn't exist.
+            let store = try BrowserStore(database: db)
+            _ = try store.profilesCreatingDefault()
+            try db.execute(
+                "DROP TRIGGER history_ai; DROP TRIGGER history_ad; DROP TRIGGER history_au; DROP TABLE history_fts;"
+            )
+            try db.execute(
+                "INSERT INTO history (profile_id, url, title, visit_count, last_visit) VALUES ('personal', 'https://a.com/', 'Alpha', 1, 0)"
+            )
+            try db.setUserVersion(2)
+        }
+        let migrated = try BrowserStore(database: db)
+        XCTAssertEqual(try migrated.history.search(profileID: "personal", query: "alpha", limit: 5).map(\.url),
+                       ["https://a.com/"])
+        XCTAssertNoThrow(try db.execute("INSERT INTO history_fts(history_fts) VALUES('integrity-check')"))
+    }
+
     func testDefaultProfileIsCreatedOnlyOnce() throws {
         let store = try BrowserStore(database: Database(path: ":memory:"))
         XCTAssertEqual(try store.profilesCreatingDefault(), [.firstProfile])

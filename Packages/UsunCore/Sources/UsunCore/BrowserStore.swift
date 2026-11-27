@@ -187,7 +187,8 @@ public final class BrowserStore {
 
     /// Schema v3: history (with its full-text index, kept by triggers) and bookmarks, per
     /// profile. ON DELETE CASCADE removes them with their profile; the cascade fires the
-    /// delete trigger, so the index stays in step.
+    /// delete trigger, so the index stays in step. The index is rebuilt at the end, so rows
+    /// written before it (or its triggers) existed are indexed too.
     private static let historyAndBookmarksSchema = """
         CREATE TABLE IF NOT EXISTS history (
           id INTEGER PRIMARY KEY,
@@ -220,6 +221,7 @@ public final class BrowserStore {
           created REAL NOT NULL,
           UNIQUE (profile_id, url)
         );
+        INSERT INTO history_fts(history_fts) VALUES('rebuild');
         """
 
     // MARK: Profiles
