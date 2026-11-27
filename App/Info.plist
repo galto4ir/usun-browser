@@ -15,6 +15,15 @@
 	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<!-- Chromium asks macOS for these on a website's behalf (passkeys from a phone use
+	     Bluetooth; camera, microphone and location for sites you allow). Without a
+	     description macOS kills the app the moment Chromium asks. -->
+	<key>NSBluetoothAlwaysUsageDescription</key><string>A website wants to use Bluetooth, for example to sign in with a passkey on your phone.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key><string>A website wants to use Bluetooth, for example to sign in with a passkey on your phone.</string>
+	<key>NSCameraUsageDescription</key><string>A website wants to use your camera.</string>
+	<key>NSMicrophoneUsageDescription</key><string>A website wants to use your microphone.</string>
+	<key>NSLocationUsageDescription</key><string>A website wants to know your location.</string>
+	<key>NSLocationWhenInUseUsageDescription</key><string>A website wants to know your location.</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSHumanReadableCopyright</key><string>© 2026 GaltOchir Davaa</string>
 	<key>NSPrincipalClass</key><string>UBApplication</string>
