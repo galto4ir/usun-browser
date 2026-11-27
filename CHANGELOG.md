@@ -4,6 +4,18 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Plan 2C: Arc-style sidebar (in progress)
+
+**Core**
+- Profile themes: each Profile has light or dark content, an intensity and a grain
+  (`ProfileTheme`), with the sidebar colours worked out in one tested place. Text always
+  has at least 4.5:1 contrast. Existing Profiles get a dark theme at 25% intensity, close
+  to today's navy look.
+- Profile icons can be an SF Symbol (`symbol:<name>`) as well as an emoji (`ProfileIcon`),
+  with a list of 64 symbols for the picker and a mapping for Arc's icon names.
+- Schema v4 (part 1): the theme columns on `profiles`. A v3 database keeps every Profile,
+  tab, setting, history entry and bookmark (tested on a v3 file with data in every table).
+
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 
 **New**

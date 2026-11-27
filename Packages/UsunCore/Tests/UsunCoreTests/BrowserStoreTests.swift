@@ -23,8 +23,8 @@ final class BrowserStoreTests: XCTestCase {
         return dir
     }
 
-    func testFreshStoreIsAtSchemaVersion3() throws {
-        XCTAssertEqual(try makeStore().database.userVersion(), 3)
+    func testFreshStoreIsAtSchemaVersion4() throws {
+        XCTAssertEqual(try makeStore().database.userVersion(), 4)
     }
 
     private func record(_ id: String, profile: String, _ section: TabSection = .today, _ position: Int = 0) -> TabRecord {
@@ -175,7 +175,7 @@ final class BrowserStoreTests: XCTestCase {
             try db.setUserVersion(2)
         }
         let migrated = try BrowserStore(database: db)
-        XCTAssertEqual(try db.userVersion(), 3)
+        XCTAssertEqual(try db.userVersion(), BrowserStore.schemaVersion)
         XCTAssertEqual(try migrated.openTabs(profileID: "personal").map(\.id), ["a"])
         try migrated.history.recordVisit(profileID: "personal", url: "https://a.com/", title: "Alpha", at: t0)
         XCTAssertEqual(try migrated.history.search(profileID: "personal", query: "alpha", limit: 5).count, 1)

@@ -26,7 +26,7 @@ public final class BrowserStore {
     public let history: HistoryStore
     /// Each profile's bookmarks (same database).
     public let bookmarks: BookmarkStore
-    static let schemaVersion = 3
+    static let schemaVersion = 4
 
     public init(database: Database) throws {
         self.database = database
@@ -181,6 +181,9 @@ public final class BrowserStore {
             if version < 3 {
                 try database.execute(Self.historyAndBookmarksSchema)
             }
+            if version < 4 {
+                try addProfileThemeColumns()
+            }
             try database.setUserVersion(Self.schemaVersion)
         }
     }
@@ -224,6 +227,25 @@ public final class BrowserStore {
         INSERT INTO history_fts(history_fts) VALUES('rebuild');
         """
 
+    /// Schema v4, part 1: each profile's theme. Existing profiles get
+    /// `ProfileTheme.existingProfile` (close to the navy look they had). A column that is
+    /// already there is left as it is, so the step can run again safely.
+    private func addProfileThemeColumns() throws {
+        let existing = try columns(of: "profiles")
+        let added = [
+            ("appearance", "TEXT NOT NULL DEFAULT 'dark' CHECK (appearance IN ('light', 'dark'))"),
+            ("intensity", "REAL NOT NULL DEFAULT 0.25"),
+            ("grain", "REAL NOT NULL DEFAULT 0.3"),
+        ]
+        for (name, definition) in added where !existing.contains(name) {
+            try database.execute("ALTER TABLE profiles ADD COLUMN \(name) \(definition)")
+        }
+    }
+
+    private func columns(of table: String) throws -> Set<String> {
+        Set(try database.query("PRAGMA table_info(\(table))").compactMap { $0.text("name") })
+    }
+
     // MARK: Profiles
 
     public func profiles() throws -> [ProfileRecord] {
@@ -233,20 +255,29 @@ public final class BrowserStore {
     public func insertProfile(_ profile: ProfileRecord) throws {
         precondition(AppPaths.isValidProfileID(profile.id), "invalid profile id: \(profile.id)")
         try database.query(
-            "INSERT INTO profiles (id, name, icon, color, position) VALUES (?, ?, ?, ?, ?)",
+            """
+            INSERT INTO profiles (id, name, icon, color, position, appearance, intensity, grain)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
             [.text(profile.id), .text(profile.name), .text(profile.icon), .text(profile.color),
-             .integer(Int64(profile.position))]
+             .integer(Int64(profile.position)), .text(profile.appearance.rawValue),
+             .real(profile.intensity), .real(profile.grain)]
         )
     }
 
-    /// Changes a profile's name, icon, color or position. Always UPDATE, never
+    /// Changes a profile's name, icon, color, position or theme. Always UPDATE, never
     /// INSERT OR REPLACE: a replace deletes the row first, and ON DELETE CASCADE would
     /// delete all of the profile's tabs.
     public func updateProfile(_ profile: ProfileRecord) throws {
         try database.query(
-            "UPDATE profiles SET name = ?, icon = ?, color = ?, position = ? WHERE id = ?",
+            """
+            UPDATE profiles SET name = ?, icon = ?, color = ?, position = ?,
+              appearance = ?, intensity = ?, grain = ?
+            WHERE id = ?
+            """,
             [.text(profile.name), .text(profile.icon), .text(profile.color),
-             .integer(Int64(profile.position)), .text(profile.id)]
+             .integer(Int64(profile.position)), .text(profile.appearance.rawValue),
+             .real(profile.intensity), .real(profile.grain), .text(profile.id)]
         )
         guard database.changes == 1 else { throw BrowserStoreError.noSuchProfile(profile.id) }
     }
@@ -456,10 +487,16 @@ public final class BrowserStore {
         return Date(timeIntervalSinceReferenceDate: value)
     }
 
+    /// A theme value that can't be read takes the existing-profile default rather than
+    /// hiding the profile (and with it, its tabs).
     private static func profile(_ row: Row) throws -> ProfileRecord {
-        ProfileRecord(
+        let fallback = ProfileTheme.existingProfile
+        return ProfileRecord(
             id: try text(row, "id"), name: try text(row, "name"), icon: try text(row, "icon"),
-            color: try text(row, "color"), position: try integer(row, "position")
+            color: try text(row, "color"), position: try integer(row, "position"),
+            appearance: row.text("appearance").flatMap(ThemeAppearance.init(rawValue:)) ?? fallback.appearance,
+            intensity: row.real("intensity") ?? fallback.intensity,
+            grain: row.real("grain") ?? fallback.grain
         )
     }
 

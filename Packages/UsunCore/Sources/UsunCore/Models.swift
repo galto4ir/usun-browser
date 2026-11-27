@@ -4,24 +4,51 @@ import Foundation
 public struct ProfileRecord: Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
-    /// One emoji, as in Usun Terminal.
+    /// An emoji, "symbol:<SF Symbol name>", or "" for the name's first letter (`ProfileIcon`).
     public var icon: String
     /// "#rrggbb".
     public var color: String
     public var position: Int
+    /// The theme (`ProfileTheme`): the content over the colour, light or dark.
+    public var appearance: ThemeAppearance
+    /// How much of the colour shows, 0…1.
+    public var intensity: Double
+    /// How much grain, 0…1.
+    public var grain: Double
 
-    public init(id: String, name: String, icon: String, color: String, position: Int) {
+    public init(
+        id: String, name: String, icon: String, color: String, position: Int,
+        appearance: ThemeAppearance = ProfileTheme.newProfile.appearance,
+        intensity: Double = ProfileTheme.newProfile.intensity,
+        grain: Double = ProfileTheme.newProfile.grain
+    ) {
         self.id = id
         self.name = name
         self.icon = icon
         self.color = color
         self.position = position
+        self.appearance = appearance
+        self.intensity = intensity
+        self.grain = grain
+    }
+
+    /// The three theme fields together.
+    public var theme: ProfileTheme {
+        get { ProfileTheme(appearance: appearance, intensity: intensity, grain: grain) }
+        set {
+            appearance = newValue.appearance
+            intensity = newValue.intensity
+            grain = newValue.grain
+        }
     }
 
     /// Created on first launch. Its id is "personal" so Plan 1's data folder
     /// (`Profiles/personal`, with the user's logins) keeps working.
     public static let firstProfile = ProfileRecord(
-        id: "personal", name: "Personal", icon: "⚡", color: "#00c2ff", position: 0
+        id: "personal", name: "Personal", icon: "⚡", color: "#00c2ff", position: 0,
+        appearance: ProfileTheme.existingProfile.appearance,
+        intensity: ProfileTheme.existingProfile.intensity,
+        grain: ProfileTheme.existingProfile.grain
     )
 }
 
