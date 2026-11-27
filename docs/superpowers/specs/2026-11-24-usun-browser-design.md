@@ -191,6 +191,14 @@ Note: the two-finger swipe on the **page** is Back/Forward, and the two-finger s
 - English and Монгол, with an **EN / МН** switch. A Mac set to Mongolian starts in Mongolian, as in Terminal.
 - All UI strings live in one localization table, and import messages and error pages are translated too.
 
+### 6.8 Ad and tracker blocking
+- On by default, for every Profile. A request to a listed host (or any of its subdomains) is cancelled before it is sent.
+- The list is bundled with the app and never downloaded. It holds about 94,000 hosts taken from EasyList and EasyPrivacy: only host rules with no options, or options that name just request types and third-party (not `$domain=`, negations, `popup`, `document` or `redirect`). `App/Resources/Blocklist/extra-hosts.txt` (MIT) adds four large Google ad hosts that EasyList blocks only by path.
+- Main-frame navigations are never blocked, so a page you open always loads.
+- A shield in the address shows how many requests were blocked on the current page.
+- It can be turned off everywhere (app menu › Block Ads and Trackers) or allowed for one site (Bookmarks › Allow Ads on the site, or the command bar command).
+- EasyList and EasyPrivacy are licensed CC BY-SA 3.0; the app credits them in the README and keeps the licence with the list.
+
 ## 7. Import from other browsers
 
 A one-time copy with no ongoing sync. It is offered on a first-launch screen and is also available from Settings → Import.
@@ -279,7 +287,6 @@ Session restore:
 - Sync
 - Sharing profiles with Usun Terminal
 - Linux and Windows builds
-- Ad or tracker blocking
 - Auto-update
 - Code signing and notarization for distribution
 - Safari import

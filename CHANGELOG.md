@@ -4,6 +4,30 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Plan 3B: performance (2026-11-27)
+
+**New**
+- Release build: `make release` (optimized, same app).
+- `scripts/bench.sh` measures launch to first page, opening 20 tabs and memory with
+  throwaway data; results are in `docs/benchmarks.md`.
+- Ad and tracker blocking, on by default for every Profile. The list (about 94,000 hosts
+  from EasyList and EasyPrivacy, plus four Google ad hosts in `extra-hosts.txt`) is bundled
+  and never downloaded. Pages you open always load. A shield in the address shows the
+  count of blocked requests.
+- App menu › Block Ads and Trackers turns blocking off everywhere; Bookmarks › Allow Ads
+  on <site> (and the command bar command) allows one site.
+- Measured on an M3 Pro: Release launch 216 ms, 20 tabs 609 ms, 2935 MB; Debug launch
+  217 ms, 20 tabs 608 ms, 2931 MB (memory counts shared pages more than once).
+
+**Fixed**
+- The first blocklist extraction missed Google Analytics, googlesyndication.com and
+  doubleclick.net; the list now keeps every host rule limited to request types and
+  third-party, and adds the large Google ad hosts EasyList blocks only by path.
+
+**Tests**
+- New end-to-end smoke run `blocking`: listed hosts and their subdomains are blocked and
+  counted, others are not. Unit tests: 176.
+
 ### Plan 3: command bar, history and bookmarks (2026-11-27)
 
 **New**
