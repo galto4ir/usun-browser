@@ -276,6 +276,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     func showCommandBar(_ mode: CommandBarMode) {
         guard let window, window.attachedSheet == nil, !state.isShuttingDown else { return }
         commandBar?.close()
+        // At launch the bar can be asked for before the app is active; activating it later
+        // would take the keyboard from the panel and close it (windowDidResignKey).
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
         let editing = mode == .editCurrent ? state.selected : nil
         let model = CommandBarModel(session: session, editing: editing, commands: availableCommands())
         let bar = CommandBarController(model: model, parent: window)
