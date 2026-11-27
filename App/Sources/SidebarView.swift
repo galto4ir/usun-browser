@@ -2,13 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UsunCore
 
-/// A profile's sidebar inside the panel: its title row, the address pill, Pinned and
-/// Today tabs, New Tab.
+/// A profile's sidebar, laid out as in Arc: the address pill, the favorites grid, the
+/// small profile label row, Pinned (tabs and folders), a divider, New Tab, then Today.
 struct SidebarView: View {
     @ObservedObject var state: WindowState
-    /// The shown profile (its current name, icon and color).
+    /// The shown profile (its current name, icon and theme).
     let profile: ProfileRecord
-    let onEditProfile: () -> Void
+    /// The Profile menu (label row, empty area) and its popovers.
+    let profileMenu: ProfileMenuModel
 
     @State private var renamingID: String?
     @Namespace private var selectionPill
@@ -25,27 +26,62 @@ struct SidebarView: View {
     }
 
     var body: some View {
+        let pinnedRows = PinnedRow.rows(state.list.pinnedTree, selectedID: state.selectedID)
         VStack(alignment: .leading, spacing: 10) {
-            ProfileTitleRow(profile: profile, onEdit: onEditProfile)
-
             AddressPill(url: selected?.url ?? "", blockedCount: selected?.blockedCount ?? 0) { state.requestCommandBar(.editCurrent) }
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 2) {
-                    ForEach(state.list.pinned) { record in
-                        row(record)
+            GeometryReader { viewport in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 2) {
+                        if !state.list.favorites.isEmpty {
+                            FavoritesGrid(
+                                favorites: state.list.favorites,
+                                selectedID: state.selectedID,
+                                model: { state.model($0) },
+                                onSelect: { state.select($0) },
+                                actions: FavoritesGrid.Actions(
+                                    onRemove: { state.removeFromFavorites($0) },
+                                    onClose: { state.closeTab($0) },
+                                    dropDelegate: { id in
+                                        TabDropDelegate(state: state, target: id.map { .before($0) } ?? .endOf(.favorite))
+                                    }
+                                )
+                            )
+                            .padding(.bottom, 8)
+                        }
+                        ProfileLabelRow(profile: profile, menu: profileMenu)
+                        ForEach(pinnedRows) { row in
+                            pinnedRow(row)
+                        }
+                        TodayDivider(showsClear: !state.list.today.isEmpty) { state.clearToday() }
+                            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .endOf(.pinned)))
+                        NewTabRow { state.requestCommandBar(.newTab) }
+                            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .topOfToday))
+                        ForEach(state.list.today) { record in
+                            row(record, depth: 0)
+                        }
+                        // Below the last Today tab: dropping here moves a tab to the end of Today.
+                        Color.clear
+                            .frame(height: 40)
+                            .contentShape(Rectangle())
+                            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .endOf(.today)))
+                            .contextMenu { profileMenuItems }
                     }
-                    TodayDivider(showsClear: !state.list.today.isEmpty) { state.clearToday() }
-                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: nil, section: .pinned))
-                    ForEach(state.list.today) { record in
-                        row(record)
+                    // The selection pill glides to the new row; rows open, close and move.
+                    .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: state.selectedID)
+                    .animation(
+                        reduceMotion ? Theme.crossFade : Theme.spring,
+                        value: state.list.favorites.map(\.id) + pinnedRows.map(\.id) + state.list.today.map(\.id)
+                    )
+                    // The sidebar's empty area (around and below the rows) has the Profile menu.
+                    .frame(minHeight: viewport.size.height, alignment: .top)
+                    .background {
+                        // Empty sidebar: the Profile menu on right-click; drag moves the
+                        // window and a double-click zooms it, as on a title bar.
+                        TitlebarArea()
+                            .contextMenu { profileMenuItems }
                     }
-                    NewTabRow { state.requestCommandBar(.newTab) }
-                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: nil, section: .today))
                 }
-                // The selection pill glides to the new row; rows open, close and move.
-                .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: state.selectedID)
-                .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: state.list.all.map(\.id))
             }
         }
         .padding(.horizontal, 8)
@@ -54,8 +90,55 @@ struct SidebarView: View {
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    /// The Profile menu, for right-clicks on the sidebar's empty area.
+    private var profileMenuItems: some View {
+        ProfileMenuItems(model: profileMenu, profileID: profile.id, anchor: .labelRow)
+    }
+
     @ViewBuilder
-    private func row(_ record: TabRecord) -> some View {
+    private func pinnedRow(_ pinned: PinnedRow) -> some View {
+        switch pinned {
+        case .tab(let record, let depth):
+            row(record, depth: depth)
+        case .folder(let folder, let depth):
+            FolderRow(folder: folder, depth: depth, isRenaming: state.renamingFolderID == folder.id, actions: FolderRow.Actions(
+                onToggle: { state.toggleFolder(folder.id) },
+                onStartRename: { state.renamingFolderID = folder.id },
+                onFinishRename: { name in
+                    if let name {
+                        state.renameFolder(folder.id, to: name)
+                    } else if state.renamingFolderID == folder.id {
+                        state.renamingFolderID = nil
+                    }
+                },
+                onNewFolderInside: { state.newFolder(in: folder.id) },
+                onDelete: { state.requestDeleteFolder(folder.id) }
+            ))
+            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .folder(folder.id)))
+            .transition(rowTransition)
+        case .empty(_, let depth):
+            EmptyFolderRow(depth: depth)
+                .transition(rowTransition)
+        }
+    }
+
+    /// Every folder with its depth, depth-first, for the tab menu's "Move to Folder".
+    private var folderChoices: [TabRowView.FolderChoice] {
+        let folders = state.list.folders
+        let parents = Dictionary(uniqueKeysWithValues: folders.map { ($0.id, $0.parentID) })
+        return folders.map { folder in
+            var depth = 0
+            var parent = folder.parentID
+            while let current = parent, depth < folders.count {
+                depth += 1
+                parent = parents[current] ?? nil
+            }
+            return TabRowView.FolderChoice(id: folder.id, title: folder.title.isEmpty ? "Untitled" : folder.title, depth: depth)
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ record: TabRecord, depth: Int) -> some View {
         if let model = state.model(record.id) {
             TabRowView(
                 model: model,
@@ -63,6 +146,13 @@ struct SidebarView: View {
                 isRenaming: renamingID == record.id,
                 isPinned: record.section == .pinned,
                 selectionPill: reduceMotion ? nil : selectionPill,
+                menu: TabRowView.Menu(
+                    folders: folderChoices,
+                    folderID: record.folderID,
+                    onAddToFavorites: { state.addToFavorites(record.id) },
+                    onMoveToFolder: { state.moveTab(record.id, toFolder: $0) },
+                    onNewFolder: { state.newFolder(moving: record.id) }
+                ),
                 onSelect: { state.select(record.id) },
                 onClose: { state.closeTab(record.id) },
                 onTogglePin: { state.togglePin(record.id) },
@@ -72,7 +162,8 @@ struct SidebarView: View {
                     renamingID = nil
                 }
             )
-            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: record.id, section: record.section))
+            .padding(.leading, PinnedRow.indent(depth))
+            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .before(record.id)))
             .transition(rowTransition)
         }
     }
@@ -116,56 +207,23 @@ struct NavButton: View {
     let action: () -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: 26, height: 24)
-                .foregroundColor(enabled ? Theme.foreground : Theme.dim)
+                .foregroundColor(enabled ? palette.secondaryText.color : palette.tertiaryText.color.opacity(0.6))
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.white.opacity(hovering && enabled ? 0.08 : 0))
+                        .fill(hovering && enabled ? palette.hover.color : .clear)
                 )
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .help(help)
         .onHover { hovering = $0 }
-    }
-}
-
-/// The profile's icon and name above the address field, with an edit button (⌘,).
-struct ProfileTitleRow: View {
-    let profile: ProfileRecord
-    let onEdit: () -> Void
-
-    @State private var hovering = false
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(profile.icon)
-                .font(.system(size: 15))
-            Text(profile.name)
-                .font(Theme.ui(13, .semibold))
-                .foregroundColor(Theme.foreground)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            Button(action: onEdit) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 12))
-                    .frame(width: 24, height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.white.opacity(hovering ? 0.08 : 0))
-                    )
-            }
-            .buttonStyle(.plain)
-            .foregroundColor(Theme.muted)
-            .help("Edit Profile (⌘,)")
-            .onHover { hovering = $0 }
-        }
-        .padding(.horizontal, 6)
     }
 }
 
@@ -178,6 +236,7 @@ struct AddressPill: View {
     let onEdit: () -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
 
     private var isBlank: Bool { url.isEmpty || url == "about:blank" }
 
@@ -186,7 +245,7 @@ struct AddressPill: View {
             HStack(spacing: 0) {
                 Text(isBlank ? "Search or enter address" : CommandBarRanker.displayURL(url))
                     .font(Theme.ui(13))
-                    .foregroundColor(isBlank ? Theme.muted : Theme.foreground)
+                    .foregroundColor(isBlank ? palette.secondaryText.color : palette.primaryText.color)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 0)
@@ -196,7 +255,7 @@ struct AddressPill: View {
                         Text("\(blockedCount)")
                     }
                     .font(Theme.ui(11, .medium))
-                    .foregroundColor(Theme.muted)
+                    .foregroundColor(palette.secondaryText.color)
                     .help("\(blockedCount) ads and trackers blocked on this page")
                 }
             }
@@ -204,7 +263,7 @@ struct AddressPill: View {
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.white.opacity(hovering ? 0.10 : 0.06))
+                    .fill(palette.addressFill(hovering: hovering).color)
             )
             .contentShape(Rectangle())
         }
@@ -215,12 +274,30 @@ struct AddressPill: View {
 }
 
 private struct TabRowView: View {
+    struct FolderChoice: Identifiable {
+        let id: String
+        let title: String
+        let depth: Int
+    }
+
+    /// The favorites and folder items of the tab's menu.
+    struct Menu {
+        var folders: [FolderChoice]
+        /// The folder the tab is in (nil: none).
+        var folderID: String?
+        var onAddToFavorites: () -> Void
+        var onMoveToFolder: (String) -> Void
+        /// A new folder at the top of Pinned with the tab in it.
+        var onNewFolder: () -> Void
+    }
+
     @ObservedObject var model: TabViewModel
     let isSelected: Bool
     let isRenaming: Bool
     let isPinned: Bool
     /// Shared by the rows, so the selection pill moves between them (nil: it fades).
     let selectionPill: Namespace.ID?
+    let menu: Menu
     let onSelect: () -> Void
     let onClose: () -> Void
     let onTogglePin: () -> Void
@@ -229,6 +306,7 @@ private struct TabRowView: View {
     let onFinishRename: (String?) -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
     @State private var draft = ""
     @State private var renameFinished = false
     @FocusState private var draftFocused: Bool
@@ -241,7 +319,7 @@ private struct TabRowView: View {
             if isRenaming {
                 TextField("Tab name", text: $draft)
                     .textFieldStyle(.plain)
-                    .foregroundColor(Theme.foreground)
+                    .foregroundColor(palette.primaryText.color)
                     .focused($draftFocused)
                     .onSubmit { finishRename(draft) }
                     .onExitCommand { finishRename(nil) }
@@ -258,7 +336,7 @@ private struct TabRowView: View {
                 Text(model.displayTitle)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .foregroundColor(Theme.rowText)
+                    .foregroundColor(palette.primaryText.color)
             }
 
             Spacer(minLength: 0)
@@ -270,23 +348,23 @@ private struct TabRowView: View {
                         .frame(width: 18, height: 18)
                 }
                 .buttonStyle(.plain)
-                .foregroundColor(Theme.muted)
+                .foregroundColor(palette.secondaryText.color)
                 .help("Close Tab (⌘W)")
             }
         }
-        .font(Theme.ui(13))
+        .font(Theme.rowFont)
         .padding(.horizontal, 10)
         .frame(height: Theme.tabRowHeight)
         .background {
             if isSelected {
-                let pill = RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.selectionFill)
+                let pill = RoundedRectangle(cornerRadius: Theme.rowRadius).fill(palette.selection.color)
                 if let selectionPill {
                     pill.matchedGeometryEffect(id: "selection", in: selectionPill)
                 } else {
                     pill
                 }
             } else if hovering {
-                RoundedRectangle(cornerRadius: Theme.rowRadius).fill(Theme.rowHover)
+                RoundedRectangle(cornerRadius: Theme.rowRadius).fill(palette.hover.color)
             }
         }
         .contentShape(Rectangle())
@@ -295,6 +373,16 @@ private struct TabRowView: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded(onStartRename))
         .overlay(MiddleClickCatcher(action: onClose))
         .contextMenu {
+            Button("Add to Favorites", action: menu.onAddToFavorites)
+            SwiftUI.Menu("Move to Folder") {
+                ForEach(menu.folders) { choice in
+                    Button(String(repeating: "    ", count: choice.depth) + choice.title) { menu.onMoveToFolder(choice.id) }
+                        .disabled(choice.id == menu.folderID)
+                }
+                if !menu.folders.isEmpty { Divider() }
+                Button("New Folder", action: menu.onNewFolder)
+            }
+            Divider()
             Button(isPinned ? "Unpin Tab" : "Pin Tab", action: onTogglePin)
             Button("Rename…", action: onStartRename)
             Button("Copy Link") {
@@ -304,7 +392,7 @@ private struct TabRowView: View {
             Divider()
             Button("Close Tab", action: onClose)
         }
-        .onDrag { NSItemProvider(object: model.id as NSString) }
+        .onDrag { NSItemProvider(object: SidebarDragItem.tab(model.id).payload as NSString) }
     }
 
     /// Ends renaming once: Enter, Esc (nil) or losing focus, whichever comes first.
@@ -317,6 +405,7 @@ private struct TabRowView: View {
 
 struct TabIcon: View {
     @ObservedObject var model: TabViewModel
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Group {
@@ -330,7 +419,7 @@ struct TabIcon: View {
                 Image(systemName: "globe")
             }
         }
-        .foregroundColor(Theme.muted)
+        .foregroundColor(palette.secondaryText.color)
     }
 }
 
@@ -341,17 +430,18 @@ struct TodayDivider: View {
     let onClear: () -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         HStack(spacing: 8) {
             Rectangle()
-                .fill(Theme.hairline)
+                .fill(palette.hairline.color)
                 .frame(height: 1)
             if showsClear {
                 Button(action: onClear) {
                     Text("Clear")
                         .font(Theme.ui(11, .medium))
-                        .foregroundColor(hovering ? Theme.muted : Theme.dim)
+                        .foregroundColor(hovering ? palette.secondaryText.color : palette.tertiaryText.color)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -383,6 +473,7 @@ struct NewTabRow: View {
 
 struct NewTabLabel: View {
     var hovering = false
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         HStack(spacing: 8) {
@@ -392,20 +483,55 @@ struct NewTabLabel: View {
             Text("New Tab")
             Spacer(minLength: 0)
         }
-        .font(Theme.ui(13))
-        .foregroundColor(hovering ? Theme.muted : Theme.muted.opacity(0.65))
+        .font(Theme.rowFont)
+        .foregroundColor(hovering ? palette.primaryText.color : palette.secondaryText.color)
         .padding(.horizontal, 10)
         .frame(height: Theme.tabRowHeight)
         .contentShape(Rectangle())
     }
 }
 
-/// Drops a dragged tab (its id as text) before `target`, or at the end of `section`.
-private struct TabDropDelegate: DropDelegate {
+/// What a sidebar row drags, as text: a tab's id, or "folder:" and a folder's id.
+enum SidebarDragItem: Equatable {
+    case tab(String)
+    case folder(String)
+
+    static let folderPrefix = "folder:"
+
+    var payload: String {
+        switch self {
+        case .tab(let id): return id
+        case .folder(let id): return Self.folderPrefix + id
+        }
+    }
+
+    init(payload: String) {
+        if payload.hasPrefix(Self.folderPrefix) {
+            self = .folder(String(payload.dropFirst(Self.folderPrefix.count)))
+        } else {
+            self = .tab(payload)
+        }
+    }
+}
+
+/// Drops a dragged tab or folder (SidebarDragItem): before a tab or tile, onto a folder
+/// row (inside it; on the row's top edge, before it), at the end of Pinned's top level,
+/// of Favorites or of Today, or at the top of Today ("New Tab"). Folders only go into
+/// Pinned; the TabList refuses a folder into itself or its subfolders.
+struct TabDropDelegate: DropDelegate {
+    enum Target {
+        case before(String)
+        case folder(String)
+        // Qualified: SwiftUI (macOS 15) has its own TabSection.
+        case endOf(UsunCore.TabSection)
+        case topOfToday
+    }
+
+    /// The top part of a folder row where a drop goes before the folder, not inside it.
+    static let beforeFolderBand: CGFloat = 8
+
     let state: WindowState
-    let target: String?
-    // Qualified: SwiftUI (macOS 15) has its own TabSection.
-    let section: UsunCore.TabSection
+    let target: Target
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         DropProposal(operation: .move)
@@ -415,23 +541,35 @@ private struct TabDropDelegate: DropDelegate {
         guard let provider = info.itemProviders(for: [.text]).first,
               provider.canLoadObject(ofClass: NSString.self)
         else { return false }
+        let beforeFolder = info.location.y < Self.beforeFolderBand
         provider.loadObject(ofClass: NSString.self) { object, _ in
-            guard let id = (object as? NSString).map(String.init) else { return }
+            guard let payload = (object as? NSString).map(String.init) else { return }
             DispatchQueue.main.async {
-                if let target {
-                    state.moveTab(id, before: target)
-                } else {
-                    state.moveTab(id, toEndOf: section)
-                }
+                drop(SidebarDragItem(payload: payload), beforeFolder: beforeFolder)
             }
         }
         return true
+    }
+
+    private func drop(_ item: SidebarDragItem, beforeFolder: Bool) {
+        switch (item, target) {
+        case (.tab(let id), .before(let targetID)): state.moveTab(id, before: targetID)
+        case (.tab(let id), .folder(let folderID)):
+            beforeFolder ? state.moveTab(id, beforeFolder: folderID) : state.moveTab(id, toFolder: folderID)
+        case (.tab(let id), .endOf(let section)): state.moveTab(id, toEndOf: section)
+        case (.tab(let id), .topOfToday): state.moveTabToTopOfToday(id)
+        case (.folder(let id), .before(let targetID)): state.moveFolder(id, before: .tab(targetID))
+        case (.folder(let id), .folder(let folderID)):
+            beforeFolder ? state.moveFolder(id, before: .folder(folderID)) : state.moveFolder(id, intoFolder: folderID)
+        case (.folder(let id), .endOf(.pinned)): state.moveFolder(id, intoFolder: nil)
+        case (.folder, .endOf), (.folder, .topOfToday): break  // folders live in Pinned only
+        }
     }
 }
 
 /// Middle-click on a row closes the tab. SwiftUI has no middle-click gesture, so this
 /// view takes part in hit-testing only for "other mouse" events and lets clicks through.
-private struct MiddleClickCatcher: NSViewRepresentable {
+struct MiddleClickCatcher: NSViewRepresentable {
     let action: () -> Void
 
     func makeNSView(context: Context) -> CatcherView { CatcherView() }

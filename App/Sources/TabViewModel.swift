@@ -9,6 +9,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     @Published private(set) var isLoading = false
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
+    /// The page's live icon, else the one saved for its site (`FaviconCache`), else nil.
     @Published private(set) var favicon: NSImage?
     @Published private(set) var isCrashed = false
     /// Requests the engine blocked on the current page (the address pill's shield).
@@ -37,11 +38,19 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     /// The title and loading state at the last state change.
     private var lastTitle = ""
     private var wasLoading = false
+    /// Site icons on disk (nil: none are read or saved).
+    private let favicons: FaviconCache?
+    /// The browser's icon for the page, and the saved one for the host it was read for.
+    private var liveFavicon: NSImage?
+    private var cachedFavicon: NSImage?
+    private var cachedHost: String?
 
-    init(record: TabRecord) {
+    init(record: TabRecord, favicons: FaviconCache? = nil) {
         id = record.id
         self.record = record
+        self.favicons = favicons
         super.init()
+        readCachedFavicon()
     }
 
     var url: String { record.url }
@@ -58,6 +67,26 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         return !tab.isClosed
     }
 
+    /// Lets go of the browser (closing it if it isn't closed yet), keeping the record: the
+    /// tab shows its saved icon and loads its URL again on the next `load`. For favorites.
+    func unload() {
+        guard let tab else { return }
+        tab.delegate = nil
+        if !tab.isClosed { tab.close() }
+        self.tab = nil
+        visitedURL = ""
+        lastTitle = ""
+        wasLoading = false
+        liveFavicon = nil
+        if favicon !== cachedFavicon { favicon = cachedFavicon }
+        if isLoading { isLoading = false }
+        if canGoBack { canGoBack = false }
+        if canGoForward { canGoForward = false }
+        if isCrashed { isCrashed = false }
+        if blockedCount != 0 { blockedCount = 0 }
+        devToolsRevision += 1
+    }
+
     /// Marks the tab as used now (the 12-hour archive rule counts from here).
     func touch(_ date: Date) {
         update { $0.lastActive = date }
@@ -71,6 +100,59 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         onChange?()
     }
 
+    // MARK: Site icons
+
+    /// Reads the saved icon of the page's host, when the host changed since the last read.
+    private func readCachedFavicon() {
+        guard let favicons else { return }
+        let host = URLComponents(string: record.url)?.host?.lowercased()
+        guard host != cachedHost else { return }
+        cachedHost = host
+        cachedFavicon = favicons.pngData(forURL: record.url, profileID: record.profileID).flatMap(NSImage.init(data:))
+        if liveFavicon == nil, favicon !== cachedFavicon { favicon = cachedFavicon }
+    }
+
+    /// Saves the page's live icon for its host (http and https pages; at most 64 × 64,
+    /// as PNG), off the main thread. The cache writes nothing if it is unchanged.
+    private func saveFavicon(_ image: NSImage) {
+        guard let favicons, let data = Self.pngData(image) else { return }
+        let url = record.url
+        let profileID = record.profileID
+        cachedFavicon = image
+        DispatchQueue.global(qos: .utility).async {
+            do {
+                try favicons.store(data, forURL: url, profileID: profileID)
+            } catch {
+                NSLog("Usun: could not save a site icon: %@", "\(error)")
+            }
+        }
+    }
+
+    /// Saves the icon the tab shows (live or saved) again, for its host: after History ›
+    /// Clear History removed the profile's saved icons, open tabs keep theirs.
+    func saveShownFavicon() {
+        if let favicon { saveFavicon(favicon) }
+    }
+
+    /// `image` as PNG data, scaled down to at most 64 × 64 pixels.
+    static func pngData(_ image: NSImage) -> Data? {
+        let pixels = image.representations.map { max($0.pixelsWide, $0.pixelsHigh) }.max() ?? 0
+        let side = min(64, max(16, pixels > 0 ? pixels : Int(max(image.size.width, image.size.height))))
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return nil }
+        bitmap.size = NSSize(width: side, height: side)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        image.draw(in: NSRect(x: 0, y: 0, width: side, height: side), from: .zero, operation: .copy, fraction: 1)
+        context.flushGraphics()
+        return bitmap.representation(using: .png, properties: [:])
+    }
+
     // MARK: UBTabDelegate
 
     func tabDidChangeState(_ tab: UBTab) {
@@ -82,7 +164,13 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         if isLoading != tab.isLoading { isLoading = tab.isLoading }
         if canGoBack != tab.canGoBack { canGoBack = tab.canGoBack }
         if canGoForward != tab.canGoForward { canGoForward = tab.canGoForward }
-        if favicon !== tab.favicon { favicon = tab.favicon }
+        readCachedFavicon()
+        if liveFavicon !== tab.favicon {
+            liveFavicon = tab.favicon
+            if let live = tab.favicon { saveFavicon(live) }
+        }
+        let shown = liveFavicon ?? cachedFavicon
+        if favicon !== shown { favicon = shown }
         if isCrashed != tab.isCrashed { isCrashed = tab.isCrashed }
         if blockedCount != tab.blockedCount { blockedCount = tab.blockedCount }
         let titleChanged = tab.title != lastTitle

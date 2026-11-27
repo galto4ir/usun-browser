@@ -13,11 +13,15 @@ final class WindowState: ObservableObject {
     let bookmarks: BookmarkStore?
     var resolver: AddressResolver { SearchSettings.shared.resolver }
     private let store: BrowserStore?
+    /// Site icons on disk: tabs that haven't loaded show their saved icon.
+    private let favicons: FaviconCache?
     private let now: () -> Date
 
     @Published private(set) var list: TabList
     @Published private(set) var selectedID: String?
     @Published var sidebarVisible = true
+    /// The folder whose title the sidebar is editing in place (a new folder starts so).
+    @Published var renamingFolderID: String?
 
     private(set) var models: [String: TabViewModel] = [:]
     private var closedTabs = ClosedTabStack()
@@ -39,6 +43,9 @@ final class WindowState: ObservableObject {
 
     /// The selected tab changed (nil: no tabs left); the window shows its view.
     var onSelectionChange: ((TabViewModel?) -> Void)?
+    /// Asks the user (a sheet on the window) whether to delete `folder` and the `count`
+    /// tabs in it; calls the closure only if they agree.
+    var onConfirmDeleteFolder: ((_ folder: FolderRecord, _ count: Int, _ delete: @escaping () -> Void) -> Void)?
 
     init(
         profileRecord: ProfileRecord,
@@ -46,7 +53,9 @@ final class WindowState: ObservableObject {
         store: BrowserStore?,
         history: HistoryStore? = nil,
         bookmarks: BookmarkStore? = nil,
+        favicons: FaviconCache? = nil,
         restoredTabs: [TabRecord] = [],
+        restoredFolders: [FolderRecord] = [],
         selectedID: String? = nil,
         now: @escaping () -> Date = Date.init
     ) {
@@ -55,12 +64,13 @@ final class WindowState: ObservableObject {
         self.store = store
         self.history = history
         self.bookmarks = bookmarks
+        self.favicons = favicons
         self.now = now
-        let list = TabList(restoredTabs)
+        let list = TabList(restoredTabs, folders: restoredFolders)
         self.list = list
         initialSelection = selectedID.flatMap { list.contains(id: $0) ? $0 : nil } ?? list.all.first?.id
         for record in list.all {
-            register(TabViewModel(record: record))
+            register(makeModel(record))
         }
     }
 
@@ -92,7 +102,7 @@ final class WindowState: ObservableObject {
             profileID: profileRecord.id, url: url?.absoluteString ?? "about:blank",
             lastActive: date, created: date
         )
-        let model = TabViewModel(record: record)
+        let model = makeModel(record)
         register(model)
         list.add(record, after: afterID)
         if shouldSelect {
@@ -154,10 +164,13 @@ final class WindowState: ObservableObject {
     /// once its browser has closed. Tabs that never loaded go at once.
     /// A loaded background tab is selected first (as Chrome does), so a "Leave site?"
     /// dialog appears over it; once it has closed, the previous tab is selected again.
+    /// A favorite is unloaded instead, as in Arc: its browser closes the same way, but it
+    /// stays in Favorites and loads its saved URL again when selected ("Remove from
+    /// Favorites" is what removes it).
     func closeTab(_ id: String) {
         guard let model = models[id] else { return }
         guard let tab = model.tab, !tab.isClosed else {
-            remove(model)
+            isFavorite(id) ? unload(model) : remove(model)
             return
         }
         if let previous = selectedID, previous != id {
@@ -172,7 +185,7 @@ final class WindowState: ObservableObject {
         guard !isShuttingDown, var record = closedTabs.pop() else { return }
         record.id = TabRecord.newID()
         record.lastActive = now()
-        let model = TabViewModel(record: record)
+        let model = makeModel(record)
         register(model)
         list.add(record)
         select(model.id)
@@ -201,7 +214,7 @@ final class WindowState: ObservableObject {
         var reopened = record
         reopened.id = TabRecord.newID()
         reopened.lastActive = now()
-        let model = TabViewModel(record: reopened)
+        let model = makeModel(reopened)
         register(model)
         list.add(reopened)
         select(model.id)
@@ -230,21 +243,174 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
-    /// Drag and drop onto a tab: puts the tab just before the target (in its section).
-    /// Dropping a tab onto the tab right below it changes nothing.
+    /// Drag and drop onto a tab: puts the tab just before the target (in its section, and
+    /// in Pinned in the target's folder). Dropping a tab onto the tab right below it
+    /// changes nothing.
     func moveTab(_ id: String, before targetID: String) {
         guard id != targetID, let source = list.tab(id: id), let target = list.tab(id: targetID) else { return }
-        let sameSectionAbove = source.section == target.section && source.position < target.position
-        list.move(id: id, to: target.section, index: sameSectionAbove ? target.position - 1 : target.position)
+        if target.section == .pinned {
+            let siblings = list.items(inFolder: target.folderID)
+            guard var index = siblings.firstIndex(of: .tab(targetID)) else { return }
+            if let sourceIndex = siblings.firstIndex(of: .tab(id)), sourceIndex < index { index -= 1 }
+            list.moveTab(id: id, toFolder: target.folderID, index: index)
+        } else {
+            let sameSectionAbove = source.section == target.section && source.position < target.position
+            list.move(id: id, to: target.section, index: sameSectionAbove ? target.position - 1 : target.position)
+        }
         scheduleSave()
     }
 
-    /// Drag and drop below the last tab of a section.
+    /// Drag and drop below the last tab of a section (for Pinned: its top level).
     func moveTab(_ id: String, toEndOf section: TabSection) {
         guard let source = list.tab(id: id) else { return }
-        let count = section == .pinned ? list.pinned.count : list.today.count
-        list.move(id: id, to: section, index: source.section == section ? count - 1 : count)
+        if section == .pinned {
+            let siblings = list.items(inFolder: nil)
+            let isThere = siblings.contains(.tab(id))
+            list.moveTab(id: id, toFolder: nil, index: isThere ? siblings.count - 1 : siblings.count)
+        } else {
+            let count = section == .favorite ? list.favorites.count : list.today.count
+            list.move(id: id, to: section, index: source.section == section ? count - 1 : count)
+        }
         scheduleSave()
+    }
+
+    /// Drag and drop onto "New Tab", just above Today: the tab goes to the top of Today.
+    func moveTabToTopOfToday(_ id: String) {
+        guard list.contains(id: id) else { return }
+        list.move(id: id, to: .today, index: 0)
+        scheduleSave()
+    }
+
+    // MARK: Favorites and folders
+
+    /// "Add to Favorites", or a tab dropped on the grid: the tab goes to the end of Favorites.
+    func addToFavorites(_ id: String) {
+        guard let tab = list.tab(id: id), tab.section != .favorite else { return }
+        list.move(id: id, to: .favorite, index: list.favorites.count)
+        scheduleSave()
+    }
+
+    /// "Remove from Favorites": the tab goes to the end of Pinned's top level.
+    func removeFromFavorites(_ id: String) {
+        guard list.tab(id: id)?.section == .favorite else { return }
+        list.moveTab(id: id, toFolder: nil, index: list.items(inFolder: nil).count)
+        scheduleSave()
+    }
+
+    /// "New Folder": an open folder at the top of Pinned, or at the top of `parentID` (which
+    /// opens), with its title being edited in place. With `moving`, that tab goes inside it.
+    /// Returns the new folder's id (nil if `parentID` is gone or the window is closing).
+    @discardableResult
+    func newFolder(in parentID: String? = nil, moving tabID: String? = nil, title: String = "New Folder") -> String? {
+        guard !isShuttingDown else { return nil }
+        let folder = FolderRecord(profileID: profileRecord.id, title: title)
+        guard list.addFolder(folder, inFolder: parentID, at: 0) else { return nil }
+        if let parentID { list.setFolder(id: parentID, isOpen: true) }
+        if let tabID { list.moveTab(id: tabID, toFolder: folder.id, index: 0) }
+        renamingFolderID = folder.id
+        scheduleSave()
+        return folder.id
+    }
+
+    /// Renames a folder; an empty name keeps the old one.
+    func renameFolder(_ id: String, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if renamingFolderID == id { renamingFolderID = nil }
+        guard !trimmed.isEmpty, list.folder(id: id) != nil else { return }
+        list.renameFolder(id: id, to: trimmed)
+        scheduleSave()
+    }
+
+    /// A click on a folder row opens or closes it; that is saved.
+    func toggleFolder(_ id: String) {
+        guard list.folder(id: id) != nil else { return }
+        list.toggleFolder(id: id)
+        scheduleSave()
+    }
+
+    /// The number of tabs in folder `id` and its subfolders.
+    func tabCount(inFolder id: String) -> Int {
+        var copy = list
+        return copy.removeFolder(id: id).count
+    }
+
+    /// The folder's "Delete": an empty folder goes at once; one that holds tabs asks first
+    /// (`onConfirmDeleteFolder`), and without a way to ask nothing is deleted.
+    func requestDeleteFolder(_ id: String) {
+        guard !isShuttingDown, let folder = list.folder(id: id) else { return }
+        let count = tabCount(inFolder: id)
+        if count == 0 {
+            deleteFolder(id)
+        } else {
+            onConfirmDeleteFolder?(folder, count) { [weak self] in self?.deleteFolder(id) }
+        }
+    }
+
+    /// Deletes a folder, its subfolders and their tabs, closing those tabs' browsers (⌘⇧T
+    /// reopens them one by one).
+    func deleteFolder(_ id: String) {
+        guard !isShuttingDown, list.folder(id: id) != nil else { return }
+        let records = list.pinned
+        let tabIDs = list.removeFolder(id: id)
+        if let renaming = renamingFolderID, list.folder(id: renaming) == nil { renamingFolderID = nil }
+        let removed = records.filter { tabIDs.contains($0.id) }
+        for record in removed {
+            closedTabs.push(models[record.id]?.record ?? record)
+        }
+        dropModels(removed, wasSelected: selectedID.map { tabIDs.contains($0) } ?? false)
+        scheduleSave()
+    }
+
+    /// Drag and drop onto a folder row, or the tab menu's "Move to Folder": the tab goes to
+    /// the end of `folderID` (nil: of Pinned's top level).
+    func moveTab(_ id: String, toFolder folderID: String?) {
+        guard list.contains(id: id) else { return }
+        let siblings = list.items(inFolder: folderID)
+        let isThere = siblings.contains(.tab(id))
+        if list.moveTab(id: id, toFolder: folderID, index: isThere ? siblings.count - 1 : siblings.count) {
+            scheduleSave()
+        }
+    }
+
+    /// Drag and drop of a folder onto a folder row: it goes inside, at the end (the TabList
+    /// refuses a folder into itself or its own subfolders).
+    func moveFolder(_ id: String, intoFolder parentID: String?) {
+        let siblings = list.items(inFolder: parentID)
+        let isThere = siblings.contains(.folder(id))
+        if list.moveFolder(id: id, toFolder: parentID, index: isThere ? siblings.count - 1 : siblings.count) {
+            scheduleSave()
+        }
+    }
+
+    /// Drag and drop of a folder between Pinned rows: it goes just before `target` (a
+    /// pinned tab or a folder), in the target's parent. Other targets are refused.
+    func moveFolder(_ id: String, before target: TabListItem) {
+        guard target != .folder(id) else { return }
+        let parent: String??
+        switch target {
+        case .tab(let tabID):
+            parent = list.tab(id: tabID).flatMap { $0.section == .pinned ? .some($0.folderID) : nil }
+        case .folder(let folderID):
+            parent = list.folder(id: folderID).map(\.parentID)
+        }
+        guard let parent else { return }
+        let siblings = list.items(inFolder: parent)
+        guard var index = siblings.firstIndex(of: target) else { return }
+        if let sourceIndex = siblings.firstIndex(of: .folder(id)), sourceIndex < index { index -= 1 }
+        if list.moveFolder(id: id, toFolder: parent, index: index) {
+            scheduleSave()
+        }
+    }
+
+    /// Drag and drop of a tab onto the top edge of a folder row: just before that folder.
+    func moveTab(_ id: String, beforeFolder folderID: String) {
+        guard let folder = list.folder(id: folderID), list.contains(id: id) else { return }
+        let siblings = list.items(inFolder: folder.parentID)
+        guard var index = siblings.firstIndex(of: .folder(folderID)) else { return }
+        if let sourceIndex = siblings.firstIndex(of: .tab(id)), sourceIndex < index { index -= 1 }
+        if list.moveTab(id: id, toFolder: folder.parentID, index: index) {
+            scheduleSave()
+        }
     }
 
     /// Gives the tab a name; an empty name goes back to the page title.
@@ -277,24 +443,36 @@ final class WindowState: ObservableObject {
         }
     }
 
-    /// History › Clear History… (after the window asked): forgets this profile's history.
+    /// History › Clear History… (after the window asked): forgets this profile's history
+    /// and its saved site icons (they would show where it has been), then saves again the
+    /// icons of the tabs open in this window, so the sidebar keeps them.
     func clearHistory() {
         do {
             try history?.clear(profileID: profileRecord.id)
         } catch {
             NSLog("Usun: could not clear the history: %@", "\(error)")
+            return
+        }
+        guard let favicons else { return }
+        do {
+            try favicons.removeProfile(profileRecord.id)
+        } catch {
+            NSLog("Usun: could not remove the site icons: %@", "\(error)")
+        }
+        for model in models.values {
+            model.saveShownFavicon()
         }
     }
 
     // MARK: Saving and archiving
 
-    /// Writes the tabs and selection now (on quit, on window close, or 1 s after a change).
+    /// Writes the tabs, folders and selection now (on quit, on window close, or 1 s after a change).
     func saveNow() {
         saveWork?.cancel()
         saveWork = nil
         guard let store, !isShuttingDown else { return }
         do {
-            try store.replaceOpenTabs(profileID: profileRecord.id, with: list.all)
+            try store.replaceOpenTabs(profileID: profileRecord.id, with: list.all, folders: list.folders)
             try store.setSetting(SettingKey.selectedTab(profileID: profileRecord.id), to: selectedID)
         } catch {
             NSLog("Usun: could not save tabs: %@", "\(error)")
@@ -359,7 +537,9 @@ final class WindowState: ObservableObject {
         let records = ids.compactMap { remainingList.remove(id: $0) }
         if let store {
             do {
-                try store.archive(records, keepingOpen: remainingList.all, profileID: profileRecord.id)
+                // The folders too: ones made since the last save aren't in the store yet.
+                try store.archive(records, keepingOpen: remainingList.all, folders: remainingList.folders,
+                                  profileID: profileRecord.id)
             } catch {
                 NSLog("Usun: could not archive tabs: %@", "\(error)")
                 return
@@ -371,6 +551,15 @@ final class WindowState: ObservableObject {
         }
         let wasSelected = selectedID.map(Set(ids).contains) ?? false
         list = remainingList
+        dropModels(records, wasSelected: wasSelected)
+        if wasSelected {
+            scheduleSave()  // the selection setting
+        }
+    }
+
+    /// The tabs `records` have left the list: force-closes their browsers and, if one was
+    /// selected, selects the first pinned tab (else the first tab).
+    private func dropModels(_ records: [TabRecord], wasSelected: Bool) {
         for record in records {
             lastNewTabRequest[record.id] = nil
             if let model = models.removeValue(forKey: record.id) {
@@ -385,11 +574,14 @@ final class WindowState: ObservableObject {
             selectedID = nil
             selectedSink = nil
             selectAfterRemoval(list.pinned.first?.id)
-            scheduleSave()  // the selection setting
         }
     }
 
     // MARK: Private
+
+    private func makeModel(_ record: TabRecord) -> TabViewModel {
+        TabViewModel(record: record, favicons: favicons)
+    }
 
     private func register(_ model: TabViewModel) {
         models[model.id] = model
@@ -449,7 +641,35 @@ final class WindowState: ObservableObject {
 
     private func browserDidClose(_ model: TabViewModel) {
         guard !isShuttingDown, !UBEngine.isQuitting else { return }
-        remove(model)
+        isFavorite(model.id) ? unload(model) : remove(model)
+    }
+
+    private func isFavorite(_ id: String) -> Bool {
+        list.tab(id: id)?.section == .favorite
+    }
+
+    /// A favorite's browser has closed (or it never loaded): it stays in Favorites without
+    /// a browser, and the selection moves on as for a closed tab.
+    private func unload(_ model: TabViewModel) {
+        guard models[model.id] != nil else { return }
+        model.unload()
+        lastNewTabRequest[model.id] = nil
+        guard selectedID == model.id else {
+            if closingBackgroundTab?.id == model.id { closingBackgroundTab = nil }
+            return
+        }
+        var next = list.selectionAfterRemoving(id: model.id)
+        if let closing = closingBackgroundTab, closing.id == model.id {
+            closingBackgroundTab = nil
+            if models[closing.returnTo] != nil { next = closing.returnTo }
+        }
+        selectedID = nil
+        selectedSink = nil
+        // On the next run-loop turn, as in `remove` (this is usually CEF's close callback).
+        DispatchQueue.main.async { [weak self] in
+            self?.selectAfterRemoval(next, avoiding: model.id)
+        }
+        scheduleSave()
     }
 
     private func remove(_ model: TabViewModel) {
@@ -477,10 +697,12 @@ final class WindowState: ObservableObject {
     }
 
     /// Selects `next` unless the window changed meanwhile: something else got selected,
-    /// the window is closing, or `next` is gone too (then the first tab, if any).
-    private func selectAfterRemoval(_ next: String?) {
+    /// the window is closing, or `next` is gone too (then the first tab, if any, other
+    /// than `avoiding`: an unloaded favorite must not load again at once).
+    private func selectAfterRemoval(_ next: String?, avoiding: String? = nil) {
         guard selectedID == nil, !isShuttingDown else { return }
-        if let id = next.flatMap({ models[$0] != nil ? $0 : nil }) ?? list.all.first?.id {
+        let usable = { (id: String) in self.models[id] != nil && id != avoiding }
+        if let id = next.flatMap({ usable($0) ? $0 : nil }) ?? list.all.first(where: { usable($0.id) })?.id {
             select(id)
         } else {
             onSelectionChange?(nil)

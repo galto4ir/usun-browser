@@ -117,6 +117,27 @@ final class HistoryStoreTests: XCTestCase {
         assertIndexIsConsistent(store)
     }
 
+    func testSiteIconHostsAreTheHistorysAndTheOpenTabsHosts() throws {
+        let store = try makeStore()
+        try store.history.recordVisit(profileID: "personal", url: "https://Visited.example/a", title: "", at: t0)
+        try store.history.recordVisit(profileID: "personal", url: "file:///tmp/x.html", title: "", at: t0)
+        try store.history.recordVisit(profileID: "p-0000work", url: "https://work.example/", title: "", at: t0)
+        let tab = { (id: String, section: TabSection, url: String) in
+            TabRecord(id: id, profileID: "personal", section: section, position: 0, url: url, title: "",
+                      lastActive: self.t0, created: self.t0)
+        }
+        try store.replaceOpenTabs(profileID: "personal", with: [
+            tab("f", .favorite, "https://favorite.example/"), tab("p", .pinned, "https://pinned.example/"),
+            tab("t", .today, "https://today.example/"),
+        ])
+        try store.archive([tab("a", .today, "https://archived.example/")],
+                          keepingOpen: try store.openTabs(profileID: "personal"), profileID: "personal")
+
+        XCTAssertEqual(try store.siteIconHosts(profileID: "personal"),
+                       ["visited.example", "favorite.example", "pinned.example", "today.example"])
+        XCTAssertEqual(try store.siteIconHosts(profileID: "p-0000work"), ["work.example"])
+    }
+
     func testClearAndPrune() throws {
         let store = try makeStore()
         try store.history.recordVisit(profileID: "personal", url: "https://old.com/", title: "Old", at: t0)

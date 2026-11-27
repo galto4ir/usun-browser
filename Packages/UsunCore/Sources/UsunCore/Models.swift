@@ -4,24 +4,51 @@ import Foundation
 public struct ProfileRecord: Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
-    /// One emoji, as in Usun Terminal.
+    /// An emoji, "symbol:<SF Symbol name>", or "" for the name's first letter (`ProfileIcon`).
     public var icon: String
     /// "#rrggbb".
     public var color: String
     public var position: Int
+    /// The theme (`ProfileTheme`): the content over the colour, light or dark.
+    public var appearance: ThemeAppearance
+    /// How much of the colour shows, 0…1.
+    public var intensity: Double
+    /// How much grain, 0…1.
+    public var grain: Double
 
-    public init(id: String, name: String, icon: String, color: String, position: Int) {
+    public init(
+        id: String, name: String, icon: String, color: String, position: Int,
+        appearance: ThemeAppearance = ProfileTheme.newProfile.appearance,
+        intensity: Double = ProfileTheme.newProfile.intensity,
+        grain: Double = ProfileTheme.newProfile.grain
+    ) {
         self.id = id
         self.name = name
         self.icon = icon
         self.color = color
         self.position = position
+        self.appearance = appearance
+        self.intensity = intensity
+        self.grain = grain
+    }
+
+    /// The three theme fields together.
+    public var theme: ProfileTheme {
+        get { ProfileTheme(appearance: appearance, intensity: intensity, grain: grain) }
+        set {
+            appearance = newValue.appearance
+            intensity = newValue.intensity
+            grain = newValue.grain
+        }
     }
 
     /// Created on first launch. Its id is "personal" so Plan 1's data folder
     /// (`Profiles/personal`, with the user's logins) keeps working.
     public static let firstProfile = ProfileRecord(
-        id: "personal", name: "Personal", icon: "⚡", color: "#00c2ff", position: 0
+        id: "personal", name: "Personal", icon: "⚡", color: "#00c2ff", position: 0,
+        appearance: ProfileTheme.existingProfile.appearance,
+        intensity: ProfileTheme.existingProfile.intensity,
+        grain: ProfileTheme.existingProfile.grain
     )
 }
 
@@ -33,8 +60,10 @@ extension ProfileRecord {
     }
 }
 
-/// Where a tab lives: the two sidebar sections, or the archive (closed after 12 idle hours).
+/// Where a tab lives: the three sidebar sections (the favorites grid, Pinned and Today),
+/// or the archive (Today tabs closed after 12 idle hours).
 public enum TabSection: String, Sendable, CaseIterable {
+    case favorite
     case pinned
     case today
     case archived
@@ -44,8 +73,12 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
     public var id: String
     public var profileID: String
     public var section: TabSection
-    /// Order within its section, 0-based.
+    /// Order within its section, 0-based. In Pinned, the order within its folder (or the
+    /// top level), shared with the folders there.
     public var position: Int
+    /// The Pinned folder the tab is in (`FolderRecord.id`), or nil at the top level. Only
+    /// pinned tabs have one.
+    public var folderID: String?
     public var url: String
     /// The page's own title (kept so restored tabs show it before they load).
     public var title: String
@@ -60,6 +93,7 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
         profileID: String,
         section: TabSection = .today,
         position: Int = 0,
+        folderID: String? = nil,
         url: String,
         title: String = "",
         customTitle: String? = nil,
@@ -70,6 +104,7 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
         self.profileID = profileID
         self.section = section
         self.position = position
+        self.folderID = folderID
         self.url = url
         self.title = title
         self.customTitle = customTitle

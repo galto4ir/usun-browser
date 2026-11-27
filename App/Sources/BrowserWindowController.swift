@@ -3,14 +3,17 @@ import Combine
 import SwiftUI
 import UsunCore
 
-/// One browser window: frame tinted in the shown profile's color, the sidebar (tabs and
-/// profile icons) on the left and the selected tab's web view inset on the right (or the
-/// "no tabs" / "page crashed" panels). It shows its session's current profile and
-/// rebinds on every switch.
+/// One browser window: a see-through frame in the shown profile's theme (vibrancy, colour
+/// and grain, as in Arc), the sidebar (tabs and profile icons) on the left and the
+/// selected tab's web view in an opaque rounded card on the right (or the "no tabs" /
+/// "page crashed" panels). It shows its session's current profile and rebinds on every
+/// switch; its appearance (light or dark controls and menus) follows that profile's theme.
 final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     let session: WindowSession
     /// How the sidebar moves between profiles (swipe, click, shortcuts).
     let slide: ProfileSlide
+    /// The Profile menu, its popovers and the profile name edited in place.
+    let profileMenu: ProfileMenuModel
     /// The shown profile's tabs (menu actions act on these).
     var state: WindowState { session.current }
 
@@ -34,15 +37,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var titleSink: AnyCancellable?
     private var devToolsSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
+    private var profilesSink: AnyCancellable?
     private weak var boundState: WindowState?
     private var swipeMonitor: Any?
     private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
     private(set) var commandBar: CommandBarController?
+    /// A folder deletion asked for while a sheet was attached: it asks once the sheet ends.
+    private var pendingFolderConfirmation: NSObjectProtocol?
 
     init(session: WindowSession) {
         self.session = session
         slide = ProfileSlide(session: session)
+        profileMenu = ProfileMenuModel(session: session)
         emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak session] in
             session?.current.requestCommandBar(.newTab)
         })
@@ -59,8 +66,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         window.title = "Usun Browser"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = Theme.nsBackground
-        window.appearance = NSAppearance(named: .darkAqua)
+        // See-through: the frame is vibrancy under the theme colour (ThemeBackground).
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.minSize = NSSize(width: 640, height: 400)
         window.isReleasedWhenClosed = false
 
@@ -81,6 +89,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
         session.onSwitch = { [weak self] state in self?.bind(state) }
         bind(session.current)
+        // A profile's theme can change while it is shown (Edit Profile, the theme editor).
+        profilesSink = session.profiles.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.applyAppearance() }
+        }
         swipe.isInSwipeArea = { [weak self] event in self?.isInSwipeArea(event) ?? false }
         swipe.onBegan = { [weak self] in self?.slide.swipeBegan() }
         swipe.onChanged = { [weak self] distance in self?.slide.swipeChanged(distance) }
@@ -99,11 +111,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func makeContent() -> NSView {
         let root = NSView()
         let background = NSHostingView(rootView: SessionBackground(slide: slide))
+        profileMenu.onEdit = { [weak self] id in self?.onEditProfile?(id) }
+        profileMenu.onDelete = { [weak self] id in self?.onDeleteProfile?(id) }
+        profileMenu.onError = { [weak self] message, detail in self?.showProblem(message, detail: detail) }
         let sidebar = NSHostingView(rootView: SessionSidebar(
             slide: slide,
-            onNewProfile: { [weak self] in self?.onNewProfile?() },
-            onEditProfile: { [weak self] id in self?.onEditProfile?(id) },
-            onDeleteProfile: { [weak self] id in self?.onDeleteProfile?(id) }
+            profileMenu: profileMenu,
+            onNewProfile: { [weak self] in self?.onNewProfile?() }
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
         sidebar.wantsLayer = true
@@ -118,9 +132,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         revealEdge.onEnter = { [weak self] in self?.revealSidebarOverPage() }
         revealEdge.isHidden = true
 
+        // The page's card is opaque, whatever shows through the frame around it.
         webContainer.wantsLayer = true
         webContainer.layer?.cornerRadius = 8
         webContainer.layer?.masksToBounds = true
+        webContainer.layer?.backgroundColor = Theme.nsBackground.cgColor
 
         // Order matters: the sidebar sits above the page so it can slide out over it.
         for view in [background, webContainer, sidebar, revealEdge] {
@@ -178,10 +194,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if let old = boundState, old !== state {
             old.onSelectionChange = nil
             old.onCommandBarRequest = nil
+            old.onConfirmDeleteFolder = nil
         }
         boundState = state
+        applyAppearance()
         state.onSelectionChange = { [weak self] model in self?.show(model) }
         state.onCommandBarRequest = { [weak self] mode in self?.showCommandBar(mode) }
+        state.onConfirmDeleteFolder = { [weak self] folder, count, delete in
+            self?.confirmDeleteFolder(folder, tabCount: count, delete: delete)
+        }
         sidebarSink = state.$sidebarVisible.dropFirst().removeDuplicates().sink { [weak self] visible in
             self?.setSidebar(visible: visible)
         }
@@ -216,6 +237,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let tab = model?.tab
         tabContent.show(page: tab?.view, devTools: tab?.dockedDevToolsView,
                         inspectedPageBounds: tab?.devToolsInspectedPageBounds ?? .zero)
+    }
+
+    /// Light or dark controls, menus and alerts, as the shown profile's theme draws its
+    /// text: `.aqua` under dark text, `.darkAqua` under light text. Usually that is the
+    /// theme's appearance; a colour too mid-toned for it switches the text, and then the
+    /// controls follow the text.
+    private func applyAppearance() {
+        let name: NSAppearance.Name = session.currentProfile.palette.hasLightText ? .darkAqua : .aqua
+        if window?.appearance?.name != name {
+            window?.appearance = NSAppearance(named: name)
+        }
     }
 
     // MARK: Sidebar
@@ -509,6 +541,58 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    /// Something the user changed couldn't be saved: an alert on the window.
+    func showProblem(_ message: String, detail: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = message
+        alert.informativeText = detail
+        if let window, window.attachedSheet == nil {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+    }
+
+    /// A folder that holds tabs: asks on the window before deleting it with its tabs. With
+    /// a sheet already on the window, it asks once that sheet ends (the latest request only).
+    func confirmDeleteFolder(_ folder: FolderRecord, tabCount: Int, delete: @escaping () -> Void) {
+        guard let window else { return }
+        if window.attachedSheet != nil {
+            cancelPendingFolderConfirmation()
+            pendingFolderConfirmation = NotificationCenter.default.addObserver(
+                forName: NSWindow.didEndSheetNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.cancelPendingFolderConfirmation()
+                // Once the ending sheet has gone; if another is there by then, it waits again.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.state.isShuttingDown else { return }
+                    self.confirmDeleteFolder(folder, tabCount: tabCount, delete: delete)
+                }
+            }
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let title = folder.title.isEmpty ? "Untitled" : folder.title
+        alert.messageText = tabCount == 1
+            ? "Delete “\(title)” and its tab?"
+            : "Delete “\(title)” and its \(tabCount) tabs?"
+        alert.informativeText = "The tabs in it close. ⇧⌘T reopens them one by one."
+        let button = alert.addButton(withTitle: "Delete")
+        button.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { delete() }
+        }
+    }
+
+    private func cancelPendingFolderConfirmation() {
+        if let pendingFolderConfirmation { NotificationCenter.default.removeObserver(pendingFolderConfirmation) }
+        pendingFolderConfirmation = nil
+    }
+
     @objc func usunSelectTabNumber(_ sender: NSMenuItem) {
         state.selectTab(number: sender.tag)
     }
@@ -595,6 +679,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     func windowWillClose(_ notification: Notification) {
         commandBar?.close()
+        profileMenu.commitOpenThemeEditor()
+        cancelPendingFolderConfirmation()
         if let swipeMonitor {
             NSEvent.removeMonitor(swipeMonitor)
             self.swipeMonitor = nil

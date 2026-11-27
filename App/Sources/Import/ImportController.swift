@@ -15,8 +15,11 @@ struct ImportChoice: Identifiable {
     /// The browser profile folder (inside the browser's data folder) holding its
     /// bookmarks, history and cookies.
     let profileDirectory: String
-    /// The Space, for its emoji, colour and tabs. nil for a browser profile.
+    /// The Space, for its emoji, colour, theme, folders and tabs. nil for a browser profile.
     let arcSpace: ArcSidebar.Space?
+    /// The Space's icon as `ProfileIcon.stored` has it: its emoji, or its Arc icon as an SF
+    /// Symbol this Mac has ("symbol:globe.americas.fill"); nil for the next palette icon.
+    var arcIcon: String?
     /// The favorites of the Arc profile folder the Space uses (Arc keeps them per folder).
     /// The first chosen Space of that folder gets them, pinned and first.
     var arcFavorites: [ImportedTab] = []
@@ -82,6 +85,7 @@ final class ImportController {
                         title: title.isEmpty ? "Untitled Space" : title,
                         subtitle: "Arc Space · \(Self.counted(space.tabs.count, "tab"))",
                         profileDirectory: space.profileDirectory, arcSpace: space,
+                        arcIcon: Self.icon(of: space),
                         arcFavorites: sidebar.favorites[space.profileDirectory] ?? []
                     )
                 }
@@ -96,6 +100,15 @@ final class ImportController {
                 )
             }
         }
+    }
+
+    /// The Space's emoji, else its named icon as a symbol (`ProfileIcon.fromArc`, checked
+    /// against the symbols this Mac has), else nil.
+    static func icon(of space: ArcSidebar.Space) -> String? {
+        if let emoji = space.icon { return emoji }
+        guard let name = space.iconName else { return nil }
+        return ProfileIcon.fromArc(name, exists: { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil })?
+            .stored
     }
 
     private func arcSidebar(of source: ImportSource) -> ArcSidebar.Result? {
@@ -221,6 +234,9 @@ final class ImportController {
             var entry = reading.skipped
                 ? ImportSummary.Profile(profileID: "", name: reading.profile.name)
                 : Importer(store: self.profiles.store).run(reading.profile)
+            if !entry.profileID.isEmpty {
+                Self.saveIcons(reading.icons, profileID: entry.profileID, in: self.profiles.favicons)
+            }
             entry.cookiesFound += reading.undecrypted
             entry.problems += reading.problems
             summary.profiles.append(entry)
@@ -237,6 +253,8 @@ final class ImportController {
         /// Nothing was read (the browser was opened during the import): no Profile is
         /// created, the summary only gives `problems`.
         var skipped = false
+        /// Arc's cached site icons for the tabs: a page's URL and its PNG, one per host.
+        var icons: [(url: String, png: Data)] = []
     }
 
     /// One browser profile folder's data. Two Arc Spaces can share a folder: it is read once.
@@ -285,21 +303,59 @@ final class ImportController {
                 data = read(folder, of: choice, options: options, key: keys[choice.source], progress: progress)
                 folders[cacheKey] = data
             }
-            var tabs: [ImportedTab] = []
+            var profile = ImportedProfile(
+                name: choice.title, icon: choice.arcIcon, color: choice.arcSpace?.color, theme: choice.arcSpace?.theme,
+                bookmarks: data.bookmarks, history: data.history, cookies: data.cookies,
+                savedPasswordCount: data.savedPasswords
+            )
+            var icons: [(url: String, png: Data)] = []
             if options.tabs, let space = choice.arcSpace {
-                tabs = favoritesGiven.insert(cacheKey).inserted ? choice.arcFavorites + space.tabs : space.tabs
+                // The folder's favorites go to its first chosen Space.
+                if favoritesGiven.insert(cacheKey).inserted { profile.favorites = choice.arcFavorites }
+                profile.pinned = space.pinned
+                profile.today = space.today
+                if let folder = choice.source.arcIconCacheFolder(in: root) {
+                    icons = arcIcons(for: profile.allTabs, in: folder)
+                }
             }
             readings.append(Reading(
-                profile: ImportedProfile(
-                    name: choice.title, icon: choice.arcSpace?.icon, color: choice.arcSpace?.color,
-                    tabs: tabs,
-                    bookmarks: data.bookmarks, history: data.history, cookies: data.cookies,
-                    savedPasswordCount: data.savedPasswords
-                ),
-                problems: data.problems, undecrypted: data.undecrypted
+                profile: profile, problems: data.problems, undecrypted: data.undecrypted, icons: icons
             ))
         }
         return readings
+    }
+
+    /// Arc's cached icon of each tab (`SidebarItemsFaviconCache/<md5(item id)>`), read from
+    /// a copy, for the first tab of each http or https host that has one. Files that are
+    /// missing, larger than `FaviconCache.maximumSize` or not PNGs are skipped.
+    private static func arcIcons(for tabs: [ImportedTab], in folder: URL) -> [(url: String, png: Data)] {
+        var icons: [(url: String, png: Data)] = []
+        var hosts: Set<String> = []
+        for tab in tabs {
+            guard let id = tab.arcID, let components = URLComponents(string: tab.url),
+                  let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  let host = components.host?.lowercased(), !host.isEmpty, !hosts.contains(host) else { continue }
+            let file = folder.appendingPathComponent(ArcSidebar.iconCacheName(forItemID: id))
+            // Checked before copying, so a huge file is never copied.
+            guard let size = (try? FileManager.default.attributesOfItem(atPath: file.resolvingSymlinksInPath().path))?[.size]
+                    as? NSNumber, size.intValue <= FaviconCache.maximumSize,
+                  let png = try? readCopy(of: file), FaviconCache.isAcceptable(png) else { continue }
+            hosts.insert(host)
+            icons.append((tab.url, png))
+        }
+        return icons
+    }
+
+    /// Saves the icons read by `arcIcons` as the new profile's (main thread). A failure is
+    /// only logged: the tabs show the generic icon until their pages load.
+    private static func saveIcons(_ icons: [(url: String, png: Data)], profileID: String, in cache: FaviconCache) {
+        for icon in icons {
+            do {
+                try cache.store(icon.png, forURL: icon.url, profileID: profileID)
+            } catch {
+                NSLog("Usun: could not save an imported site icon: %@", describe(error))
+            }
+        }
     }
 
     private static func read(

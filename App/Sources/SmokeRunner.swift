@@ -38,6 +38,10 @@ final class SmokeRunner {
     /// has passed.
     private var importController: ImportController?
     private var importedProfileID: String?
+    /// profiles-check: the Profile menu's checks have started.
+    private var startedProfileMenu = false
+    /// session-write: the folder deletion asked for during a sheet has started.
+    private var startedFolderDeletion = false
 
     init(config: SmokeConfig, session: WindowSession, window: NSWindow?) {
         self.config = config
@@ -47,6 +51,9 @@ final class SmokeRunner {
 
     func start() {
         if config.scenario == .sessionCheck, let problem = restoredSessionProblem() {
+            return fail(problem)
+        }
+        if config.scenario == .importCheck, let problem = restoredImportProblem() {
             return fail(problem)
         }
         if config.scenario == .profilesCheck {
@@ -74,8 +81,10 @@ final class SmokeRunner {
             if !openedSecondTab, title == Self.firstPageTitle {
                 openedSecondTab = true
                 state.newTab(url: secondPageURL)
-            } else if openedSecondTab, title == config.expectedTitle {
-                finish(ok: true)
+            } else if openedSecondTab, title == config.expectedTitle, !startedFolderDeletion {
+                if let problem = buildSessionTree() { return fail(problem) }
+                startedFolderDeletion = true
+                checkFolderDeletionDuringASheet()
             }
         case .profilesWrite:
             if !startedProfiles, onFirstProfile, title == Self.firstPageTitle {
@@ -85,8 +94,9 @@ final class SmokeRunner {
                 cookieResult == "ok" ? flushThenFinish() : fail(cookieResult)
             }
         case .profilesCheck:
-            if !onFirstProfile, title == config.expectedTitle, let cookieResult {
-                cookieResult == "ok" ? finish(ok: true) : fail(cookieResult)
+            if !onFirstProfile, title == config.expectedTitle, let cookieResult, !startedProfileMenu {
+                startedProfileMenu = true
+                cookieResult == "ok" ? checkProfileMenu() : fail(cookieResult)
             }
         case .devtools:
             checkDevToolsStep(selected, title: title)
@@ -103,7 +113,24 @@ final class SmokeRunner {
             checkBenchStep(selected)
         case .importBrowser:
             checkImportStep(selected, title: title, onFirstProfile: onFirstProfile)
+        case .importCheck:
+            if selected.id == state.list.favorites.first?.id, title == config.expectedTitle { finish(ok: true) }
         }
+    }
+
+    /// command-bar: another profile's tab shows that profile's icon as the Profile bar
+    /// does: its emoji, its SF Symbol (never "symbol:…" as text), or its name's first letter.
+    private func commandBarIconProblem() -> String? {
+        let record = { (icon: String) in ProfileRecord(id: "p-00000cmd", name: "work", icon: icon, color: "#6366ff", position: 9) }
+        let shown = ["💼", "symbol:star.fill", ""].map { icon -> String in
+            switch CommandBarModel.icon(of: record(icon)) {
+            case .emoji(let text): return "emoji " + text
+            case .symbol(let name): return "symbol " + name
+            case .favicon: return "favicon"
+            }
+        }
+        let expected = ["emoji 💼", "symbol star.fill", "emoji W"]
+        return shown == expected ? nil : "other profiles' icons show as \(shown), not \(expected)"
     }
 
     /// devtools: DevTools open docked right of the page without adding a tab. They leave
@@ -231,6 +258,7 @@ final class SmokeRunner {
         case 3:
             guard state.list.all.count == 2, selected.id != firstTabID, title == config.expectedTitle else { return }
             guard controller.commandBar == nil else { return fail("the command bar stayed open") }
+            if let problem = commandBarIconProblem() { return fail(problem) }
             finish(ok: true)
             return
         default:
@@ -329,7 +357,7 @@ final class SmokeRunner {
 
     /// import: once the first page has loaded, everything in the fixture folder is
     /// imported (ImportController, as the sheet does) and checked; then the window
-    /// switches to the new profile and its first pinned tab (the favorite) must load.
+    /// switches to the new profile and its favorite must load.
     private func checkImportStep(_ selected: TabViewModel, title: String, onFirstProfile: Bool) {
         switch dockStep {
         case 0:
@@ -346,13 +374,21 @@ final class SmokeRunner {
                 completion: { [weak self] summary in self?.checkImport(summary) }
             )
         case 1:
-            // The import and its checks are done: show the new profile's first pinned tab (the favorite).
+            // The import and its checks are done: show the new profile's favorite.
             guard let id = importedProfileID else { return }
             guard session.switchTo(id) else { return fail("could not switch to the imported profile") }
-            guard let pinned = state.list.pinned.first else { return fail("the imported profile shows no pinned tab") }
-            state.select(pinned.id)
+            guard let favorite = state.list.favorites.first else { return fail("the imported profile shows no favorite") }
+            // The window's own tab list has the folders too (it saves them on quit).
+            let tree = Self.describe(state.list.pinnedTree)
+            guard tree == Self.importedTree else { return fail("the window shows Pinned as \(tree)") }
+            state.select(favorite.id)
+            // Closed in this run, it must come back closed (import-check).
+            guard let inner = state.list.folders.first(where: { $0.title == "Smoke Inner" }), inner.isOpen else {
+                return fail("the imported folder “Smoke Inner” is missing or closed")
+            }
+            state.toggleFolder(inner.id)
         case 2:
-            guard !onFirstProfile, selected.id == state.list.pinned.first?.id, title == config.expectedTitle else { return }
+            guard !onFirstProfile, selected.id == state.list.favorites.first?.id, title == config.expectedTitle else { return }
             finish(ok: true)
             return
         default:
@@ -374,15 +410,34 @@ final class SmokeRunner {
         else { return fail("the import did not create one profile: \(summary.profiles.map(\.problems))") }
         let id = record.id
 
-        if record.name != "Smoke Space" || record.icon != "🧪" || record.color != "#00c2ff" {
+        if record.name != "Smoke Space" || record.icon != "🧪" || record.color != "#666789" {
             problems.append("the new profile is \(record.name) \(record.icon) \(record.color)")
         }
-        let tabs = (try? store.openTabs(profileID: id)) ?? []
-        // The Arc profile's favorite first, pinned; then the Space's pinned and Today tabs.
-        if tabs.count != 3 || tabs[0].section != .pinned || !tabs[0].url.hasSuffix("/smoke.html?favorite")
-            || tabs[1].section != .pinned || !tabs[1].url.hasSuffix("/smoke.html")
-            || tabs[2].section != .today || !tabs[2].url.hasSuffix("/" + Self.secondPageName) {
-            problems.append("its saved tabs are \(tabs.map { "\($0.section) \($0.url)" })")
+        if record.appearance != .dark || abs(record.intensity - 0.6) > 0.0001 || abs(record.grain - 0.4) > 0.0001 {
+            problems.append("its theme is \(record.appearance) \(record.intensity) \(record.grain), not dark 0.6 0.4")
+        }
+        // The Arc profile's favorite in Favorites; Pinned with its folders; Today.
+        let list = TabList((try? store.openTabs(profileID: id)) ?? [], folders: (try? store.folders(profileID: id)) ?? [])
+        let tree = Self.describe(list.pinnedTree)
+        let expectedTree = Self.importedTree
+        if list.favorites.count != 1 || !(list.favorites.first?.url.hasSuffix("/smoke.html?favorite") ?? false)
+            || tree != expectedTree
+            || list.today.count != 1 || !(list.today.first?.url.hasSuffix("/" + Self.secondPageName) ?? false) {
+            problems.append(
+                "its favorites are \(list.favorites.map(\.url)), Pinned is \(tree) (not \(expectedTree)), "
+                    + "Today is \(list.today.map(\.url))"
+            )
+        }
+        // Arc's cached icon of the icon.usun.test tab, by its host, in the new profile only.
+        let iconFile = URL(fileURLWithPath: ProcessInfo.processInfo.environment["USUN_SMOKE_IMPORT_ROOT"] ?? "")
+            .appendingPathComponent("Arc/SidebarItemsFaviconCache")
+            .appendingPathComponent(ArcSidebar.iconCacheName(forItemID: "tab-icon"))
+        let icon = profiles.favicons.pngData(forURL: "https://icon.usun.test/some/page", profileID: id)
+        if icon == nil || icon != (try? Data(contentsOf: iconFile)) {
+            problems.append("the cached icon of icon.usun.test is \(icon.map { "\($0.count) other bytes" } ?? "missing")")
+        }
+        if profiles.favicons.pngData(forURL: "https://icon.usun.test/", profileID: ProfileRecord.firstProfile.id) != nil {
+            problems.append("the cached icon leaked into the first profile")
         }
         let bookmarks = ((try? store.bookmarks.all(profileID: id)) ?? []).map(\.url)
         if bookmarks != ["https://import.usun.test/bookmark"] {
@@ -392,7 +447,7 @@ final class SmokeRunner {
         if found != ["https://import.usun.test/history"] {
             problems.append("searching its history for “Import History” found \(found)")
         }
-        if imported.tabs != 3 || imported.bookmarks != 1 || imported.history != 1
+        if imported.tabs != 5 || imported.bookmarks != 1 || imported.history != 1
             || imported.cookiesFound != 1 || imported.cookiesImported != 1 {
             problems.append(
                 "the summary counts \(imported.tabs) tabs, \(imported.bookmarks) bookmarks, \(imported.history) history "
@@ -436,6 +491,46 @@ final class SmokeRunner {
         }
     }
 
+    /// The imported profile's Pinned section, as `describe` writes it.
+    static let importedTree = "smoke.html, Smoke Folder[https://icon.usun.test/, Smoke Inner[https://inner.usun.test/]]"
+
+    /// A Pinned tree in one line: file pages by name, folders with their children in [].
+    static func describe(_ nodes: [PinnedNode]) -> String {
+        nodes.map { node -> String in
+            switch node {
+            case .tab(let tab): return tab.url.hasPrefix("file:") ? (tab.url as NSString).lastPathComponent : tab.url
+            case .folder(let folder, let children): return "\(folder.title)[\(describe(children))]"
+            }
+        }.joined(separator: ", ")
+    }
+
+    /// import-check: the window is back on the imported profile with its favorite selected,
+    /// its folders as the import run saved them (the inner one closed), and the tab that
+    /// hasn't loaded shows its saved site icon.
+    private func restoredImportProblem() -> String? {
+        guard state.profileRecord.id != ProfileRecord.firstProfile.id else {
+            return "the main window shows profile 1, not the imported profile"
+        }
+        let list = state.list
+        guard list.favorites.count == 1, let favorite = list.favorites.first,
+              favorite.url.hasSuffix("/smoke.html?favorite") else {
+            return "the restored favorites are \(list.favorites.map(\.url))"
+        }
+        guard state.selectedID == favorite.id else { return "the favorite is not selected" }
+        let tree = Self.describe(list.pinnedTree)
+        guard tree == Self.importedTree else { return "the restored Pinned is \(tree), not \(Self.importedTree)" }
+        let open = Dictionary(uniqueKeysWithValues: list.folders.map { ($0.title, $0.isOpen) })
+        guard open["Smoke Folder"] == true, open["Smoke Inner"] == false else {
+            return "the restored folders' open states are \(open)"
+        }
+        guard let iconTab = list.pinned.first(where: { $0.url == "https://icon.usun.test/" }),
+              let model = state.model(iconTab.id) else { return "the icon.usun.test tab is missing" }
+        guard !model.isLoaded, model.favicon != nil else {
+            return "the unloaded icon.usun.test tab \(model.isLoaded ? "loaded" : "shows no saved site icon")"
+        }
+        return nil
+    }
+
     private var secondPageURL: URL {
         config.url.deletingLastPathComponent().appendingPathComponent(Self.secondPageName)
     }
@@ -452,10 +547,16 @@ final class SmokeRunner {
             guard let self else { return }
             guard success else { return self.fail("Chromium refused the test cookie") }
             do {
-                let second = try profiles.create(name: "Smoke Two", icon: "🪐", color: "#6aa8ff")
+                // Light: the window's appearance must follow it (dark for the first profile).
+                let second = try profiles.create(
+                    name: "Smoke Two", icon: "🪐", color: "#6aa8ff",
+                    theme: ProfileTheme(appearance: .light, intensity: 0.5, grain: 0.3)
+                )
+                if let problem = self.appearanceProblem(expected: .darkAqua) { return self.fail(problem) }
                 guard self.session.switchTo(second.id) else {
                     return self.fail("could not switch to the new profile")
                 }
+                if let problem = self.appearanceProblem(expected: .aqua) { return self.fail(problem) }
                 self.state.newTab(url: self.secondPageURL)
                 self.checkCookies()
             } catch {
@@ -486,20 +587,160 @@ final class SmokeRunner {
         }
     }
 
-    /// session-check: the previous run's two tabs must be back in order, the second one
-    /// selected, and the first one not loaded (restored tabs load only when shown).
-    private func restoredSessionProblem() -> String? {
-        let tabs = state.list.all
-        let urls = tabs.map(\.url)
-        guard tabs.count == 2, urls[0].hasSuffix("/smoke.html"), urls[1].hasSuffix("/" + Self.secondPageName) else {
-            return "restored tabs are \(urls)"
+    /// The Pinned tree session-write leaves (smoke.html inside the closed folder).
+    static let sessionTree = "Smoke Folder[Smoke Inner[], smoke.html]"
+
+    /// session-write, once tab-two.html (a Today tab) has loaded: a favorite, a folder
+    /// with a nested folder and the first tab inside, closed, all made through the
+    /// sidebar's own WindowState operations. Then a tab is archived before anything is
+    /// saved, so the archive has to save the new folders too.
+    private func buildSessionTree() -> String? {
+        guard let first = state.list.all.first(where: { $0.url.hasSuffix("/smoke.html") }) else {
+            return "the first tab is missing"
         }
-        guard state.selectedID == tabs[1].id else {
+        guard let favoriteURL = URL(string: config.url.absoluteString + "?favorite"),
+              let favorite = state.newTab(url: favoriteURL, select: false),
+              let extra = state.newTab(select: false) else { return "could not open the extra tabs" }
+        state.addToFavorites(favorite.id)
+        guard let folder = state.newFolder(), let inner = state.newFolder(in: folder) else {
+            return "could not create the folders"
+        }
+        state.renameFolder(folder, to: "Smoke Folder")
+        state.renameFolder(inner, to: "  Smoke Inner ")
+        state.moveTab(first.id, toFolder: folder)
+        state.toggleFolder(folder)
+        if let problem = selectedTabInClosedFolderProblem(first.id, folder: folder) { return problem }
+        state.archiveTab(extra.id)
+        if state.list.contains(id: extra.id) { return "archiving after creating folders failed" }
+        if state.renamingFolderID != nil { return "a folder is still being renamed" }
+        let tree = Self.describe(state.list.pinnedTree)
+        return tree == Self.sessionTree ? nil : "the Pinned tree is \(tree), not \(Self.sessionTree)"
+    }
+
+    /// session-write: a folder deletion asked for while a sheet is on the window is never
+    /// dropped: nothing is asked or deleted during the sheet, and once it ends the
+    /// confirmation appears; agreeing deletes the folder and its tab. Then the run finishes.
+    private func checkFolderDeletionDuringASheet() {
+        guard let window, let doomed = state.newFolder(), let tab = state.newTab(select: false) else {
+            return fail("could not make the folder to delete")
+        }
+        state.renameFolder(doomed, to: "Doomed")
+        state.moveTab(tab.id, toFolder: doomed)
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80), styleMask: [.titled],
+                             backing: .buffered, defer: false)
+        window.beginSheet(sheet)
+        state.requestDeleteFolder(doomed)
+        guard window.attachedSheet === sheet, state.list.folder(id: doomed) != nil else {
+            return fail("a folder deletion during a sheet asked or deleted at once")
+        }
+        window.endSheet(sheet)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak window] in
+            guard let self, let window else { return }
+            guard let alert = window.attachedSheet, alert !== sheet else {
+                return self.fail("the folder deletion asked for during a sheet was dropped")
+            }
+            window.endSheet(alert, returnCode: .alertFirstButtonReturn)
+            DispatchQueue.main.async {
+                guard self.state.list.folder(id: doomed) == nil, !self.state.list.contains(id: tab.id) else {
+                    return self.fail("agreeing to the queued confirmation did not delete the folder")
+                }
+                let tree = Self.describe(self.state.list.pinnedTree)
+                guard tree == Self.sessionTree else { return self.fail("after the deletion the Pinned tree is \(tree)") }
+                self.checkUnloadingAFavorite()
+            }
+        }
+    }
+
+    /// session-write: ⌘W on the selected favorite unloads it, as in Arc: it stays in
+    /// Favorites (the same model, without a browser), the selection moves on, and
+    /// selecting it loads it again. Then the Today tab is selected and the run finishes.
+    private func checkUnloadingAFavorite() {
+        guard let controller = window?.windowController as? BrowserWindowController,
+              let favorite = state.list.favorites.first?.id, let model = state.model(favorite),
+              let today = state.list.today.first?.id else { return fail("no favorite to unload") }
+        state.select(favorite)
+        guard state.selectedID == favorite, model.isLoaded else { return fail("could not select the favorite") }
+        controller.usunCloseTab(nil)
+        waitFor("⌘W on the favorite", { !model.isLoaded && self.state.selectedID != nil }) { [weak self] in
+            guard let self else { return }
+            guard self.state.list.favorites.map(\.id) == [favorite], self.state.model(favorite) === model else {
+                return self.fail("⌘W removed the favorite: favorites are \(self.state.list.favorites.map(\.url))")
+            }
+            guard self.state.selectedID != favorite else { return self.fail("the unloaded favorite is still selected") }
+            self.state.select(favorite)
+            guard model.isLoaded else { return self.fail("selecting the unloaded favorite did not load it") }
+            self.state.select(today)
+            self.finish(ok: true)
+        }
+    }
+
+    /// Calls `then` once `condition` holds (checked every 0.1 s), or fails after `timeout`.
+    private func waitFor(_ what: String, _ condition: @escaping () -> Bool, timeout: TimeInterval = 10,
+                         then: @escaping () -> Void) {
+        let deadline = Date().addingTimeInterval(timeout)
+        func poll() {
+            if condition() { return then() }
+            guard Date() < deadline else { return self.fail("timed out waiting for \(what)") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { poll() }
+        }
+        poll()
+    }
+
+    /// session-write: the selected tab never disappears into a closed folder. With
+    /// `tabID` (inside the closed `folder`) selected, the sidebar's rows hold the folder
+    /// and that one tab under it, nothing else of the folder; opened, the folder shows its
+    /// rows as usual (the tab once). The folder is closed again and the Today tab selected.
+    private func selectedTabInClosedFolderProblem(_ tabID: String, folder: String) -> String? {
+        guard let today = state.selectedID else { return "no tab is selected" }
+        let ids = { PinnedRow.rows(self.state.list.pinnedTree, selectedID: self.state.selectedID).map(\.id) }
+        let closedWithout = ids()
+        guard !closedWithout.contains("tab:" + tabID) else { return "a closed folder shows a tab that isn't selected" }
+        state.select(tabID)
+        let closed = ids()
+        guard closed == closedWithout.flatMap({ $0 == "folder:" + folder ? [$0, "tab:" + tabID] : [$0] }) else {
+            return "with the tab in the closed folder selected, the rows are \(closed)"
+        }
+        state.toggleFolder(folder)
+        let open = ids()
+        guard open == PinnedRow.rows(state.list.pinnedTree).map(\.id), open.filter({ $0 == "tab:" + tabID }).count == 1
+        else { return "the opened folder's rows are \(open)" }
+        state.toggleFolder(folder)
+        state.select(today)
+        return state.selectedID == today ? nil : "could not select the Today tab again"
+    }
+
+    /// session-check: the previous run's tabs are back: the favorite, smoke.html inside
+    /// the closed "Smoke Folder" (with the open, empty "Smoke Inner" above it), tab-two.html
+    /// in Today and selected; tabs that aren't shown haven't loaded; ⌘1–9 go favorites,
+    /// Pinned (closed folders too), Today; the archived tab is in the archive.
+    private func restoredSessionProblem() -> String? {
+        let list = state.list
+        let urls = list.all.map(\.url)
+        guard list.favorites.count == 1, list.favorites[0].url.hasSuffix("/smoke.html?favorite") else {
+            return "the restored favorites are \(list.favorites.map(\.url)) (all: \(urls))"
+        }
+        let tree = Self.describe(list.pinnedTree)
+        guard tree == Self.sessionTree else { return "the restored Pinned is \(tree), not \(Self.sessionTree)" }
+        let open = Dictionary(uniqueKeysWithValues: list.folders.map { ($0.title, $0.isOpen) })
+        guard open == ["Smoke Folder": false, "Smoke Inner": true] else {
+            return "the restored folders' open states are \(open)"
+        }
+        guard list.today.count == 1, list.today[0].url.hasSuffix("/" + Self.secondPageName) else {
+            return "the restored Today tabs are \(list.today.map(\.url))"
+        }
+        let tabs = list.all
+        guard tabs.count == 3 else { return "restored tabs are \(urls)" }
+        guard state.selectedID == list.today[0].id else {
             return "the second tab is not selected"
         }
-        guard state.model(tabs[0].id)?.isLoaded == false else {
-            return "the first tab loaded although it was not selected"
+        for tab in tabs.dropLast() where state.model(tab.id)?.isLoaded != false {
+            return "\(tab.url) loaded although it was not selected"
         }
+        let shortcuts = [1, 2, 3, 4, 9].map { list.tab(forShortcut: $0)?.id ?? "none" }
+        let expected = [tabs[0].id, tabs[1].id, tabs[2].id, "none", tabs[2].id]
+        guard shortcuts == expected else { return "⌘1, 2, 3, 4, 9 pick \(shortcuts), not \(expected)" }
+        let archived = (try? session.profiles.store.archivedTabs(profileID: state.profileRecord.id)) ?? []
+        guard archived.count == 1 else { return "the archive holds \(archived.count) tabs, not 1" }
         return nil
     }
 
@@ -516,9 +757,74 @@ final class SmokeRunner {
         guard state.selected?.url.hasSuffix("/" + Self.secondPageName) == true else {
             return "profile 2's selected tab is \(state.selected?.url ?? "none")"
         }
+        if profiles.profiles[1].appearance != .light {
+            return "profile 2's theme is \(profiles.profiles[1].appearance), not light"
+        }
+        if let problem = appearanceProblem(expected: .aqua) { return problem }
         let firstTabs = ((try? profiles.store.openTabs(profileID: ProfileRecord.firstProfile.id)) ?? []).map(\.url)
         guard firstTabs.count == 1, firstTabs[0].hasSuffix("/smoke.html") else {
             return "profile 1's saved tabs are \(firstTabs)"
+        }
+        return nil
+    }
+
+    /// profiles-check, on the light profile 2: the theme editor's model (what its popover
+    /// changes) makes it dark with another colour, intensity and grain. The window follows
+    /// at once while the store still has the old theme; renaming the profile meanwhile
+    /// saves the name only; closing the editor (`commit`) saves the theme, keeping the new
+    /// name. Then the Profile menu's icon action saves too.
+    private func checkProfileMenu() {
+        let profiles = session.profiles
+        let id = state.profileRecord.id
+        let editor = ThemeEditorModel(profiles: profiles, profileID: id)
+        editor.color = "#8b5cf6"
+        editor.appearance = .dark
+        editor.intensity = 0.3
+        editor.grain = 0.1
+        guard let edited = editor.edited, edited.palette.hasLightText else {
+            return fail("the edited theme has no light text, so the check would prove nothing")
+        }
+        let saved = { (try? profiles.store.profiles())?.first { $0.id == id } }
+        guard saved()?.appearance == .light else { return fail("the theme was saved before the editor closed") }
+        guard session.currentProfile.appearance == .dark else { return fail("the edited theme isn't shown") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            if let problem = self.appearanceProblem(expected: .darkAqua) { return self.fail("while editing: " + problem) }
+            // Renaming while the editor is open saves the name, not the theme being previewed.
+            let menu = ProfileMenuModel(session: self.session)
+            menu.startRename(id)
+            menu.finishRename(id, name: "  Smoke Renamed ")
+            guard let during = saved(), during.name == "Smoke Renamed", during.appearance == .light,
+                  menu.renamingProfileID == nil else {
+                return self.fail("renaming while the theme editor is open saved \(String(describing: saved()))")
+            }
+            guard self.session.currentProfile.appearance == .dark, self.session.currentProfile.name == "Smoke Renamed" else {
+                return self.fail("after the rename the window shows \(self.session.currentProfile)")
+            }
+            do {
+                try editor.commit()
+            } catch {
+                return self.fail("the theme could not be saved: \(error)")
+            }
+            guard let record = saved(), record.theme == ProfileTheme(appearance: .dark, intensity: 0.3, grain: 0.1),
+                  record.color == "#8b5cf6", record.name == "Smoke Renamed" else {
+                return self.fail("the saved theme is \(String(describing: saved()))")
+            }
+            menu.setIcon(id, .symbol("star.fill"))
+            guard let changed = saved(), changed.icon == "symbol:star.fill", changed.name == "Smoke Renamed",
+                  changed.theme == record.theme else {
+                return self.fail("after the icon action the profile is \(String(describing: saved()))")
+            }
+            self.finish(ok: true)
+        }
+    }
+
+    /// Whether the window's appearance is `expected` (it follows the shown profile's theme).
+    private func appearanceProblem(expected: NSAppearance.Name) -> String? {
+        let name = window?.appearance?.name
+        guard name == expected else {
+            return "the window's appearance is \(name?.rawValue ?? "unset") on “\(session.currentProfile.name)”, "
+                + "not \(expected.rawValue)"
         }
         return nil
     }

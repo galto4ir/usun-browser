@@ -116,12 +116,12 @@ The look follows the **USUN Brand Identity Guidelines v1.0** (`docs/brand/usun-b
   | signature gradient | `#00C2FF → #6366FF → #8B5CF6` | only for selection, primary buttons and small accents |
 
 - Balance: about 65% Deep Space / Navy, 25% white and gray, 10% blue and violet. Gradients stay rare.
-- Dark theme only in v1. The About window follows the system appearance, as Usun Terminal's does.
+- **Themes per Profile:** each Profile has its own theme, as in Arc: a colour, light or dark content, an intensity and a grain. The window frame and sidebar are vibrancy (the desktop blurred through the window) under the theme colour and its grain; the page stays in an opaque rounded card. Text always keeps at least 4.5:1 contrast. The USUN palette above is the default for new Profiles. Existing Profiles get a dark theme at 25% intensity, close to the old navy look. The window's appearance follows the shown Profile. The command bar and the Profile and import sheets keep their dark style. The About window follows the system appearance, as Usun Terminal's does.
 - **Type (brand §04):** Inter for all interface text (13 pt base; Medium for labels), and Sora for headings (SemiBold). Both are bundled in the app under the SIL Open Font License. SF Symbols stay the system font.
 - **Profile colors:** a brand-first palette of 8: Astral Blue `#00c2ff`, Cosmic Violet `#6366ff`, Nebula Purple `#8b5cf6`, then muted companions to tell profiles apart: teal `#2dd4bf`, green `#4ade80`, amber `#f5a524`, rose `#fb7185` and silver `#a1a9bc`. The first profile is Astral Blue. Profile emoji icons stay as in Usun Terminal.
 - Sidebar:
   - 240 pt wide.
-  - The background is `panel` with a vertical gradient of the Profile color, from 13% opacity at the top to 5% at the bottom. It animates over 0.3 s when switching Profiles.
+  - The background is the Profile's theme (vibrancy, theme colour at 88% and grain). The colour blends toward the next Profile when switching.
   - The selected tab gets a thin bar in the signature gradient.
 - Overlay title bar with a hidden title. The traffic lights sit over the top of the sidebar, as in Terminal.
 
@@ -130,11 +130,13 @@ The look follows the **USUN Brand Identity Guidelines v1.0** (`docs/brand/usun-b
 ### 6.1 Window layout
 - The left sidebar holds, from top to bottom:
   - the title-bar area;
-  - the Profile title row (icon, name and an edit button);
-  - navigation (back, forward, reload) and the URL/title field;
-  - Pinned tabs;
-  - Today tabs;
+  - navigation (back, forward, reload) and the address pill;
+  - the **favorites grid** (four rounded tiles to a row);
+  - a small **Profile label row** (icon and name);
+  - **Pinned** tabs and folders;
+  - a divider with Clear;
   - "+ New Tab";
+  - **Today** tabs;
   - the **Profile icons row** at the bottom.
 - Web content fills the rest of the window.
 - **⌘S** toggles the sidebar. When the sidebar is hidden, hovering at the left edge slides it out temporarily.
@@ -142,13 +144,18 @@ The look follows the **USUN Brand Identity Guidelines v1.0** (`docs/brand/usun-b
 ### 6.2 Sidebar tabs
 - **Pinned:** these persist until unpinned.
 - **Today:** these are auto-archived after 12 hours of inactivity (configurable in Settings). Archived tabs are kept in the database and can be searched from the command bar.
-- Tabs can be dragged to reorder or moved between Pinned and Today.
+- **Favorites:** tabs shown as tiles at the top. A click selects the tab. Add or remove one from a tab's or tile's menu, or drag a tab onto the grid (and a tile out to Pinned or Today).
+- **Folders:** Pinned holds nested folders. A folder row opens and closes with a click (saved), children are indented, and an open empty folder shows "Empty". Create with New Folder (top of Pinned or inside a folder), rename by double-click, delete from the menu (it asks first when the folder holds tabs, then closes them). Drag a tab or folder onto a folder row to move it inside, or between rows to place it. Folders stay in Pinned and can't go into themselves.
+- Tabs can be dragged to reorder or moved between favorites, Pinned (with its folders) and Today.
+- **⌘1–9** go through favorites, then Pinned depth-first, then Today.
+- Tabs that haven't loaded show the site icon cached per Profile.
 - Middle-click or **⌘W** closes a tab. Double-clicking a tab renames it, as in Terminal.
 
 ### 6.3 Profiles in the UI
 - Switch Profiles by clicking a Profile icon, pressing **⌥⌘1–9** or **⌥⌘↑/↓**, or swiping left or right with two fingers on the sidebar. The tab list slides to the new Profile, as in Terminal.
 - Each Profile keeps its own tab list and remembers its selected tab.
 - Tabs in other Profiles keep running in the background, as Terminal sessions do.
+- Right-click the Profile label row (or the sidebar's empty area, or a Profile icon) for the **Profile menu**: Change Profile Icon… (Emoji | Icon), Rename Profile…, Edit Theme Color…, New Folder, Edit Profile… and Delete Profile…. The icon can be an emoji, one of 64 symbols, or the name's first letter. The theme editor changes colour, Light | Dark, intensity and grain live.
 - **⌘⇧N** creates a new Profile. **⌘,** edits the current Profile's name, icon and color, or deletes it.
 
 ### 6.4 Command bar
@@ -223,7 +230,7 @@ The importer ships in two parts. **5A** (done): Arc, Chrome, Brave and Edge, wit
 Safari and extensions are out of scope for v1.
 
 ### 7.1 Mapping
-- **Arc:** each Arc Space becomes one Usun Profile, with the same name, pinned tabs, today tabs and folders (folders are flattened to pinned tabs in v1).
+- **Arc:** each Arc Space becomes one Usun Profile, with the same name, favorites, pinned tabs, today tabs and nested folders. Folders, favorites, the theme (colour, light or dark, intensity, grain), named icons and each tab's cached site icon are kept.
   - The Profile's icon and color come from the Arc Space where possible. Otherwise the next one from the Usun palette is used.
   - Cookies, history and bookmarks come from the Arc profile that Space used. If two Arc Spaces share one Arc profile, the cookies are copied into both Usun Profiles.
 - **Chrome-family:** each browser profile becomes a Usun Profile named "<Browser> – <Profile name>".
@@ -298,8 +305,6 @@ Session restore:
 - Auto-update
 - Code signing and notarization for distribution
 - Safari import
-- Tab folders as a first-class feature
-- A light theme
 - Intel (x86_64) builds
 - Any AI features
 

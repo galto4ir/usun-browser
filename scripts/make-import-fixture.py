@@ -4,9 +4,14 @@
     python3 -I scripts/make-import-fixture.py <dir> <password> <pinned-url> <today-url>
 
 <dir> becomes a stand-in for ~/Library/Application Support with:
-  Arc/StorableSidebar.json          one Space "Smoke Space" (🧪, colour #00c2ff, the default
-                                    profile): <pinned-url> pinned, <today-url> in Today; and
-                                    the default profile's favorite, <pinned-url>?favorite
+  Arc/StorableSidebar.json          one Space "Smoke Space" (🧪, the default profile, a dark
+                                    theme of colour #666789 at intensity 0.6 and grain 0.4):
+                                    Pinned is <pinned-url>, then folder "Smoke Folder" holding
+                                    https://icon.usun.test/ and folder "Smoke Inner" (holding
+                                    https://inner.usun.test/); <today-url> in Today; and the
+                                    default profile's favorite, <pinned-url>?favorite
+  Arc/SidebarItemsFaviconCache/     a 32 x 32 PNG for the https://icon.usun.test/ tab, named
+                                    md5 of its item id, as Arc names them
   Arc/User Data/Local State         one browser profile, Default
   Arc/User Data/Default/Bookmarks   one bookmark
   Arc/User Data/Default/History     one visit, a week ago
@@ -20,9 +25,11 @@ import hashlib
 import json
 import os
 import sqlite3
+import struct
 import subprocess
 import sys
 import time
+import zlib
 
 # Seconds between 1601-01-01 (Chromium's epoch) and 1970-01-01.
 CHROMIUM_EPOCH_OFFSET = 11_644_473_600
@@ -54,6 +61,30 @@ def write_json(path, value):
         json.dump(value, file, ensure_ascii=False)
 
 
+# The Pinned tab whose site icon is in Arc's icon cache.
+ICON_TAB_ID = "tab-icon"
+ICON_TAB_URL = "https://icon.usun.test/"
+
+
+def make_png(size=32):
+    """A size x size RGBA PNG: a solid colour, made with the standard library."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    rows = b"".join(b"\x00" + bytes([0x66, 0x67, 0x89, 0xFF]) * size for _ in range(size))
+    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows))
+            + chunk(b"IEND", b""))
+
+
+def make_icon_cache(folder):
+    """Arc's SidebarItemsFaviconCache: files named md5(item id, lowercased), no extension."""
+    os.makedirs(folder)
+    name = hashlib.md5(ICON_TAB_ID.lower().encode()).hexdigest()
+    with open(os.path.join(folder, name), "wb") as file:
+        file.write(make_png())
+
+
 def make_sidebar(path, pinned_url, today_url, now):
     def entry(identifier, model):
         """An id followed by its model, as Arc alternates them."""
@@ -65,6 +96,10 @@ def make_sidebar(path, pinned_url, today_url, now):
             saved["timeLastActiveAt"] = last_active
         return entry(identifier, {"childrenIds": [], "title": None, "data": {"tab": saved}})
 
+    def folder(identifier, title, children):
+        """A Pinned folder: Arc's list item."""
+        return entry(identifier, {"childrenIds": children, "title": title, "data": {"list": {}}})
+
     def container(identifier, children, kind=None):
         kind = kind or {"spaceItems": {"_0": "smoke-space"}}
         data = {"itemContainer": {"containerType": kind}}
@@ -75,13 +110,26 @@ def make_sidebar(path, pinned_url, today_url, now):
         "profile": {"default": True},
         "customInfo": {
             "iconType": {"emoji_v2": "🧪"},
-            "windowTheme": {"primaryColorPalette": {"midTone": {"red": 0, "green": 0.76, "blue": 1, "alpha": 1}}},
+            # As Arc writes it. #666789, dark content, intensity 0.6, grain 0.4.
+            "windowTheme": {"background": {"single": {"_0": {
+                "contentOverBackgroundAppearance": "dark",
+                "isVibrant": True,
+                "style": {"color": {"_0": {"blendedSingleColor": {"_0": {
+                    "color": {"red": 0x66 / 255, "green": 0x67 / 255, "blue": 0x89 / 255, "alpha": 1,
+                              "colorSpace": "extendedSRGB"},
+                    "modifiers": {"intensityFactor": 0.6, "noiseFactor": 0.4, "overlay": "grain"},
+                }}}}},
+            }}}},
         },
         "containerIDs": ["pinned", "smoke-pinned", "unpinned", "smoke-unpinned"],
     })
     items = (
-        container("smoke-pinned", ["tab-pinned"])
+        container("smoke-pinned", ["tab-pinned", "folder-smoke"])
         + tab("tab-pinned", pinned_url, "Usun Smoke OK")
+        + folder("folder-smoke", "Smoke Folder", [ICON_TAB_ID, "folder-inner"])
+        + tab(ICON_TAB_ID, ICON_TAB_URL, "Usun Icon")
+        + folder("folder-inner", "Smoke Inner", ["tab-inner"])
+        + tab("tab-inner", "https://inner.usun.test/", "Usun Inner")
         + container("smoke-unpinned", ["tab-today"])
         + tab("tab-today", today_url, "Usun Tab Two", last_active=now - REFERENCE_DATE_OFFSET - 3600)
         # Favorites (Arc's top apps) belong to the Arc profile, not to the Space.
@@ -169,6 +217,7 @@ def main():
     profile = os.path.join(root, "Arc", "User Data", "Default")
     os.makedirs(profile)
     make_sidebar(os.path.join(root, "Arc", "StorableSidebar.json"), pinned_url, today_url, now)
+    make_icon_cache(os.path.join(root, "Arc", "SidebarItemsFaviconCache"))
     write_json(os.path.join(root, "Arc", "User Data", "Local State"),
                {"profile": {"info_cache": {"Default": {"name": "Smoke"}}}})
     make_bookmarks(os.path.join(profile, "Bookmarks"), now)

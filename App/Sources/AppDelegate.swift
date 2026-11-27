@@ -66,6 +66,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } catch {
             NSLog("Usun: could not prune the history: %@", "\(error)")
         }
+        // Site icons must not outlive the history: keep only those of pages still in a
+        // profile's history or open in its tabs.
+        for profile in profiles.profiles {
+            do {
+                let hosts = try opened.store.siteIconHosts(profileID: profile.id)
+                try profiles.favicons.removeIcons(keepingHosts: hosts, profileID: profile.id)
+            } catch {
+                NSLog("Usun: could not remove old site icons: %@", "\(error)")
+            }
+        }
         // Copies of another browser's files left by an import that was killed.
         ImportFiles.removeStaleCopies()
         // Folders of profiles deleted last time (Chromium had them open then).
@@ -73,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         profileManager = profiles
 
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
-        let restoring = smoke?.scenario == .sessionCheck || smoke?.scenario == .profilesCheck
+        let restoring = [.sessionCheck, .profilesCheck, .importCheck].contains(smoke?.scenario)
         guard let controller = openMainWindow(startURL: restoring ? nil : smoke?.url) else { return }
         if !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
 
@@ -311,9 +321,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let editor = ProfileEditorView(
             title: record == nil ? "New Profile" : "Edit Profile",
             canDelete: record != nil && profiles.profiles.count > 1,
-            onSave: { [weak self, weak controller] name, icon, color in
+            onSave: { [weak self, weak controller] name, icon, color, theme in
                 close()
-                self?.saveProfile(record, name: name, icon: icon, color: color, in: controller)
+                self?.saveProfile(record, name: name, icon: icon, color: color, theme: theme, in: controller)
             },
             onCancel: close,
             onDelete: { [weak self, weak controller] in
@@ -322,14 +332,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             },
             name: record?.name ?? "Profile \(profiles.profiles.count + 1)",
             icon: record?.icon ?? suggestion.icon,
-            color: record?.color ?? suggestion.color
+            color: record?.color ?? suggestion.color,
+            theme: record?.theme ?? .newProfile
         )
         sheet.contentViewController = NSHostingController(rootView: editor)
         window.beginSheet(sheet)
     }
 
     private func saveProfile(
-        _ record: ProfileRecord?, name: String, icon: String, color: String, in controller: BrowserWindowController?
+        _ record: ProfileRecord?, name: String, icon: String, color: String, theme: ProfileTheme,
+        in controller: BrowserWindowController?
     ) {
         guard let profiles = profileManager else { return }
         do {
@@ -337,9 +349,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 record.name = name
                 record.icon = icon
                 record.color = color
+                record.theme = theme
                 try profiles.update(record)
             } else {
-                let created = try profiles.create(name: name, icon: icon, color: color)
+                let created = try profiles.create(name: name, icon: icon, color: color, theme: theme)
                 controller?.switchProfile(to: created.id)
             }
         } catch {
@@ -410,6 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// UBEngine closes the browsers (closing must not change the saved session).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         for controller in windowControllers {
+            controller.profileMenu.commitOpenThemeEditor()
             controller.session.shutDown()
         }
         return .terminateNow

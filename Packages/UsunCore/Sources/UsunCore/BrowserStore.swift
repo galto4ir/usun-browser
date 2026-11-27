@@ -7,6 +7,11 @@ public enum BrowserStoreError: Error, Equatable, CustomStringConvertible {
     case newerVersion(found: Int, supported: Int)
     /// No profile has this id.
     case noSuchProfile(String)
+    /// A tab names a folder the profile doesn't have.
+    case noSuchFolder(String)
+    /// After an update of the file's structure, rows pointed at rows that don't exist and
+    /// could not be removed. The update was undone and the file left as it was.
+    case brokenReferences(count: Int)
 
     public var description: String {
         switch self {
@@ -14,6 +19,10 @@ public enum BrowserStoreError: Error, Equatable, CustomStringConvertible {
             return "The data was saved by a newer version of Usun Browser (schema \(found); this version reads up to \(supported))."
         case .noSuchProfile(let id):
             return "There is no profile with id \(id)."
+        case .noSuchFolder(let id):
+            return "There is no folder with id \(id) in this profile."
+        case .brokenReferences(let count):
+            return "Updating the saved data found \(count) broken references; the data was left as it was."
         }
     }
 }
@@ -26,7 +35,7 @@ public final class BrowserStore {
     public let history: HistoryStore
     /// Each profile's bookmarks (same database).
     public let bookmarks: BookmarkStore
-    static let schemaVersion = 3
+    static let schemaVersion = 4
 
     public init(database: Database) throws {
         self.database = database
@@ -139,10 +148,24 @@ public final class BrowserStore {
             throw BrowserStoreError.newerVersion(found: version, supported: Self.schemaVersion)
         }
         guard version < Self.schemaVersion else { return }
-        // Note for future migrations: never rebuild `profiles` (CREATE new, copy, DROP,
-        // RENAME) inside this transaction with foreign keys on — DROP TABLE would cascade
-        // and delete every tab. Turn them off before BEGIN (PRAGMA foreign_keys = OFF has
-        // no effect inside a transaction), run PRAGMA foreign_key_check, then turn them on.
+        // Tables are rebuilt (CREATE new, copy, DROP, RENAME; schema v4 rebuilds `tabs`).
+        // With foreign keys on, dropping a parent table would cascade and delete its
+        // children (dropping `profiles` would delete every tab), so foreign keys are off for
+        // the whole migration. PRAGMA foreign_keys has no effect inside a transaction, so it
+        // is set before BEGIN and checked; PRAGMA foreign_key_check runs before COMMIT (rows
+        // it reports are removed, see removeOrphanRows), and foreign keys are turned back on
+        // afterwards, whatever happened.
+        try database.execute("PRAGMA foreign_keys = OFF")
+        defer {
+            do {
+                try database.execute("PRAGMA foreign_keys = ON")
+            } catch {
+                NSLog("Usun: could not turn foreign keys back on: %@", "\(error)")
+            }
+        }
+        guard try database.query("PRAGMA foreign_keys").first?.integer("foreign_keys") == 0 else {
+            preconditionFailure("BrowserStore must be created outside a transaction")
+        }
         try database.transaction {
             if version < 1 {
                 try database.execute("""
@@ -181,8 +204,43 @@ public final class BrowserStore {
             if version < 3 {
                 try database.execute(Self.historyAndBookmarksSchema)
             }
+            if version < 4 {
+                try addProfileThemeColumns()
+                try addFoldersAndFavorites()
+            }
+            let broken = try removeOrphanRows()
+            guard broken.isEmpty else {
+                NSLog("Usun: the migration found %d broken references; nothing was changed", broken.count)
+                throw BrowserStoreError.brokenReferences(count: broken.count)
+            }
             try database.setUserVersion(Self.schemaVersion)
         }
+    }
+
+    /// Rows that point at rows that don't exist (`PRAGMA foreign_key_check`; only possible
+    /// if they were written with foreign keys off, as by an old build) would make every
+    /// migration fail, and the user could never open their data again. They can never be
+    /// shown (their profile or folder is gone), so they are deleted, one line logged per
+    /// table with the count (never their content), and the check runs again; removing a
+    /// row can leave rows that pointed at it, so it repeats while it removes something.
+    /// Returns what the last check still reports (rows it can't delete): the caller throws.
+    private func removeOrphanRows() throws -> [Row] {
+        var broken = try database.query("PRAGMA foreign_key_check")
+        for _ in 0..<8 where !broken.isEmpty {
+            var removed: [String: Int] = [:]
+            for row in broken {
+                guard let table = row.text("table"), let rowid = row.integer("rowid") else { continue }
+                let name = "\"" + table.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+                try database.query("DELETE FROM \(name) WHERE rowid = ?", [.integer(rowid)])
+                removed[table, default: 0] += database.changes
+            }
+            for (table, count) in removed.sorted(by: { $0.key < $1.key }) where count > 0 {
+                NSLog("Usun: the migration removed %d rows of %@ that pointed at missing rows", count, table)
+            }
+            guard removed.values.contains(where: { $0 > 0 }) else { break }
+            broken = try database.query("PRAGMA foreign_key_check")
+        }
+        return broken
     }
 
     /// Schema v3: history (with its full-text index, kept by triggers) and bookmarks, per
@@ -224,6 +282,71 @@ public final class BrowserStore {
         INSERT INTO history_fts(history_fts) VALUES('rebuild');
         """
 
+    /// Schema v4, part 1: each profile's theme. Existing profiles get
+    /// `ProfileTheme.existingProfile` (close to the navy look they had). A column that is
+    /// already there is left as it is, so the step can run again safely.
+    private func addProfileThemeColumns() throws {
+        let existing = try columns(of: "profiles")
+        let added = [
+            ("appearance", "TEXT NOT NULL DEFAULT 'dark' CHECK (appearance IN ('light', 'dark'))"),
+            ("intensity", "REAL NOT NULL DEFAULT 0.25"),
+            ("grain", "REAL NOT NULL DEFAULT 0.3"),
+        ]
+        for (name, definition) in added where !existing.contains(name) {
+            try database.execute("ALTER TABLE profiles ADD COLUMN \(name) \(definition)")
+        }
+    }
+
+    /// Schema v4, part 2: Pinned folders, and the `favorite` section with each tab's
+    /// `folder_id`. `tabs` is rebuilt (its CHECK changes), keeping every row; foreign keys
+    /// are off during the migration (see `migrate`). A tab's folder is set to NULL if the
+    /// folder is deleted. Safe to run again.
+    private func addFoldersAndFavorites() throws {
+        try database.execute("""
+            CREATE TABLE IF NOT EXISTS folders (
+              id TEXT PRIMARY KEY,
+              profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+              parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
+              title TEXT NOT NULL,
+              position INTEGER NOT NULL,
+              is_open INTEGER NOT NULL DEFAULT 1 CHECK (is_open IN (0, 1))
+            );
+            CREATE INDEX IF NOT EXISTS folders_by_profile ON folders (profile_id, parent_id, position);
+            """)
+        let count = { try self.database.query("SELECT COUNT(*) AS n FROM tabs").first?.integer("n") ?? -1 }
+        let before = try count()
+        let folderColumn = try columns(of: "tabs").contains("folder_id") ? "folder_id" : "NULL"
+        try database.execute("""
+            CREATE TABLE tabs_new (
+              id TEXT PRIMARY KEY,
+              profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+              section TEXT NOT NULL CHECK (section IN ('favorite', 'pinned', 'today', 'archived')),
+              position INTEGER NOT NULL,
+              url TEXT NOT NULL,
+              title TEXT NOT NULL,
+              custom_title TEXT,
+              last_active REAL NOT NULL,
+              created REAL NOT NULL,
+              folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL
+            );
+            INSERT INTO tabs_new
+              (id, profile_id, section, position, url, title, custom_title, last_active, created, folder_id)
+            SELECT id, profile_id, section, position, url, title, custom_title, last_active, created, \(folderColumn)
+            FROM tabs;
+            DROP TABLE tabs;
+            ALTER TABLE tabs_new RENAME TO tabs;
+            CREATE INDEX tabs_by_profile ON tabs (profile_id, section, position);
+            """)
+        let after = try count()
+        guard after == before else {
+            throw DatabaseError(code: SQLITE_ERROR, message: "rebuilding tabs kept \(after) of \(before) rows")
+        }
+    }
+
+    private func columns(of table: String) throws -> Set<String> {
+        Set(try database.query("PRAGMA table_info(\(table))").compactMap { $0.text("name") })
+    }
+
     // MARK: Profiles
 
     public func profiles() throws -> [ProfileRecord] {
@@ -233,20 +356,29 @@ public final class BrowserStore {
     public func insertProfile(_ profile: ProfileRecord) throws {
         precondition(AppPaths.isValidProfileID(profile.id), "invalid profile id: \(profile.id)")
         try database.query(
-            "INSERT INTO profiles (id, name, icon, color, position) VALUES (?, ?, ?, ?, ?)",
+            """
+            INSERT INTO profiles (id, name, icon, color, position, appearance, intensity, grain)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
             [.text(profile.id), .text(profile.name), .text(profile.icon), .text(profile.color),
-             .integer(Int64(profile.position))]
+             .integer(Int64(profile.position)), .text(profile.appearance.rawValue),
+             .real(profile.intensity), .real(profile.grain)]
         )
     }
 
-    /// Changes a profile's name, icon, color or position. Always UPDATE, never
+    /// Changes a profile's name, icon, color, position or theme. Always UPDATE, never
     /// INSERT OR REPLACE: a replace deletes the row first, and ON DELETE CASCADE would
     /// delete all of the profile's tabs.
     public func updateProfile(_ profile: ProfileRecord) throws {
         try database.query(
-            "UPDATE profiles SET name = ?, icon = ?, color = ?, position = ? WHERE id = ?",
+            """
+            UPDATE profiles SET name = ?, icon = ?, color = ?, position = ?,
+              appearance = ?, intensity = ?, grain = ?
+            WHERE id = ?
+            """,
             [.text(profile.name), .text(profile.icon), .text(profile.color),
-             .integer(Int64(profile.position)), .text(profile.id)]
+             .integer(Int64(profile.position)), .text(profile.appearance.rawValue),
+             .real(profile.intensity), .real(profile.grain), .text(profile.id)]
         )
         guard database.changes == 1 else { throw BrowserStoreError.noSuchProfile(profile.id) }
     }
@@ -303,12 +435,39 @@ public final class BrowserStore {
 
     // MARK: Tabs
 
-    /// The profile's Pinned and Today tabs, in sidebar order.
+    /// The profile's favorites, Pinned and Today tabs, by section then position (pinned
+    /// tabs in folders: build a `TabList` with `folders(profileID:)` for the sidebar order).
     public func openTabs(profileID: String) throws -> [TabRecord] {
         Self.decode(try database.query("""
             SELECT * FROM tabs WHERE profile_id = ? AND section != 'archived'
-            ORDER BY CASE section WHEN 'pinned' THEN 0 ELSE 1 END, position
+            ORDER BY CASE section WHEN 'favorite' THEN 0 WHEN 'pinned' THEN 1 ELSE 2 END, position
             """, [.text(profileID)]), Self.tab)
+    }
+
+    /// The hosts whose site icons the profile still needs (`FaviconCache.host`): those of
+    /// its history and of its open tabs (favorites, Pinned, Today). Archived tabs don't count.
+    public func siteIconHosts(profileID: String) throws -> Set<String> {
+        let rows = try database.query("""
+            SELECT url FROM history WHERE profile_id = ?
+            UNION SELECT url FROM tabs WHERE profile_id = ? AND section != 'archived'
+            """, [.text(profileID), .text(profileID)])
+        return Set(rows.compactMap { $0.text("url").flatMap(FaviconCache.host(of:)) })
+    }
+
+    /// The profile's Pinned folders, parents before their children.
+    public func folders(profileID: String) throws -> [FolderRecord] {
+        let all = Self.decode(try database.query(
+            "SELECT * FROM folders WHERE profile_id = ? ORDER BY position, id", [.text(profileID)]
+        ), Self.folder)
+        var ordered: [FolderRecord] = []
+        func visit(_ parent: String?) {
+            for folder in all where folder.parentID == parent {
+                ordered.append(folder)
+                visit(folder.id)
+            }
+        }
+        visit(nil)
+        return ordered
     }
 
     /// The profile's archived tabs, most recently used first.
@@ -341,12 +500,19 @@ public final class BrowserStore {
         return database.changes == 1
     }
 
-    /// Replaces the profile's Pinned and Today tabs with `tabs`; archived tabs are kept.
-    /// Throws, changing nothing, if a tab's id is already used by an archived tab or by
-    /// another profile's tab.
+    /// Replaces the profile's favorites, Pinned and Today tabs with `tabs`; archived tabs
+    /// and folders are kept. Throws, changing nothing, if a tab's id is already used by an
+    /// archived tab or by another profile's tab, or a tab names a folder the profile
+    /// doesn't have (`noSuchFolder`).
     public func replaceOpenTabs(profileID: String, with tabs: [TabRecord]) throws {
         Self.checkOpen(tabs, profileID: profileID)
         try database.transaction {
+            let folderIDs = Set(try database.query(
+                "SELECT id FROM folders WHERE profile_id = ?", [.text(profileID)]
+            ).compactMap { $0.text("id") })
+            if let missing = tabs.compactMap(\.folderID).first(where: { !folderIDs.contains($0) }) {
+                throw BrowserStoreError.noSuchFolder(missing)
+            }
             try database.query(
                 "DELETE FROM tabs WHERE profile_id = ? AND section != 'archived'", [.text(profileID)]
             )
@@ -356,10 +522,89 @@ public final class BrowserStore {
         }
     }
 
+    /// Replaces the profile's open tabs and its folders, in one transaction; archived tabs
+    /// are kept. `folders` must all be this profile's, with parents among them, and only
+    /// pinned tabs may have a folder, one of `folders` (a precondition: see `folderProblem`).
+    /// Throws, changing nothing, if a tab's id is already used by an archived tab or by
+    /// another profile's tab, or a folder's id by another profile's folder.
+    public func replaceOpenTabs(profileID: String, with tabs: [TabRecord], folders: [FolderRecord]) throws {
+        Self.checkOpen(tabs, profileID: profileID)
+        if let problem = Self.folderProblem(folders, tabs: tabs, profileID: profileID) {
+            preconditionFailure(problem)
+        }
+        try database.transaction {
+            try database.query(
+                "DELETE FROM tabs WHERE profile_id = ? AND section != 'archived'", [.text(profileID)]
+            )
+            try database.query("DELETE FROM folders WHERE profile_id = ?", [.text(profileID)])
+            for folder in Self.parentsFirst(folders) {
+                try database.query("""
+                    INSERT INTO folders (id, profile_id, parent_id, title, position, is_open)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """, [
+                        .text(folder.id), .text(folder.profileID), folder.parentID.map { .text($0) } ?? .null,
+                        .text(folder.title), .integer(Int64(folder.position)), .integer(folder.isOpen ? 1 : 0),
+                    ])
+            }
+            for tab in tabs {
+                try insert(tab)
+            }
+        }
+    }
+
+    /// Why `folders` and `tabs` can't be saved as the profile's, or nil if they can: every
+    /// folder is the profile's, ids are unique, each parent is one of `folders` (so never
+    /// another profile's folder) and there is no cycle; only pinned tabs have a folder, and
+    /// it is one of `folders`.
+    static func folderProblem(_ folders: [FolderRecord], tabs: [TabRecord], profileID: String) -> String? {
+        let ids = Set(folders.map(\.id))
+        guard ids.count == folders.count else { return "duplicate folder ids" }
+        for folder in folders {
+            if folder.profileID != profileID { return "folder \(folder.id) belongs to profile \(folder.profileID)" }
+            if let parent = folder.parentID, !ids.contains(parent) {
+                return "folder \(folder.id)'s parent \(parent) is not one of this profile's folders"
+            }
+        }
+        if parentsFirst(folders).count != folders.count { return "the folders form a cycle" }
+        for tab in tabs {
+            guard let folderID = tab.folderID else { continue }
+            if tab.section != .pinned { return "tab \(tab.id) has a folder but is not pinned" }
+            if !ids.contains(folderID) { return "tab \(tab.id)'s folder \(folderID) is not one of this profile's folders" }
+        }
+        return nil
+    }
+
+    /// `folders` ordered so each parent comes before its children (folders in a cycle, or
+    /// under a missing parent, are left out).
+    private static func parentsFirst(_ folders: [FolderRecord]) -> [FolderRecord] {
+        var ordered: [FolderRecord] = []
+        func visit(_ parent: String?) {
+            for folder in folders where folder.parentID == parent {
+                ordered.append(folder)
+                visit(folder.id)
+            }
+        }
+        visit(nil)
+        return ordered
+    }
+
     /// In one transaction: moves `tabs` to the archive and replaces the profile's Pinned and
     /// Today tabs with `open` (the tabs left in the window). Archived tabs keep their URL
     /// and title so they stay searchable. If anything fails, nothing changes.
     public func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], profileID: String) throws {
+        try archive(tabs, keepingOpen: open, folders: nil, profileID: profileID)
+    }
+
+    /// As `archive(_:keepingOpen:profileID:)`, but also replaces the profile's folders with
+    /// `folders` in the same transaction (as `replaceOpenTabs(profileID:with:folders:)`), so
+    /// folders created since the last save never make it fail.
+    public func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], folders: [FolderRecord],
+                        profileID: String) throws {
+        try archive(tabs, keepingOpen: open, folders: .some(folders), profileID: profileID)
+    }
+
+    private func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], folders: [FolderRecord]?,
+                         profileID: String) throws {
         let openIDs = Set(open.map(\.id))
         precondition(Set(tabs.map(\.id)).count == tabs.count, "duplicate tab ids")
         for tab in tabs {
@@ -371,6 +616,7 @@ public final class BrowserStore {
                 var archived = tab
                 archived.section = .archived
                 archived.position = 0
+                archived.folderID = nil
                 // Only this profile's row is replaced; another profile's row with the same
                 // id makes the insert fail.
                 try database.query(
@@ -378,7 +624,11 @@ public final class BrowserStore {
                 )
                 try insert(archived)
             }
-            try replaceOpenTabs(profileID: profileID, with: open)
+            if let folders {
+                try replaceOpenTabs(profileID: profileID, with: open, folders: folders)
+            } else {
+                try replaceOpenTabs(profileID: profileID, with: open)
+            }
         }
     }
 
@@ -387,6 +637,7 @@ public final class BrowserStore {
         for tab in tabs {
             precondition(tab.profileID == profileID, "tab \(tab.id) belongs to profile \(tab.profileID)")
             precondition(tab.section != .archived, "use archive(_:keepingOpen:profileID:) for archived tabs")
+            precondition(tab.folderID == nil || tab.section == .pinned, "only pinned tabs have a folder")
         }
     }
 
@@ -394,14 +645,15 @@ public final class BrowserStore {
     private func insert(_ tab: TabRecord) throws {
         try database.query("""
             INSERT INTO tabs
-              (id, profile_id, section, position, url, title, custom_title, last_active, created)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+              (id, profile_id, section, position, url, title, custom_title, last_active, created, folder_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [
                 .text(tab.id), .text(tab.profileID), .text(tab.section.rawValue),
                 .integer(Int64(tab.position)), .text(tab.url), .text(tab.title),
                 tab.customTitle.map { .text($0) } ?? .null,
                 .real(tab.lastActive.timeIntervalSinceReferenceDate),
                 .real(tab.created.timeIntervalSinceReferenceDate),
+                tab.folderID.map { .text($0) } ?? .null,
             ])
     }
 
@@ -456,10 +708,16 @@ public final class BrowserStore {
         return Date(timeIntervalSinceReferenceDate: value)
     }
 
+    /// A theme value that can't be read takes the existing-profile default rather than
+    /// hiding the profile (and with it, its tabs).
     private static func profile(_ row: Row) throws -> ProfileRecord {
-        ProfileRecord(
+        let fallback = ProfileTheme.existingProfile
+        return ProfileRecord(
             id: try text(row, "id"), name: try text(row, "name"), icon: try text(row, "icon"),
-            color: try text(row, "color"), position: try integer(row, "position")
+            color: try text(row, "color"), position: try integer(row, "position"),
+            appearance: row.text("appearance").flatMap(ThemeAppearance.init(rawValue:)) ?? fallback.appearance,
+            intensity: row.real("intensity") ?? fallback.intensity,
+            grain: row.real("grain") ?? fallback.grain
         )
     }
 
@@ -470,9 +728,18 @@ public final class BrowserStore {
         }
         return TabRecord(
             id: try text(row, "id"), profileID: try text(row, "profile_id"), section: section,
-            position: try integer(row, "position"), url: try text(row, "url"), title: try text(row, "title"),
+            position: try integer(row, "position"), folderID: row.text("folder_id"),
+            url: try text(row, "url"), title: try text(row, "title"),
             customTitle: row.text("custom_title"),
             lastActive: try date(row, "last_active"), created: try date(row, "created")
+        )
+    }
+
+    private static func folder(_ row: Row) throws -> FolderRecord {
+        FolderRecord(
+            id: try text(row, "id"), profileID: try text(row, "profile_id"), parentID: row.text("parent_id"),
+            title: try text(row, "title"), position: try integer(row, "position"),
+            isOpen: (row.integer("is_open") ?? 1) != 0
         )
     }
 }

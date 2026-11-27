@@ -4,7 +4,11 @@ import UsunCore
 /// The profiles (from the store) and their Chromium request contexts; one per app.
 /// A profile's context is created the first time a window shows it, then kept until quit.
 final class ProfileManager: ObservableObject {
+    /// The profiles as saved. Changes (rename, icon) are made to these, never to a preview.
     @Published private(set) var profiles: [ProfileRecord]
+    /// Themes being edited (by profile id): shown (`displayedProfile`) but not saved until
+    /// `commitPreview`. Only the colour and theme of a preview are used.
+    @Published private var previews: [String: ProfileRecord] = [:]
     let store: BrowserStore
     private let paths: AppPaths
     private var contexts: [String: UBProfileContext] = [:]
@@ -15,8 +19,23 @@ final class ProfileManager: ObservableObject {
         profiles = try store.profilesCreatingDefault()
     }
 
+    /// The site icons on disk (`AppPaths.favicons`).
+    var favicons: FaviconCache { FaviconCache(root: paths.favicons) }
+
+    /// The profile as saved: what any change starts from.
     func profile(_ id: String) -> ProfileRecord? {
         profiles.first { $0.id == id }
+    }
+
+    /// The profile as the window draws it: as saved, with the colour and theme being
+    /// edited, if any.
+    func displayedProfile(_ id: String) -> ProfileRecord? {
+        guard var record = profile(id) else { return nil }
+        if let preview = previews[id] {
+            record.color = preview.color
+            record.theme = preview.theme
+        }
+        return record
     }
 
     /// The profile the main window showed last, else the first one.
@@ -57,16 +76,35 @@ final class ProfileManager: ObservableObject {
         }
     }
 
-    /// Adds a profile at the end of the list.
+    /// Adds a profile at the end of the list, with the new-profile theme unless told otherwise.
     @discardableResult
-    func create(name: String, icon: String, color: String) throws -> ProfileRecord {
+    func create(name: String, icon: String, color: String, theme: ProfileTheme = .newProfile) throws -> ProfileRecord {
         let record = ProfileRecord(
             id: ProfileRecord.newID(), name: name, icon: icon, color: color,
-            position: (profiles.map(\.position).max() ?? -1) + 1
+            position: (profiles.map(\.position).max() ?? -1) + 1,
+            appearance: theme.appearance, intensity: theme.intensity, grain: theme.grain
         )
         try store.insertProfile(record)
         profiles.append(record)
         return record
+    }
+
+    /// Shows `record`'s colour and theme (being edited) everywhere without saving them;
+    /// `commitPreview` saves them.
+    func preview(_ record: ProfileRecord) {
+        guard profile(record.id) != nil, previews[record.id] != record else { return }
+        previews[record.id] = record
+    }
+
+    /// Saves the previewed colour and theme of `id` onto its saved record (keeping a name or
+    /// icon changed meanwhile) and ends the preview. Nothing to save is not an error. If the
+    /// store refuses, the preview ends anyway (the saved theme comes back) and it throws.
+    func commitPreview(_ id: String) throws {
+        guard let preview = previews.removeValue(forKey: id), var record = profile(id) else { return }
+        guard record.color != preview.color || record.theme != preview.theme else { return }
+        record.color = preview.color
+        record.theme = preview.theme
+        try update(record)
     }
 
     func update(_ record: ProfileRecord) throws {
@@ -84,12 +122,13 @@ final class ProfileManager: ObservableObject {
         precondition(profiles.count > 1, "the last profile can't be deleted")
         try store.deleteProfile(id: id)
         profiles.removeAll { $0.id == id }
+        previews[id] = nil
         contexts[id] = nil
     }
 
     /// Removes the folders of profiles deleted earlier (only those `BrowserStore.deleteProfile`
-    /// recorded; never a folder just because its profile has no row), then forgets them.
-    /// Call at launch, before any context exists.
+    /// recorded; never a folder just because its profile has no row), with their site icons
+    /// (`FaviconCache`), then forgets them. Call at launch, before any context exists.
     func removeDeletedProfileFolders() {
         let files = FileManager.default
         let pending: [String]
@@ -100,6 +139,18 @@ final class ProfileManager: ObservableObject {
             return
         }
         guard !pending.isEmpty else { return }
+        let existingIDs = Set(profiles.map(\.id))
+        // Site icons first: a profile whose icons couldn't be removed stays pending.
+        let favicons = FaviconCache(root: paths.favicons)
+        var iconsLeft: Set<String> = []
+        for id in pending where !existingIDs.contains(id) {
+            do {
+                try favicons.removeProfile(id)
+            } catch {
+                NSLog("Usun: could not remove the site icons of a deleted profile %@: %@", id, "\(error)")
+                iconsLeft.insert(id)
+            }
+        }
         let names: [String]
         if files.fileExists(atPath: paths.profilesDirectory.path) {
             do {
@@ -112,7 +163,7 @@ final class ProfileManager: ObservableObject {
             names = []
         }
         let toRemove = AppPaths.profileFoldersToRemove(
-            pendingDeletions: pending, existingIDs: Set(profiles.map(\.id)), folderNames: names
+            pendingDeletions: pending, existingIDs: existingIDs, folderNames: names
         )
         // Settled: no folder left to remove (removed now, already gone, or the id is a live
         // profile's and must never be removed). A folder that couldn't be removed stays pending.
@@ -125,6 +176,7 @@ final class ProfileManager: ObservableObject {
                 NSLog("Usun: could not remove the folder of a deleted profile %@: %@", name, "\(error)")
             }
         }
+        settled.subtract(iconsLeft)
         do {
             try store.clearPendingProfileDeletions(settled)
         } catch {

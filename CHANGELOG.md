@@ -4,6 +4,136 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Plan 2C: Arc-style sidebar (2026-11-27)
+
+**New**
+- The empty parts of the sidebar, the top row next to the traffic lights and the window frame
+  work like a title bar, as in Arc: drag to move the window, double-click to zoom it (or do
+  what System Settings › Desktop & Dock › "Double-click a window's title bar" says).
+- Profile themes: each Profile has light or dark content, an intensity and a grain
+  (`ProfileTheme`), with the sidebar colours worked out in one tested place. Text always
+  has at least 4.5:1 contrast. Existing Profiles get a dark theme at 25% intensity, close
+  to today's navy look.
+- Profile icons can be an SF Symbol (`symbol:<name>`) as well as an emoji (`ProfileIcon`),
+  with a list of 64 symbols for the picker and a mapping for Arc's icon names.
+- Favorites and nested Pinned folders in the tab list (`TabList`: favorites, a Pinned
+  tree, Today). ⌘1–9 go through favorites, then Pinned depth-first, then Today. Only Today
+  tabs archive, as before.
+- Schema v4: the theme columns on `profiles`, a `folders` table, and `tabs` rebuilt with
+  the `favorite` section and each tab's folder. Foreign keys are off during the migration
+  and checked before it commits; a v3 database keeps every Profile, tab, setting, history
+  entry and bookmark (tested on a v3 file with data in every table). Rows the check finds
+  pointing at missing rows are removed (see Fixed); if any remain, the update is undone
+  and the file is left as it was.
+- A per-Profile site icon cache (`FaviconCache`, `Favicons/<profile>/<sha256(host)>.png`
+  in the data folder): PNGs only, at most 64 KB, http and https pages only. A deleted
+  Profile's icons are removed with its folder at the next launch.
+- Each Profile's theme is drawn in the window, as in Arc: the frame and sidebar are
+  vibrancy (the desktop blurred through the window) under the theme colour at 88% and its
+  grain; the page stays in its opaque rounded card. During a Profile slide the colour
+  blends toward the Profile coming in.
+- Sidebar text, icons, the selection pill and hover come from the Profile's palette, so a
+  light theme gets dark text. The window's appearance (menus, alerts, text fields) follows
+  the theme and switches with the Profile. The command bar and the Profile and import
+  sheets keep their dark style.
+- Profile icons that are SF Symbols or a letter are drawn as such (not as text); the shown
+  Profile's icon sits in the selection pill.
+- Arc's sidebar layout: the address pill, the favorites grid (four rounded tiles to a
+  row, the selected one in the selection pill; a click selects the tab), a small Profile
+  label row (icon and name; "…" on hover and a right-click give Edit and Delete Profile),
+  Pinned with its folders, the divider with Clear, "+ New Tab", then Today. The big title
+  row is gone. Rows are 32 pt, Inter 13.5 medium.
+- Pinned folders: a folder row (folder icon, filled while open) opens and closes with a
+  click, and that is saved; children are indented 14 pt per level; an open empty folder
+  shows "Empty". Dragging a tab onto a tab inside a folder puts it there.
+- Site icons: tabs that haven't loaded show the icon saved for their site; live icons
+  are saved (PNG, at most 64 × 64, http and https only) as pages load.
+- The sliding copy of a neighbour's sidebar during a Profile switch has the same layout
+  (favorites as tiles, folders open or closed as saved, saved site icons).
+- Folders and favorites can be changed: "New Folder" (top of Pinned, or "New Folder
+  Inside" a folder, which opens) starts with its title being edited in place;
+  double-click renames a folder; "Delete Folder" deletes an empty folder at once and
+  asks first ("Delete “BC” and its 5 tabs?") when it holds tabs, then closes them (⇧⌘T
+  reopens them). A tab's menu has Add to Favorites and Move to Folder ▸ (every folder,
+  plus New Folder); a tile's menu has Remove from Favorites (back to Pinned), Copy Link
+  and Unload Tab.
+- Drag and drop: a tab or folder dropped on a folder row goes inside it (on the row's
+  top edge, before it); between rows it goes before that row; on the favorites grid a
+  tab becomes a favorite, and a tile dragged onto Pinned or Today leaves Favorites.
+  Folders stay in Pinned and can't go into themselves.
+- The Profile menu, as in Arc: Change Profile Icon…, Rename Profile…, Edit Theme Color…,
+  New Folder, Edit Profile… and Delete Profile…, on the label row ("…" and right-click),
+  on the sidebar's empty area and on each Profile icon at the bottom. Rename edits the
+  name in place on the label row (also by double-clicking it); from another Profile's
+  icon the window switches to that Profile first.
+- The icon picker popover: Emoji | Icon and a trash button (back to the name's first
+  letter in a circle); the Icon tab is a grid of the 64 symbols, 8 to a row, white, the
+  chosen one in a lighter square; the Emoji tab has the palette's emoji, a field and
+  "More…" for the system emoji picker. A choice is saved at once.
+- The theme editor popover: the palette's colours and a colour well, Light | Dark, and
+  Intensity and Grain sliders. The sidebar and window follow as you change them; the
+  theme is saved when the popover closes. The Edit Profile sheet has the same Light | Dark
+  and sliders, and keeps a symbol or letter icon (shown first in its icon grid).
+
+**Changed**
+- Arc import keeps the Space's Pinned folders (nested, in order), puts the Arc profile's
+  favorites in Favorites (still for the first chosen Space of that profile), and brings
+  the theme (colour, light or dark, intensity, grain) and named icons (as SF Symbols).
+  Each tab's icon from Arc's own cache (`SidebarItemsFaviconCache`, read from a copy,
+  PNG ≤ 64 KB) goes into the new Profile's site icon cache. Chrome, Brave and Edge
+  imports are unchanged.
+- The window now saves folders and favorites with the tabs, so imported folders, their
+  open or closed state and favorites survive a relaunch (before, the tabs were restored
+  without their folders).
+- Archiving (idle tabs, Clear, Archive Tab) now saves the folders in the same
+  transaction (`BrowserStore.archive(_:keepingOpen:folders:profileID:)`): before, a
+  folder made since the last save made the archive fail.
+
+**Fixed**
+- Site icons no longer outlive the history: Clear History… also removes the Profile's
+  saved site icons (the icons of the window's open tabs are saved again), and at launch,
+  after old history is pruned, icons of sites in neither the history nor an open tab are
+  removed.
+- The selected tab never disappears into a closed folder: it stays in the sidebar under
+  the folder, at its own depth (only that tab), until the folder is opened.
+- The selection pill and hover follow the text actually drawn, not the theme's Light |
+  Dark: a light theme on a dark colour (white text) gets the white 16% pill, a dark theme
+  on a bright colour (dark text) the white 45% one; where a white pill would make white
+  text hard to read, it is a black 12% pill. Text keeps 4.5:1 on the pill (tested).
+- Theme edits are never saved early or lost: the theme editor's preview is kept apart
+  from the saved Profile, so renaming the Profile or changing its icon while the editor
+  is open saves only that; the theme is saved when the editor closes, and also when its
+  window closes or the app quits with it open.
+- The command bar shows another Profile's tabs with that Profile's icon as drawn
+  elsewhere: its emoji, its SF Symbol, or its name's first letter (before, a symbol icon
+  showed as the text "symbol:…" and a letter icon as nothing).
+- Orphan rows no longer keep the app from opening its data: rows left pointing at a
+  deleted Profile (possible only from writes made with foreign keys off) are deleted
+  during the upgrade, with one log line per table giving the count, and the upgrade goes
+  on. Only if references are still broken afterwards is it undone.
+- "Delete Folder" on a folder with tabs is never silently ignored: if a sheet is on the
+  window at that moment, the confirmation appears as soon as the sheet ends.
+- Closing a favorite unloads it, as in Arc: ⌘W, the tile's "Unload Tab" (was "Close
+  Tab") and a middle-click on the tile close its browser but keep the favorite, which
+  loads its saved URL again when selected; the selection moves on as for a closed tab.
+  "Remove from Favorites" is what removes it. Pinned and Today tabs close as before.
+
+**Tests**
+- Smoke: the profiles run makes its second Profile light and checks the window's
+  appearance before and after the switch, and after the relaunch.
+- Smoke: a relaunch after the import run (import-check) finds the imported favorite, the
+  folder tree, the folder the first run closed still closed, and the saved icon of a tab
+  that hasn't loaded.
+- Smoke: the session run makes a favorite, a folder with a nested folder and a tab,
+  closes the folder and archives a tab before saving; the relaunch checks the tree, the
+  open states, the favorite, the archive and the ⌘1–9 order.
+- Smoke: the profiles relaunch changes Profile 2's theme through the theme editor's
+  model and checks that the window turns dark at once, that the store changes only on
+  close, and that the menu's icon and rename actions are saved.
+
+**Note**
+- The saved data is upgraded to a new format (schema v4) on first launch; older builds can't open it afterwards.
+
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 
 **New**

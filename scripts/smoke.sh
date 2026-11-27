@@ -4,23 +4,35 @@
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
-#   session  two tabs are saved on quit and restored on the next launch (lazily)
+#   session  tabs are saved on quit and restored on the next launch (lazily): a favorite, a
+#             folder (closed) holding a nested folder and a tab, and a Today tab; a tab archived
+#             right after the folders were made goes to the archive; the selected tab stays in
+#             the sidebar inside a closed folder; a folder deletion asked for during a sheet asks
+#             once the sheet ends; ⌘W on the favorite unloads it (it stays, and loads again when
+#             selected); ⌘1–9 go favorites, Pinned depth-first (closed folders too), then Today
 #   profiles  a cookie set in profile 1 stays there (not in a new profile 2), survives a
-#             relaunch, and the main window comes back on profile 2 with its tab
+#             relaunch, and the main window comes back on profile 2 with its tab; there the
+#             theme editor's model makes it dark (the window follows at once, the store only
+#             when the editor closes; a rename meanwhile saves the name, not the previewed
+#             theme), and the Profile menu's icon and rename actions save
 #   devtools  DevTools opens docked right of the page inside the window (as in Chrome: it
 #             fills the tab's area and the page lies above it, exactly in the room DevTools
 #             left for it; connected, same profile, not a tab), and the app quits with it
 #             docked: every browser closes in time, no helper is left
 #   devtools-dock  DevTools' own Dock side buttons, ⇧⌘D and Open in Separate Window move the
 #             same DevTools (bottom, window, left, window); the app quits with the window open
-#   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab
+#   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab;
+#             other profiles' tabs show their profile's emoji, symbol or letter
 #   blocking  requests to listed hosts (and their subdomains) are cancelled and counted, within
 #             their rule's request types and except @@ hosts; others are not
 #   import   a fake Arc install (scripts/make-import-fixture.py; never the real browsers or the
-#             Keychain) becomes a new profile: its Space's name, emoji and colour, its tabs
-#             (the Arc profile's favorite first, pinned, and shown at the end), bookmark,
-#             history entry and decrypted cookie (in that profile only); the fake
-#             install's files are left exactly as they were
+#             Keychain) becomes a new profile: its Space's name, emoji, colour and theme, its
+#             tabs (the Arc profile's favorite in Favorites, shown at the end; Pinned with a
+#             folder and a nested folder; Today), Arc's cached icon of one tab by its host,
+#             bookmark, history entry and decrypted cookie (in that profile only); the fake
+#             install's files are left exactly as they were; a relaunch finds the imported
+#             profile again with its favorite, its folders (one closed by the first run) and
+#             the saved icon of a tab that hasn't loaded
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 # SMOKE_IMPORT_PASSWORD gives the "import" run another Safe Storage password than the one
@@ -186,6 +198,9 @@ if want import; then
   USUN_SMOKE_IMPORT_ROOT="$import_src" \
   USUN_SMOKE_IMPORT_PASSWORD="${SMOKE_IMPORT_PASSWORD:-$import_password}" \
     run_app import smoke.html import "Usun Smoke OK" "$WORK/import" "smoke.html?favorite"
+  # Relaunch: the imported profile comes back with its favorite, folders (as the import
+  # run left them) and saved site icons, so the window saved them.
+  run_app import-check smoke.html import-check "Usun Smoke OK" "$WORK/import" "smoke.html?favorite"
   # The importer reads copies: the source must be untouched (no change, no new file).
   if ! cmp -s "$import_cookies" "$WORK/import-cookies-before"; then
     echo "The import changed the source's Cookies file (import)" >&2

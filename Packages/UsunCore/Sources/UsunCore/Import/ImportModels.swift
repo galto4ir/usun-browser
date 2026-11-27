@@ -10,15 +10,36 @@ public struct ImportedTab: Equatable, Sendable {
     public var isPinned: Bool
     /// When the tab was last used, if the browser says (the importer uses now otherwise).
     public var lastActive: Date?
+    /// Arc's id for the sidebar item, as the file has it (its cached icon is named after
+    /// it: `ArcSidebar.iconCacheName(forItemID:)`). Nil for other browsers.
+    public var arcID: String?
 
     public init(
-        url: String, title: String = "", customTitle: String? = nil, isPinned: Bool = false, lastActive: Date? = nil
+        url: String, title: String = "", customTitle: String? = nil, isPinned: Bool = false, lastActive: Date? = nil,
+        arcID: String? = nil
     ) {
         self.url = url
         self.title = title
         self.customTitle = customTitle
         self.isPinned = isPinned
         self.lastActive = lastActive
+        self.arcID = arcID
+    }
+}
+
+/// One item of an imported Pinned section: a tab, or a folder with its children in order.
+public indirect enum ImportedNode: Equatable, Sendable {
+    case tab(ImportedTab)
+    case folder(title: String, children: [ImportedNode])
+
+    /// The tabs of `nodes`, depth-first.
+    public static func tabs(in nodes: [ImportedNode]) -> [ImportedTab] {
+        nodes.flatMap { node -> [ImportedTab] in
+            switch node {
+            case .tab(let tab): return [tab]
+            case .folder(_, let children): return tabs(in: children)
+            }
+        }
     }
 }
 
@@ -89,11 +110,19 @@ public struct ImportedCookie: Equatable, Sendable {
 /// One Profile to create: an Arc Space or a Chromium browser profile.
 public struct ImportedProfile: Equatable, Sendable {
     public var name: String
-    /// One emoji, or nil for the next palette icon.
+    /// The icon as `ProfileIcon.stored` has it (an emoji, or "symbol:<name>"), or nil for
+    /// the next palette icon.
     public var icon: String?
     /// "#rrggbb", or nil for the next palette color.
     public var color: String?
-    public var tabs: [ImportedTab]
+    /// Light or dark content, intensity and grain; nil for `ProfileTheme.newProfile`.
+    public var theme: ProfileTheme?
+    /// The favorites grid, in order.
+    public var favorites: [ImportedTab]
+    /// Pinned: tabs and (nested) folders, in order.
+    public var pinned: [ImportedNode]
+    /// Today, in order.
+    public var today: [ImportedTab]
     public var bookmarks: [ImportedBookmark]
     public var history: [ImportedVisit]
     public var cookies: [ImportedCookie]
@@ -101,19 +130,26 @@ public struct ImportedProfile: Equatable, Sendable {
     public var savedPasswordCount: Int
 
     public init(
-        name: String, icon: String? = nil, color: String? = nil, tabs: [ImportedTab] = [],
+        name: String, icon: String? = nil, color: String? = nil, theme: ProfileTheme? = nil,
+        favorites: [ImportedTab] = [], pinned: [ImportedNode] = [], today: [ImportedTab] = [],
         bookmarks: [ImportedBookmark] = [], history: [ImportedVisit] = [], cookies: [ImportedCookie] = [],
         savedPasswordCount: Int = 0
     ) {
         self.name = name
         self.icon = icon
         self.color = color
-        self.tabs = tabs
+        self.theme = theme
+        self.favorites = favorites
+        self.pinned = pinned
+        self.today = today
         self.bookmarks = bookmarks
         self.history = history
         self.cookies = cookies
         self.savedPasswordCount = savedPasswordCount
     }
+
+    /// Every tab: favorites, Pinned depth-first, then Today.
+    public var allTabs: [ImportedTab] { favorites + ImportedNode.tabs(in: pinned) + today }
 }
 
 /// What an import did: one entry per `ImportedProfile`, in the same order.

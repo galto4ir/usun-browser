@@ -23,8 +23,8 @@ final class BrowserStoreTests: XCTestCase {
         return dir
     }
 
-    func testFreshStoreIsAtSchemaVersion3() throws {
-        XCTAssertEqual(try makeStore().database.userVersion(), 3)
+    func testFreshStoreIsAtSchemaVersion4() throws {
+        XCTAssertEqual(try makeStore().database.userVersion(), 4)
     }
 
     private func record(_ id: String, profile: String, _ section: TabSection = .today, _ position: Int = 0) -> TabRecord {
@@ -175,7 +175,7 @@ final class BrowserStoreTests: XCTestCase {
             try db.setUserVersion(2)
         }
         let migrated = try BrowserStore(database: db)
-        XCTAssertEqual(try db.userVersion(), 3)
+        XCTAssertEqual(try db.userVersion(), BrowserStore.schemaVersion)
         XCTAssertEqual(try migrated.openTabs(profileID: "personal").map(\.id), ["a"])
         try migrated.history.recordVisit(profileID: "personal", url: "https://a.com/", title: "Alpha", at: t0)
         XCTAssertEqual(try migrated.history.search(profileID: "personal", query: "alpha", limit: 5).count, 1)
@@ -244,6 +244,24 @@ final class BrowserStoreTests: XCTestCase {
 
         XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["b"])
         XCTAssertEqual(Set(try store.archivedTabs(profileID: "personal").map(\.id)), ["a", "c"])
+    }
+
+    func testArchiveSavesFoldersCreatedSinceTheLastSave() throws {
+        let store = try makeStore()
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("p", .pinned, 0)])
+        // "work" and "sub" exist only in memory so far, and "p" moved into "sub".
+        let work = FolderRecord(id: "work", profileID: "personal", title: "Work", position: 0)
+        let sub = FolderRecord(id: "sub", profileID: "personal", parentID: "work", title: "Sub", position: 0, isOpen: false)
+        var inSub = tab("p", .pinned, 0)
+        inSub.folderID = "sub"
+
+        XCTAssertThrowsError(try store.archive([tab("a", .today, 0)], keepingOpen: [inSub], profileID: "personal"),
+                             "without the folders the store doesn't know \"sub\"")
+        try store.archive([tab("a", .today, 0)], keepingOpen: [inSub], folders: [work, sub], profileID: "personal")
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal"), [inSub])
+        XCTAssertEqual(try store.folders(profileID: "personal"), [work, sub])
+        XCTAssertEqual(try store.archivedTabs(profileID: "personal").map(\.id), ["a"])
     }
 
     func testArchiveChangesNothingWhenItFails() throws {

@@ -26,6 +26,13 @@ final class ImportSourceTests: XCTestCase {
         XCTAssertNil(ImportSource.edge.arcSidebarFile(in: support))
     }
 
+    func testOnlyArcHasAnIconCache() {
+        XCTAssertEqual(ImportSource.arc.arcIconCacheFolder(in: support)?.path, "/s/Arc/SidebarItemsFaviconCache")
+        XCTAssertNil(ImportSource.chrome.arcIconCacheFolder(in: support))
+        XCTAssertNil(ImportSource.brave.arcIconCacheFolder(in: support))
+        XCTAssertNil(ImportSource.edge.arcIconCacheFolder(in: support))
+    }
+
     func testASourceIsAvailableWhenItsFolderHasLocalState() throws {
         let folder = try ImportFixtures.makeTemporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -76,6 +76,11 @@ public struct AppPaths: Sendable, Equatable {
         root.appendingPathComponent("cef.log")
     }
 
+    /// The site icon cache (`FaviconCache`): one folder per profile.
+    public var favicons: URL {
+        root.appendingPathComponent("Favicons", isDirectory: true)
+    }
+
     /// The folders in `Profiles/` to remove at launch: those of profiles the user deleted
     /// (`pendingDeletions`, recorded by `BrowserStore.deleteProfile`; Chromium may keep a
     /// profile's files open until it quits, so they go at the next launch) that have no

@@ -35,9 +35,10 @@ final class WindowSession: ObservableObject {
         states[profileID] = first
     }
 
-    /// The shown profile's current record (name, icon and color change while it's shown).
+    /// The shown profile's current record (name, icon and color change while it's shown),
+    /// with a theme being edited, as drawn.
     var currentProfile: ProfileRecord {
-        profiles.profile(current.profileRecord.id) ?? current.profileRecord
+        profiles.displayedProfile(current.profileRecord.id) ?? current.profileRecord
     }
 
     /// Every tab of every profile in this window (to close them with the window).
@@ -153,17 +154,19 @@ final class WindowSession: ObservableObject {
         }
         guard isSaved else {
             return WindowState(profileRecord: record, profile: context, store: nil,
-                               history: profiles.store.history, bookmarks: profiles.store.bookmarks)
+                               history: profiles.store.history, bookmarks: profiles.store.bookmarks,
+                               favicons: profiles.favicons)
         }
         let store = profiles.store
         do {
             let restored = try store.openTabs(profileID: profileID)
+            let folders = try store.folders(profileID: profileID)
             // Only a preference: a failed read just selects the first tab.
             let selected = (try? store.setting(SettingKey.selectedTab(profileID: profileID))) ?? nil
             return WindowState(
                 profileRecord: record, profile: context, store: store,
                 history: profiles.store.history, bookmarks: profiles.store.bookmarks,
-                restoredTabs: restored, selectedID: selected
+                favicons: profiles.favicons, restoredTabs: restored, restoredFolders: folders, selectedID: selected
             )
         } catch {
             // Never overwrite a session we couldn't read: this profile's tabs aren't saved now.
@@ -173,7 +176,8 @@ final class WindowSession: ObservableObject {
                 "Tabs you open in this profile won't be saved.\n\(error)"
             )
             return WindowState(profileRecord: record, profile: context, store: nil,
-                               history: profiles.store.history, bookmarks: profiles.store.bookmarks)
+                               history: profiles.store.history, bookmarks: profiles.store.bookmarks,
+                               favicons: profiles.favicons)
         }
     }
 }

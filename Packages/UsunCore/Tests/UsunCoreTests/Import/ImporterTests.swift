@@ -50,7 +50,7 @@ final class ImporterTests: XCTestCase {
     func testProfilesCanBeImportedOneAtATime() throws {
         let store = try makeStore()
         let importer = makeImporter(store)
-        let work = importer.run(ImportedProfile(name: "Work", tabs: [ImportedTab(url: "https://usun.dev/")]))
+        let work = importer.run(ImportedProfile(name: "Work", today: [ImportedTab(url: "https://usun.dev/")]))
         let chrome = importer.run(ImportedProfile(name: "Chrome – Galt"))
         let profiles = try store.profiles()
         XCTAssertEqual(profiles.map(\.name), ["Personal", "Work", "Chrome – Galt"])
@@ -70,12 +70,14 @@ final class ImporterTests: XCTestCase {
 
     func testTabsGoToPinnedAndTodayInOrder() throws {
         let store = try makeStore()
-        let summary = makeImporter(store).run([ImportedProfile(name: "Work", tabs: [
+        let summary = makeImporter(store).run([ImportedProfile(name: "Work", pinned: [
+            .tab(ImportedTab(url: "https://pinned-1.example/", title: "P1", customTitle: "Mine", isPinned: true)),
+            .tab(ImportedTab(url: "chrome://settings/", title: "Settings", isPinned: true)),
+            .tab(ImportedTab(url: "https://pinned-2.example/", title: "P2", isPinned: true, lastActive: now - 60)),
+        ], today: [
             ImportedTab(url: "https://today-1.example/", title: "T1", lastActive: now - 3600),
-            ImportedTab(url: "https://pinned-1.example/", title: "P1", customTitle: "Mine", isPinned: true),
+            ImportedTab(url: "chrome://history/", title: "History"),
             ImportedTab(url: "https://today-2.example/", title: "T2"),
-            ImportedTab(url: "https://pinned-2.example/", title: "P2", isPinned: true, lastActive: now - 60),
-            ImportedTab(url: "chrome://settings/", title: "Settings"),
         ])])
         let id = summary.profiles[0].profileID
         XCTAssertEqual(summary.profiles[0].tabs, 4, "only web and file pages become tabs")
@@ -91,7 +93,88 @@ final class ImporterTests: XCTestCase {
         XCTAssertEqual(tabs.map(\.lastActive), [now, now - 60, now - 3600, now])
         XCTAssertEqual(tabs.map(\.created), [now, now, now, now])
         XCTAssertEqual(tabs.map(\.profileID), [id, id, id, id])
+        XCTAssertEqual(tabs.map(\.folderID), [nil, nil, nil, nil])
         XCTAssertEqual(Set(tabs.map(\.id)).count, 4)
+        XCTAssertEqual(try store.folders(profileID: id), [])
+    }
+
+    func testFoldersFavoritesAndTheirPositions() throws {
+        let store = try makeStore()
+        func tab(_ name: String) -> ImportedTab { ImportedTab(url: "https://\(name).example/", title: name, isPinned: true) }
+        let summary = makeImporter(store).run([ImportedProfile(
+            name: "Work",
+            favorites: [tab("fav-1"), ImportedTab(url: "about:blank"), tab("fav-2")],
+            pinned: [
+                .tab(tab("top")),
+                .folder(title: "Work", children: [
+                    .tab(ImportedTab(url: "chrome://settings/")),
+                    .tab(tab("inside")),
+                    .folder(title: "Nested", children: [.tab(tab("deep"))]),
+                    .tab(tab("after")),
+                ]),
+                .folder(title: "", children: []),
+                .tab(tab("last")),
+            ],
+            today: [ImportedTab(url: "https://today.example/")]
+        )])
+        let id = summary.profiles[0].profileID
+        XCTAssertEqual(summary.profiles[0].problems, [])
+        XCTAssertEqual(summary.profiles[0].tabs, 8)
+
+        let folders = try store.folders(profileID: id)
+        XCTAssertEqual(folders.map(\.title), ["Work", "Nested", "Untitled Folder"])
+        let work = try XCTUnwrap(folders.first { $0.title == "Work" })
+        let nested = try XCTUnwrap(folders.first { $0.title == "Nested" })
+        let untitled = try XCTUnwrap(folders.first { $0.title == "Untitled Folder" })
+        XCTAssertEqual(work.parentID, nil)
+        XCTAssertEqual(work.position, 1)
+        XCTAssertEqual(nested.parentID, work.id)
+        XCTAssertEqual(nested.position, 1, "after the one kept tab, sharing the folder's positions")
+        XCTAssertEqual(untitled.parentID, nil)
+        XCTAssertEqual(untitled.position, 2)
+        XCTAssertEqual(Set(folders.map(\.profileID)), [id])
+
+        let tabs = try store.openTabs(profileID: id)
+        func record(_ name: String) throws -> TabRecord {
+            try XCTUnwrap(tabs.first { $0.url == "https://\(name).example/" }, name)
+        }
+        XCTAssertEqual(try ["fav-1", "fav-2"].map { try record($0).section }, [.favorite, .favorite])
+        XCTAssertEqual(try ["fav-1", "fav-2"].map { try record($0).position }, [0, 1])
+        XCTAssertEqual(try ["fav-1", "fav-2"].map { try record($0).folderID }, [nil, nil])
+        let pinned: [(String, String?, Int)] = [
+            ("top", nil, 0), ("inside", work.id, 0), ("deep", nested.id, 0), ("after", work.id, 2), ("last", nil, 3),
+        ]
+        for (name, folder, position) in pinned {
+            let tab = try record(name)
+            XCTAssertEqual(tab.section, .pinned, name)
+            XCTAssertEqual(tab.folderID, folder, name)
+            XCTAssertEqual(tab.position, position, name)
+        }
+        XCTAssertEqual(try record("today").section, .today)
+
+        // The sidebar shows the same tree.
+        let list = TabList(tabs, folders: folders)
+        XCTAssertEqual(list.favorites.map(\.title), ["fav-1", "fav-2"])
+        XCTAssertEqual(list.pinned.map(\.title), ["top", "inside", "deep", "after", "last"])
+    }
+
+    func testThemeAndIconAreSaved() throws {
+        let store = try makeStore()
+        let summary = makeImporter(store).run([
+            ImportedProfile(name: "Themed", icon: "symbol:globe.americas.fill", color: "#666789",
+                            theme: ProfileTheme(appearance: .light, intensity: 0.6, grain: 0.4)),
+            ImportedProfile(name: "Odd", theme: ProfileTheme(appearance: .dark, intensity: 7, grain: -2)),
+            ImportedProfile(name: "Plain"),
+        ])
+        let profiles = try store.profiles()
+        func profile(_ index: Int) throws -> ProfileRecord {
+            try XCTUnwrap(profiles.first { $0.id == summary.profiles[index].profileID })
+        }
+        XCTAssertEqual(try profile(0).icon, "symbol:globe.americas.fill")
+        XCTAssertEqual(try profile(0).color, "#666789")
+        XCTAssertEqual(try profile(0).theme, ProfileTheme(appearance: .light, intensity: 0.6, grain: 0.4))
+        XCTAssertEqual(try profile(1).theme, ProfileTheme(appearance: .dark, intensity: 1, grain: 0), "clamped")
+        XCTAssertEqual(try profile(2).theme, ProfileTheme.newProfile)
     }
 
     func testBookmarksAreAddedOncePerURL() throws {
@@ -142,7 +225,7 @@ final class ImporterTests: XCTestCase {
     private var fullProfile: ImportedProfile {
         ImportedProfile(
             name: "Work",
-            tabs: [ImportedTab(url: "https://tab.example/", title: "Tab")],
+            today: [ImportedTab(url: "https://tab.example/", title: "Tab")],
             bookmarks: [ImportedBookmark(url: "https://bookmark.example/", title: "Bookmark")],
             history: [ImportedVisit(url: "https://visit.example/", title: "Visit", lastVisit: now)]
         )

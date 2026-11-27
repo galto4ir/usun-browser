@@ -1,0 +1,120 @@
+import AppKit
+import SwiftUI
+import UsunCore
+
+/// The favorites under the address, as in Arc: rounded tiles, four to a row, each with
+/// its site's icon in the middle. The selected one shows the selection pill. A favorite
+/// is a real tab: a click selects it, and it never archives. The grid is not excluded
+/// from profile swipes (it doesn't scroll sideways).
+struct FavoritesGrid: View {
+    let favorites: [TabRecord]
+    let selectedID: String?
+    /// The tab's live model (its icon and title), or nil (the sliding copy uses `icons`).
+    var model: (String) -> TabViewModel? = { _ in nil }
+    /// Icons by tab id, for tiles without a model (SidebarPeek).
+    var icons: [String: NSImage] = [:]
+    /// nil in the sliding copy of a sidebar, which takes no clicks.
+    var onSelect: ((String) -> Void)?
+    /// The tiles' menu and drag and drop (nil in the sliding copy).
+    var actions: Actions?
+
+    struct Actions {
+        var onRemove: (String) -> Void
+        /// Unloads the favorite (its browser closes; it stays in Favorites).
+        var onClose: (String) -> Void
+        /// Drops before the tile with this id, or (nil) at the end of the grid.
+        var dropDelegate: (String?) -> TabDropDelegate
+    }
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 6), count: Theme.favoriteColumns)
+    }
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 6) {
+            ForEach(favorites) { record in
+                let tile = FavoriteTile(
+                    record: record, model: model(record.id), icon: icons[record.id],
+                    isSelected: record.id == selectedID, onSelect: onSelect.map { select in { select(record.id) } }
+                )
+                if let actions {
+                    tile
+                        .contextMenu {
+                            Button("Remove from Favorites") { actions.onRemove(record.id) }
+                            Button("Copy Link") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(model(record.id)?.url ?? record.url, forType: .string)
+                            }
+                            Divider()
+                            Button("Unload Tab") { actions.onClose(record.id) }
+                        }
+                        // Middle-click unloads it too (WindowState.closeTab keeps favorites).
+                        .overlay(MiddleClickCatcher { actions.onClose(record.id) })
+                        // Dragged out of the grid onto Pinned or Today, it leaves Favorites.
+                        .onDrag { NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString) }
+                        .onDrop(of: [.text], delegate: actions.dropDelegate(record.id))
+                } else {
+                    tile
+                }
+            }
+        }
+        .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
+    }
+}
+
+/// Drops on the grid outside the tiles go to the end of Favorites.
+private struct GridDrop: ViewModifier {
+    let delegate: TabDropDelegate?
+
+    func body(content: Content) -> some View {
+        if let delegate {
+            content.onDrop(of: [.text], delegate: delegate)
+        } else {
+            content
+        }
+    }
+}
+
+private struct FavoriteTile: View {
+    let record: TabRecord
+    let model: TabViewModel?
+    let icon: NSImage?
+    let isSelected: Bool
+    let onSelect: (() -> Void)?
+
+    @State private var hovering = false
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        ZStack {
+            if let model {
+                TabIcon(model: model)
+            } else if let icon {
+                Image(nsImage: icon).resizable().interpolation(.high)
+            } else {
+                Image(systemName: "globe").foregroundColor(palette.secondaryText.color)
+            }
+        }
+        .frame(width: 20, height: 20)
+        .frame(maxWidth: .infinity)
+        .frame(height: Theme.favoriteTileHeight)
+        .background(
+            RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
+                .fill(fill.color)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous))
+        .onHover { hovering = $0 }
+        .onTapGesture { onSelect?() }
+        .help(model?.displayTitle ?? record.displayTitle)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(model?.displayTitle ?? record.displayTitle)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    /// The selection pill when selected; otherwise a faint tile, brighter under the pointer.
+    private var fill: ThemeColor {
+        if isSelected { return palette.selection }
+        let resting = palette.hover.withAlpha(palette.hover.alpha * 0.8)
+        return hovering && onSelect != nil ? palette.hover.withAlpha(palette.hover.alpha * 1.6) : resting
+    }
+}
