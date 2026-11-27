@@ -198,6 +198,26 @@ final class HistoryStoreTests: XCTestCase {
         assertIndexIsConsistent(store)
     }
 
+    func testALargeImportIsWrittenAcrossSeveralTransactions() throws {
+        let store = try makeStore()
+        let visits = (0..<12_000).map { index in
+            ImportedVisit(url: "https://usun.dev/\(index)", title: "Page \(index)", visitCount: index % 7 + 1,
+                          lastVisit: t0 + Double(index))
+        }
+        XCTAssertGreaterThan(visits.count, 2 * HistoryStore.importChunkSize, "spans three transactions")
+        XCTAssertEqual(try store.history.importEntries(visits, profileID: "p-0000work"), 12_000)
+        XCTAssertEqual(try store.database.query("SELECT count(*) AS n FROM history").first?.integer("n"), 12_000)
+        for index in [0, 4_999, 5_000, 9_999, 10_000, 11_999] {
+            let entry = try XCTUnwrap(try store.history.entry(profileID: "p-0000work", url: "https://usun.dev/\(index)"))
+            XCTAssertEqual(entry.title, "Page \(index)")
+            XCTAssertEqual(entry.visitCount, index % 7 + 1)
+            XCTAssertEqual(entry.lastVisit, t0 + Double(index))
+        }
+        XCTAssertEqual(try store.history.search(profileID: "p-0000work", query: "Page 11999", limit: 5).map(\.url),
+                       ["https://usun.dev/11999"])
+        assertIndexIsConsistent(store)
+    }
+
     func testAFailedImportWritesNothing() throws {
         let store = try makeStore()
         XCTAssertThrowsError(try store.history.importEntries([

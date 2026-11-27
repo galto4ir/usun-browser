@@ -47,6 +47,19 @@ final class ImporterTests: XCTestCase {
         XCTAssertEqual(summary.profiles.flatMap(\.problems), [])
     }
 
+    func testProfilesCanBeImportedOneAtATime() throws {
+        let store = try makeStore()
+        let importer = makeImporter(store)
+        let work = importer.run(ImportedProfile(name: "Work", tabs: [ImportedTab(url: "https://usun.dev/")]))
+        let chrome = importer.run(ImportedProfile(name: "Chrome – Galt"))
+        let profiles = try store.profiles()
+        XCTAssertEqual(profiles.map(\.name), ["Personal", "Work", "Chrome – Galt"])
+        XCTAssertEqual(profiles.map(\.icon), ["⚡", "🪐", "🔥"], "each one sees the profiles created before it")
+        XCTAssertEqual([work.profileID, chrome.profileID], profiles.dropFirst().map(\.id))
+        XCTAssertEqual(work.tabs, 1)
+        XCTAssertEqual(try store.openTabs(profileID: work.profileID).first?.created, now)
+    }
+
     func testPositionsFollowTheExistingProfilesEvenWithGaps() throws {
         let store = try makeStore()
         try store.insertProfile(ProfileRecord(id: "p-0000work", name: "Work", icon: "💼", color: "#6366ff", position: 5))

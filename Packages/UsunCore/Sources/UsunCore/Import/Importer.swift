@@ -19,11 +19,13 @@ public struct Importer {
     /// It never merges into an existing Profile. If the Profile itself can't be created,
     /// its summary has an empty `profileID` and nothing of it is imported.
     public func run(_ profiles: [ImportedProfile]) -> ImportSummary {
-        let date = now()
-        return ImportSummary(profiles: profiles.map { run($0, at: date) })
+        ImportSummary(profiles: profiles.map { run($0) })
     }
 
-    private func run(_ imported: ImportedProfile, at date: Date) -> ImportSummary.Profile {
+    /// The same for one profile, so the app can import one per main-queue turn and keep
+    /// the window drawing between them.
+    public func run(_ imported: ImportedProfile) -> ImportSummary.Profile {
+        let date = now()
         let trimmed = imported.name.trimmingCharacters(in: .whitespacesAndNewlines)
         var summary = ImportSummary.Profile(
             profileID: "", name: trimmed.isEmpty ? "Imported Profile" : trimmed,

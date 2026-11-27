@@ -153,22 +153,44 @@ final class ImportController {
                 DispatchQueue.main.async { progress(line) }
             }
             DispatchQueue.main.async {
-                // 3. New profiles with their tabs, bookmarks and history. Once stopped,
-                // nothing more is saved.
-                if self.isStopped { return completion(ImportSummary(stopped: true)) }
-                progress("Saving…")
-                var summary = Importer(store: self.profiles.store).run(readings.map(\.profile))
-                self.profiles.reload()
-                for (index, reading) in readings.enumerated() where index < summary.profiles.count {
-                    summary.profiles[index].cookiesFound += reading.undecrypted
-                    summary.profiles[index].problems += reading.problems
+                // 3. New profiles with their tabs, bookmarks and history, one per turn.
+                self.save(readings, from: 0, summary: ImportSummary(), progress: progress) { summary in
+                    self.profiles.reload()
+                    // 4. Cookies, one profile after the other; then 5. the summary.
+                    self.writeCookies(
+                        from: 0, cookies: readings.map(\.profile.cookies), summary: summary,
+                        progress: progress, completion: completion
+                    )
                 }
-                // 4. Cookies, one profile after the other; then 5. the summary.
-                self.writeCookies(
-                    from: 0, cookies: readings.map(\.profile.cookies), summary: summary,
-                    progress: progress, completion: completion
-                )
             }
+        }
+    }
+
+    /// Saves `readings[index...]` as new Profiles, one per main-queue turn: the progress
+    /// line ("Saving Work…") draws before each, and the window stays responsive between
+    /// them. Ends early once stopped.
+    private func save(
+        _ readings: [Reading], from index: Int, summary: ImportSummary,
+        progress: @escaping (String) -> Void, completion: @escaping (ImportSummary) -> Void
+    ) {
+        var summary = summary
+        guard index < readings.count else { return completion(summary) }
+        if isStopped {
+            summary.stopped = true
+            return completion(summary)
+        }
+        let reading = readings[index]
+        progress("Saving \(reading.profile.name)…")
+        DispatchQueue.main.async {
+            if self.isStopped {
+                summary.stopped = true
+                return completion(summary)
+            }
+            var entry = Importer(store: self.profiles.store).run(reading.profile)
+            entry.cookiesFound += reading.undecrypted
+            entry.problems += reading.problems
+            summary.profiles.append(entry)
+            self.save(readings, from: index + 1, summary: summary, progress: progress, completion: completion)
         }
     }
 
