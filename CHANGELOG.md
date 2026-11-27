@@ -21,6 +21,9 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   and checked before it commits; a v3 database keeps every Profile, tab, setting, history
   entry and bookmark (tested on a v3 file with data in every table). If the check finds
   broken references, the update is undone and the file is left as it was.
+- A per-Profile site icon cache (`FaviconCache`, `Favicons/<profile>/<sha256(host)>.png`
+  in the data folder): PNGs only, at most 64 KB, http and https pages only. A deleted
+  Profile's icons are removed with its folder at the next launch.
 
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 

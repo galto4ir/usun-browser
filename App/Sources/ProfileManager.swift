@@ -88,8 +88,8 @@ final class ProfileManager: ObservableObject {
     }
 
     /// Removes the folders of profiles deleted earlier (only those `BrowserStore.deleteProfile`
-    /// recorded; never a folder just because its profile has no row), then forgets them.
-    /// Call at launch, before any context exists.
+    /// recorded; never a folder just because its profile has no row), with their site icons
+    /// (`FaviconCache`), then forgets them. Call at launch, before any context exists.
     func removeDeletedProfileFolders() {
         let files = FileManager.default
         let pending: [String]
@@ -100,6 +100,18 @@ final class ProfileManager: ObservableObject {
             return
         }
         guard !pending.isEmpty else { return }
+        let existingIDs = Set(profiles.map(\.id))
+        // Site icons first: a profile whose icons couldn't be removed stays pending.
+        let favicons = FaviconCache(root: paths.favicons)
+        var iconsLeft: Set<String> = []
+        for id in pending where !existingIDs.contains(id) {
+            do {
+                try favicons.removeProfile(id)
+            } catch {
+                NSLog("Usun: could not remove the site icons of a deleted profile %@: %@", id, "\(error)")
+                iconsLeft.insert(id)
+            }
+        }
         let names: [String]
         if files.fileExists(atPath: paths.profilesDirectory.path) {
             do {
@@ -112,7 +124,7 @@ final class ProfileManager: ObservableObject {
             names = []
         }
         let toRemove = AppPaths.profileFoldersToRemove(
-            pendingDeletions: pending, existingIDs: Set(profiles.map(\.id)), folderNames: names
+            pendingDeletions: pending, existingIDs: existingIDs, folderNames: names
         )
         // Settled: no folder left to remove (removed now, already gone, or the id is a live
         // profile's and must never be removed). A folder that couldn't be removed stays pending.
@@ -125,6 +137,7 @@ final class ProfileManager: ObservableObject {
                 NSLog("Usun: could not remove the folder of a deleted profile %@: %@", name, "\(error)")
             }
         }
+        settled.subtract(iconsLeft)
         do {
             try store.clearPendingProfileDeletions(settled)
         } catch {
