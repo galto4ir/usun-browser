@@ -11,7 +11,7 @@
 - **Blocking** happens in the engine bridge.
   - Every profile's `CefRequestContext` gets a `CefRequestContextHandler`. Its `GetResourceRequestHandler` runs on Chromium's IO thread and cancels a sub-resource request when its host (or a parent domain) is on the blocklist. Cancelling means setting `disable_default_handling` and returning no handler.
   - The decision lives in a small thread-safe C++ singleton, `UBBlocker`.
-  - The blocklist is a plain host list generated from EasyList and EasyPrivacy by `scripts/update-blocklist.sh` and bundled with the app. The app never downloads it (spec §2: no automatic connections).
+  - The blocklist is a host list (with request-type and third-party limits and host exceptions) generated from EasyList and EasyPrivacy by `scripts/update-blocklist.sh` and bundled with the app. The app never downloads it (spec §2: no automatic connections).
 - **UsunCore** gets the blocking settings model, unit-tested:
   - on/off;
   - sites where blocking is off;
@@ -39,30 +39,31 @@
   - **Tab sleeping moves to Plan 6.** Closing a background tab's browser can cut off media playing in a cross-origin iframe or lose a half-filled form. A safe check needs a query to every frame, through the renderer, before sleeping. Chromium already throttles hidden tabs' timers, and Plan 2A's 12-hour archiving already frees idle Today tabs.
 - **The blocklist (data, not code):**
   - **Sources:** `https://easylist.to/easylist/easylist.txt` and `https://easylist.to/easylist/easyprivacy.txt`.
-  - **Kept:** only plain host rules, `||host^` with no options or only `$third-party`. Host rules are what make pages lighter. Path and cosmetic rules would need a full filter engine; that is a possible later plan.
-  - **Generated file:** `App/Resources/Blocklist/blocklist.txt`, one lowercase host per line, sorted and unique. Its header comment names the sources, the date and the licence. It is committed and bundled.
+  - **Kept:** host rules, `||host^` with no options or only options that name request types (script, image, stylesheet, xmlhttprequest, subdocument, ping, media, font, websocket, other, object) and `third-party`; and host exceptions, `@@||host…` without `$domain=` (path and other options ignored: allowing the whole host is the safe side; exceptions that only concern popups or element hiding are left out, as they never unblock a request). Host rules are what make pages lighter. Path and cosmetic rules would need a full filter engine; that is a possible later plan.
+  - **Generated file:** `App/Resources/Blocklist/blocklist.txt`, one lowercase host per line, sorted and unique: `host` (every type), `host $opts` (only those types; with `third-party`, only when the top page's site is not the host or a subdomain of it) or `@@host` (never blocked). Rules for one host are merged: types are united, a rule with no type means all types, and third-party stays only if every rule has it. `extra-hosts.txt` entries have no limits. The script fails if soundcloud.com, otto.de or duckdns.org could be blocked beyond pings/WebSockets, if google.com, youtube.com, facebook.com or amazon.com are listed, or if doubleclick.net, google-analytics.com or googlesyndication.com are missing. Its header comment names the sources, the date, the licence and the format. It is committed and bundled.
+  - **Loading:** `UBContentBlocking loadListAtPath:extraLines:` reads and parses the file in C++ on a background queue and swaps it into `UBBlocker`; requests that start meanwhile wait for it (at most 3 s), so the first page at launch is blocked too.
   - **Licence:** EasyList is dual-licensed GPLv3 / CC BY-SA 3.0. The bundled list is used under **CC BY-SA 3.0**. `App/Resources/Blocklist/LICENSE.txt` says so, and README credits it. The code stays MIT.
   - **Updates** come only by re-running `scripts/update-blocklist.sh` and committing the result. The app never fetches it.
 - **What gets blocked:**
-  - A request whose host, or any parent domain of it (not a bare TLD), is on the list. `ads.example.com` is blocked by `example.com` or `ads.example.com`.
-  - Only for http, https, ws and wss.
-  - **Never** a main-frame navigation (`RT_MAIN_FRAME`): typing or clicking a listed site still opens it.
+  - A request whose host, or any parent domain of it (not a bare TLD), is on the list, if its rule covers the request's type and page (see the line format above), unless the host or a parent domain is an exception. `ads.example.com` is blocked by `example.com` or `ads.example.com`.
+  - Only for http and https. (The handler also checks ws and wss, but CEF 158 doesn't pass WebSocket handshakes to it, so WebSockets are never blocked; the smoke fixture proves it.)
+  - **Never** a main-frame navigation (`RT_MAIN_FRAME`, or its `RT_NAVIGATION_PRELOAD_MAIN_FRAME` request): typing or clicking a listed site still opens it.
   - **Never** a download.
   - Sub-frames (ad iframes), scripts, images, XHR/fetch, pings, workers and service-worker requests are all blocked. The context handler sees every request of the profile, including requests with no browser.
 - **Turning it off:**
   - **Everywhere:** app menu › "Block Ads and Trackers" (checked by default). Setting `contentBlocking.enabled` (`"true"`/`"false"`).
   - **For one site:** "Allow Ads on <site>" / "Block Ads on <site>" in the Bookmarks menu (renamed later if a Site menu appears) and in the command bar. Setting `contentBlocking.allowedSites`, a JSON array of site keys.
   - **The site key** is the top page's host, lowercased, without a leading `www.`. `https://www.example.com/a` → `example.com`. `file:` and other host-less pages have no site key and can't be allowed.
-  - The engine decides with the **top page's** site, `browser->GetMainFrame()->GetURL()`. CEF allows that on any browser-process thread (`cef_browser.h`, `cef_frame.h`). For requests with no browser (service workers), the `request_initiator` origin is used.
-  - Changing either setting reloads the selected tab, so the change shows at once. Other tabs pick it up on their next load.
+  - The engine decides with the **top page's** site. For the main frame's own requests that is `request_initiator`, the requesting document's origin (current even before the new page's commit reaches the UI thread); for other frames' requests, `browser->GetMainFrame()->GetURL()` (CEF allows that on any browser-process thread: `cef_browser.h`, `cef_frame.h`). For requests with no browser (service workers), the `request_initiator` origin is used. The site key is punycode, like GURL's host.
+  - Changing either setting reloads the selected tab, so the change shows at once. A change applies to every tab's next request.
   - Both settings apply to every profile (like the search engine).
 - **The shield:**
-  - `UBTab.blockedCount` counts the requests the engine cancelled for that tab's browser since its last main-frame commit.
-  - The engine posts each count to the main thread by browser id. `UBEngine` finds the tab in its open-tab registry.
+  - `UBTab.blockedCount` counts the requests the engine cancelled for that tab's browser since its address last changed (a `history.pushState` resets it too; accepted).
+  - The engine posts each count to the main thread with the browser id and the site key it decided for. `UBEngine` finds the tab in its open-tab registry; the tab drops a count whose site key isn't its current address's. The tab tells its delegate at most once per run-loop turn.
   - The address pill shows `shield.lefthalf.filled` and the count when it's above 0. Its tooltip reads "N ads and trackers blocked on this page".
 - **Smoke test hosts:**
-  - In a smoke run only, `USUN_SMOKE_BLOCK_HOSTS` (comma-separated) adds hosts to the list, because the bundled list can't contain test hosts.
-  - The `blocking` scenario loads `tests/Fixtures/blocking.html`. It requests two blocked hosts (one exact, one a subdomain) and one allowed host, all under `.test` (they never resolve). The run checks `blockedCount == 2`.
+  - In a smoke run only, `USUN_SMOKE_BLOCK_HOSTS` (`;`-separated list lines) adds rules to the list, because the bundled list can't contain test hosts.
+  - The `blocking` scenario loads `tests/Fixtures/blocking.html`, all under `.test` (they never resolve): images from a listed host, its subdomain and an `$image` host (blocked); from an unlisted host, a `$ping` host and an `@@` subdomain of a listed host (not blocked); and a WebSocket to a listed host (not seen by the blocker). The run checks `blockedCount == 3`.
 - **Release build:**
   - `CONFIG ?= Debug` in the Makefile; the app path follows it (`build/DerivedData/Build/Products/$(CONFIG)/…`).
   - `make release` = `make build CONFIG=Release`.
@@ -988,12 +989,12 @@ fi
   - Ad and tracker blocking: Tasks 3–7.
   - Preloading and tab sleeping: dropped and moved, with reasons (Decisions, Task 8 Step 4).
 - **Principles (spec §2):** no automatic connections, because the list is bundled. No telemetry: counts stay in memory, per tab.
-- **Thread safety:** `UBBlocker` locks every access, and its host set is immutable and shared. Counts go to the main thread with `dispatch_async`. `browser->GetMainFrame()->GetURL()` is allowed on the IO thread (`cef_browser.h` line 57, `cef_frame.h` line 54).
+- **Thread safety:** `UBBlocker` locks every access, and its list is immutable and shared. Counts go to the main thread with `dispatch_async`. `browser->GetMainFrame()->GetURL()` is allowed on the IO thread (`cef_browser.h` line 57, `cef_frame.h` line 54).
 - **Names used across tasks:**
-  - Core: `ContentBlocking.siteKey(forURL:)`, `ContentBlocking.hosts(fromBlocklist:)`.
+  - Core: `ContentBlocking.siteKey(forURL:)` (`hosts(fromBlocklist:)` was removed after review: parsing lives in C++).
   - App: `ContentBlockingSettings.shared.{load,isEnabled,setEnabled,isAllowed,setAllowed,model}`.
   - Engine:
-    - `UBContentBlocking.{setBlockedHosts,enabled,setAllowedSites}`;
-    - `UBTab.blockedCount`, `browserIdentifier`, `requestWasBlocked`;
-    - `+[UBEngine requestBlockedForBrowserID:]`.
+    - `UBContentBlocking.{loadListAtPath:extraLines:,enabled,setAllowedSites}`;
+    - `UBTab.blockedCount`, `browserIdentifier`, `requestWasBlocked:`;
+    - `+[UBEngine requestBlockedForBrowserID:siteKey:]`.
   - Smoke: `SmokeConfig.hold`, `.bench`, `.blocking`, `USUN_SMOKE_BLOCK_HOSTS`, `USUN_SMOKE_HOLD`.

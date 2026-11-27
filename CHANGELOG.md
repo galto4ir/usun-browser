@@ -11,11 +11,13 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - `scripts/bench.sh` measures launch to first page, opening 20 tabs and memory with
   throwaway data; results are in `docs/benchmarks.md`.
 - Ad and tracker blocking, on by default for every Profile. The list (about 94,000 hosts
-  from EasyList and EasyPrivacy, plus four Google ad hosts in `extra-hosts.txt`) is bundled
-  and never downloaded. Pages you open always load. A shield in the address shows the
-  count of blocked requests.
+  from EasyList and EasyPrivacy, with their request-type and third-party limits and host
+  exceptions, plus four Google ad hosts in `extra-hosts.txt`) is bundled and never
+  downloaded; it loads off the main thread at launch. Pages you open always load. A shield
+  in the address shows the count of blocked requests since the address last changed.
 - App menu › Block Ads and Trackers turns blocking off everywhere; Bookmarks › Allow Ads
-  on <site> (and the command bar command) allows one site.
+  on <site> (and the command bar command) allows one site. A change applies to every
+  tab's next request.
 - Measured on an M3 Pro: Release launch 216 ms, 20 tabs 609 ms, 2935 MB; Debug launch
   217 ms, 20 tabs 608 ms, 2931 MB (memory counts shared pages more than once).
 
@@ -23,10 +25,13 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - The first blocklist extraction missed Google Analytics, googlesyndication.com and
   doubleclick.net; the list now keeps every host rule limited to request types and
   third-party, and adds the large Google ad hosts EasyList blocks only by path.
+- Blocking now follows EasyList's request-type, third-party and exception rules, so sites
+  like SoundCloud, otto.de, sentry.io and PayPal checkout aren't broken.
 
 **Tests**
 - New end-to-end smoke run `blocking`: listed hosts and their subdomains are blocked and
-  counted, others are not. Unit tests: 176.
+  counted, within their rule's request types and except `@@` hosts; others are not.
+  Unit tests: 177.
 
 ### Plan 3: command bar, history and bookmarks (2026-11-27)
 

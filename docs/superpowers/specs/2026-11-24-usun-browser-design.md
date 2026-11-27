@@ -192,12 +192,18 @@ Note: the two-finger swipe on the **page** is Back/Forward, and the two-finger s
 - All UI strings live in one localization table, and import messages and error pages are translated too.
 
 ### 6.8 Ad and tracker blocking
-- On by default, for every Profile. A request to a listed host (or any of its subdomains) is cancelled before it is sent.
-- The list is bundled with the app and never downloaded. It holds about 94,000 hosts taken from EasyList and EasyPrivacy: only host rules with no options, or options that name just request types and third-party (not `$domain=`, negations, `popup`, `document` or `redirect`). `App/Resources/Blocklist/extra-hosts.txt` (MIT) adds four large Google ad hosts that EasyList blocks only by path.
-- Main-frame navigations are never blocked, so a page you open always loads.
-- A shield in the address shows how many requests were blocked on the current page.
-- It can be turned off everywhere (app menu › Block Ads and Trackers) or allowed for one site (Bookmarks › Allow Ads on the site, or the command bar command).
-- EasyList and EasyPrivacy are licensed CC BY-SA 3.0; the app credits them in the README and keeps the licence with the list.
+- On by default, for every Profile. A sub-resource request to a listed host (or any of its subdomains) is cancelled before it is sent, if the host's rule covers it.
+- The list is bundled with the app and never downloaded. It holds about 94,000 hosts taken from EasyList and EasyPrivacy, keeping their semantics:
+  - only rules that name a whole host (`||host^`) with no options, or options that name just request types and third-party (not `$domain=`, negations, `popup`, `document` or `redirect`);
+  - **request-type limits:** a rule like `soundcloud.com $ping` blocks only pings to that host, so the site itself still works;
+  - **third-party limits:** a rule like `sentry.io $third-party` blocks the host only on other sites' pages, never on its own site or its subdomains;
+  - **exceptions:** EasyList's host exceptions (`@@||host…` without `$domain=`) are never blocked, nor are their subdomains;
+  - `App/Resources/Blocklist/extra-hosts.txt` (MIT) adds four large Google ad hosts that EasyList blocks only by path, with no limits.
+- The list is read and parsed off the main thread at launch; requests that start while it loads wait for it (about 100 ms), so launch isn't slowed and the first page is still blocked.
+- Main-frame navigations are never blocked, so a page you open always loads. WebSockets aren't blocked either: CEF 158 doesn't pass their handshakes to the request handler.
+- A shield in the address shows how many requests were blocked on the current page (since its address last changed).
+- It can be turned off everywhere (app menu › Block Ads and Trackers) or allowed for one site (Bookmarks › Allow Ads on the site, or the command bar command). A change applies to every tab's next request; the selected tab reloads so it shows at once.
+- EasyList and EasyPrivacy are licensed CC BY-SA 3.0; the combined list is distributed under CC BY-SA 3.0, and the app credits them in the README and keeps the licence with the list.
 
 ## 7. Import from other browsers
 

@@ -101,7 +101,8 @@ Usun Browser.app (Swift)
   profile's history. The search engine (Google, DuckDuckGo or Brave Search) is in the app menu.
 - Ads and trackers are blocked by default, with no lists downloaded behind your back: about
   94,000 hosts from [EasyList and EasyPrivacy](https://easylist.to) ship inside the app
-  (CC BY-SA 3.0, plus a small MIT list in `App/Resources/Blocklist/extra-hosts.txt`). Pages
+  with their request-type, third-party and exception rules (CC BY-SA 3.0, plus a small MIT
+  list in `App/Resources/Blocklist/extra-hosts.txt`). Pages
   you open always load; a shield in the address counts what was blocked, and you can turn
   blocking off everywhere or allow ads on one site.
 - Chromium's background services that call home are switched off, and the app opens on a
