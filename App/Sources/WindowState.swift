@@ -121,9 +121,10 @@ final class WindowState: ObservableObject {
         onCommandBarRequest?(mode)
     }
 
-    /// A profile with no tabs: one blank tab, with the command bar open on it.
-    func newTabForTyping() {
-        guard newTab() != nil else { return }
+    /// A profile with no tabs: one blank tab, with the command bar open on it when the
+    /// user asked for this profile (not when a deleted profile left the window on it).
+    func newTabForTyping(requestsCommandBar: Bool = true) {
+        guard newTab() != nil, requestsCommandBar else { return }
         requestCommandBar(.editCurrent)
     }
 

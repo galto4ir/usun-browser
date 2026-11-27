@@ -55,9 +55,11 @@ final class WindowSession: ObservableObject {
     /// window). With `tab` (one of that profile's tabs, chosen in the command bar), that tab
     /// is selected if the window has it, or its URL opens as a new tab, before anything
     /// else (no blank tab, and the archiver can't take it). Returns false if the profile's
-    /// context can't be created.
+    /// context can't be created. `requestsCommandBar` is false when the user didn't ask
+    /// for this profile (a deleted profile's windows): an empty profile then gets its blank
+    /// tab without the command bar.
     @discardableResult
-    func switchTo(_ profileID: String, showing tab: TabRecord? = nil) -> Bool {
+    func switchTo(_ profileID: String, showing tab: TabRecord? = nil, requestsCommandBar: Bool = true) -> Bool {
         let previous = current
         guard profileID != previous.profileRecord.id, !previous.isShuttingDown else { return true }
         var created = false
@@ -76,7 +78,7 @@ final class WindowSession: ObservableObject {
         current = next
         onSwitch?(next)
         if created {
-            activate(next, showing: tab)
+            activate(next, showing: tab, requestsCommandBar: requestsCommandBar)
         } else if let tab {
             show(tab, in: next)
         }
@@ -102,7 +104,7 @@ final class WindowSession: ObservableObject {
         if current.profileRecord.id == id {
             let others = profiles.profiles.map(\.id).filter { $0 != id }
             let ordered = others.filter { states[$0] != nil } + others.filter { states[$0] == nil }
-            stillShowsAProfile = ordered.contains { switchTo($0) }
+            stillShowsAProfile = ordered.contains { switchTo($0, requestsCommandBar: false) }
         }
         states.removeValue(forKey: id)?.discard()
         return stillShowsAProfile
@@ -117,14 +119,16 @@ final class WindowSession: ObservableObject {
 
     // MARK: Private
 
-    private func activate(_ state: WindowState, startURL: URL? = nil, showing tab: TabRecord? = nil) {
+    private func activate(
+        _ state: WindowState, startURL: URL? = nil, showing tab: TabRecord? = nil, requestsCommandBar: Bool = true
+    ) {
         state.showInitialTab()
         if let tab {
             show(tab, in: state)
         } else if let startURL {
             state.newTab(url: startURL)
         } else if state.list.isEmpty {
-            state.newTabForTyping()
+            state.newTabForTyping(requestsCommandBar: requestsCommandBar)
         }
         state.startArchiving()
     }
