@@ -39,9 +39,16 @@ struct ImportOptions {
 final class ImportController {
     /// How many cookies are handed to the engine at once; the next batch waits for these.
     static let cookieBatchSize = 50
+    /// How long the engine has to answer a batch of cookies, or the flush, before the
+    /// import gives up on the missing answers and goes on.
+    static let engineTimeout: TimeInterval = 15
+    /// The problem line for those missing answers.
+    static let engineSilentProblem = "Some cookies could not be written (the browser engine did not answer)."
 
     private let profiles: ProfileManager
     private let applicationSupport: URL
+    /// Set by Stop; read between profiles (on the reading queue too) and between batches.
+    private let stopFlag = Flag()
 
     init(profiles: ProfileManager, applicationSupport: URL = ImportController.defaultApplicationSupport) {
         self.profiles = profiles
@@ -109,6 +116,14 @@ final class ImportController {
 
     // MARK: Importing
 
+    /// Stop: the import ends after the current step. What was imported stays; the
+    /// summary says the rest was not imported.
+    func stop() {
+        stopFlag.set()
+    }
+
+    private var isStopped: Bool { stopFlag.isSet }
+
     /// Imports the chosen items. `progress` gets one line per step ("Work: reading
     /// cookies…"), on the main thread. Completion on the main thread with the summary
     /// (cookie counts filled in), one entry per choice, in order.
@@ -131,11 +146,16 @@ final class ImportController {
                 }
             }
             // 2. Read everything, from copies.
-            let readings = Self.read(choices, options: options, keys: keys, root: root) { line in
+            let stopFlag = self.stopFlag
+            let readings = Self.read(
+                choices, options: options, keys: keys, root: root, isStopped: { stopFlag.isSet }
+            ) { line in
                 DispatchQueue.main.async { progress(line) }
             }
             DispatchQueue.main.async {
-                // 3. New profiles with their tabs, bookmarks and history.
+                // 3. New profiles with their tabs, bookmarks and history. Once stopped,
+                // nothing more is saved.
+                if self.isStopped { return completion(ImportSummary(stopped: true)) }
                 progress("Saving…")
                 var summary = Importer(store: self.profiles.store).run(readings.map(\.profile))
                 self.profiles.reload()
@@ -170,14 +190,16 @@ final class ImportController {
         var problems: [String] = []
     }
 
-    /// Builds one ImportedProfile per choice (background queue). A reader that fails
-    /// becomes a problem line for that profile; the rest is still read.
+    /// Builds one ImportedProfile per choice (background queue), until `isStopped`. A
+    /// reader that fails becomes a problem line for that profile; the rest is still read.
     private static func read(
         _ choices: [ImportChoice], options: ImportOptions, keys: [ImportSource: Data], root: URL,
-        progress: (String) -> Void
+        isStopped: () -> Bool, progress: (String) -> Void
     ) -> [Reading] {
         var folders: [String: FolderData] = [:]
-        return choices.map { choice in
+        var readings: [Reading] = []
+        for choice in choices {
+            if isStopped() { break }
             let cacheKey = "\(choice.source.rawValue)/\(choice.profileDirectory)"
             var data: FolderData
             if let cached = folders[cacheKey] {
@@ -190,7 +212,7 @@ final class ImportController {
                 data = read(folder, of: choice, options: options, key: keys[choice.source], progress: progress)
                 folders[cacheKey] = data
             }
-            return Reading(
+            readings.append(Reading(
                 profile: ImportedProfile(
                     name: choice.title, icon: choice.arcSpace?.icon, color: choice.arcSpace?.color,
                     tabs: options.tabs ? choice.arcSpace?.tabs ?? [] : [],
@@ -198,8 +220,9 @@ final class ImportController {
                     savedPasswordCount: data.savedPasswords
                 ),
                 problems: data.problems, undecrypted: data.undecrypted
-            )
+            ))
         }
+        return readings
     }
 
     private static func read(
@@ -255,12 +278,18 @@ final class ImportController {
     // MARK: Cookies into the engine
 
     /// Sets the cookies of the profile at `index` in its new Profile, flushes them to
-    /// disk, then goes on to the next profile; `completion` after the last one.
+    /// disk, then goes on to the next profile; `completion` after the last one, or once
+    /// stopped (the summary then says so).
     private func writeCookies(
         from index: Int, cookies: [[ImportedCookie]], summary: ImportSummary,
         progress: @escaping (String) -> Void, completion: @escaping (ImportSummary) -> Void
     ) {
         guard index < summary.profiles.count else { return completion(summary) }
+        if isStopped {
+            var summary = summary
+            summary.stopped = true
+            return completion(summary)
+        }
         let entry = summary.profiles[index]
         let list = cookies[index]
         let next: (ImportSummary) -> Void = { summary in
@@ -276,40 +305,84 @@ final class ImportController {
             return next(summary)
         }
         progress("\(entry.name): importing \(Self.counted(list.count, "cookie"))…")
-        setCookies(list, from: 0, imported: 0, in: context) { imported in
-            context.flushCookies {
+        setCookies(list, from: 0, result: CookieResult(), in: context) { result in
+            Self.withTimeout({ done in context.flushCookies(completion: done) }) { flushTimedOut in
                 var summary = summary
-                summary.profiles[index].cookiesImported = imported
-                let refused = list.count - imported
+                summary.profiles[index].cookiesImported = result.imported
+                // Cookies not handed over because the import was stopped are not "refused".
+                let refused = result.attempted - result.imported - result.unanswered
                 if refused > 0 {
                     summary.profiles[index].problems.append(
                         "\(Self.counted(refused, "cookie")) \(refused == 1 ? "was" : "were") not accepted and left out."
                     )
                 }
+                if result.unanswered > 0 || flushTimedOut {
+                    summary.profiles[index].problems.append(Self.engineSilentProblem)
+                }
+                // Stopped before all of them were handed over.
+                if result.attempted < list.count { summary.stopped = true }
                 next(summary)
             }
         }
     }
 
+    /// How a profile's cookies went: how many were handed to the engine, accepted, and
+    /// not answered in time (counted as failed).
+    private struct CookieResult {
+        var attempted = 0
+        var imported = 0
+        var unanswered = 0
+    }
+
     /// Sets `cookies[start...]` a batch at a time: the next batch starts when every cookie
-    /// of this one has been answered. `completion` gets how many were accepted in all.
+    /// of this one has been answered, or after `engineTimeout` (the missing answers then
+    /// count as failed). Ends early once stopped.
     private func setCookies(
-        _ cookies: [ImportedCookie], from start: Int, imported: Int, in context: UBProfileContext,
-        completion: @escaping (Int) -> Void
+        _ cookies: [ImportedCookie], from start: Int, result: CookieResult, in context: UBProfileContext,
+        completion: @escaping (CookieResult) -> Void
     ) {
         let end = min(start + Self.cookieBatchSize, cookies.count)
-        guard start < end else { return completion(imported) }
-        var imported = imported
-        var pending = end - start
-        for cookie in cookies[start..<end] {
-            context.setCookie(Self.engineCookie(cookie), forURL: Self.url(for: cookie)) { success in
-                if success { imported += 1 }
-                pending -= 1
-                if pending == 0 {
-                    self.setCookies(cookies, from: end, imported: imported, in: context, completion: completion)
+        guard start < end, !isStopped else { return completion(result) }
+        // Shared by this batch's answers; answers after the timeout are ignored.
+        final class Batch {
+            var pending: Int
+            var accepted = 0
+            init(pending: Int) { self.pending = pending }
+        }
+        let batch = Batch(pending: end - start)
+        Self.withTimeout({ done in
+            for cookie in cookies[start..<end] {
+                context.setCookie(Self.engineCookie(cookie), forURL: Self.url(for: cookie)) { success in
+                    guard batch.pending > 0 else { return }
+                    if success { batch.accepted += 1 }
+                    batch.pending -= 1
+                    if batch.pending == 0 { done() }
                 }
             }
+        }) { _ in
+            var result = result
+            result.attempted += end - start
+            result.imported += batch.accepted
+            result.unanswered += batch.pending
+            batch.pending = 0
+            self.setCookies(cookies, from: end, result: result, in: context, completion: completion)
         }
+    }
+
+    /// Runs `body`, which calls its `done` when the engine has answered; `completion`
+    /// runs once (main thread): when `done` is first called, or after `engineTimeout`
+    /// with `timedOut` true.
+    private static func withTimeout(
+        _ body: (_ done: @escaping () -> Void) -> Void, completion: @escaping (_ timedOut: Bool) -> Void
+    ) {
+        var finished = false
+        let finish: (Bool) -> Void = { timedOut in
+            guard !finished else { return }
+            finished = true
+            completion(timedOut)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + engineTimeout) { finish(true) }
+        body { finish(false) }
     }
 
     /// The URL a cookie is set for: https or http (by its Secure flag), its host without
@@ -372,6 +445,24 @@ final class ImportController {
     /// only, the copy deleted afterwards). The browser's own file is never opened.
     private static func readCopy(of file: URL) throws -> Data {
         try ImportFiles.withCopy(of: file) { try Data(contentsOf: $0) }
+    }
+
+    /// A flag set once, read from any thread.
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+
+        var isSet: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+
+        func set() {
+            lock.lock()
+            value = true
+            lock.unlock()
+        }
     }
 
     /// An error in words: the system's own sentence for a file error ("The file “History”

@@ -18,6 +18,8 @@ final class ImportSheetModel: ObservableObject {
     @Published private(set) var progress = ""
     /// Chosen browsers that were running when Import was clicked: they must be quit first.
     @Published private(set) var running: [String] = []
+    /// Stop was clicked: the import ends after its current step.
+    @Published private(set) var isStopping = false
 
     private let controller: ImportController
 
@@ -50,9 +52,20 @@ final class ImportSheetModel: ObservableObject {
         progress = "Reading…"
         controller.run(
             chosen, options: options,
-            progress: { [weak self] line in self?.progress = line },
+            progress: { [weak self] line in
+                guard let self, !self.isStopping else { return }
+                self.progress = line
+            },
             completion: { [weak self] summary in self?.phase = .summary(summary) }
         )
+    }
+
+    /// Stop: the import ends after the current step; what was imported stays.
+    func stop() {
+        guard case .importing = phase, !isStopping else { return }
+        isStopping = true
+        progress = "Stopping…"
+        controller.stop()
     }
 
     /// The choice was changed: the "quit first" message no longer describes it.
@@ -196,6 +209,13 @@ struct ImportSheet: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
             Spacer()
+            HStack {
+                Spacer()
+                Button("Stop") { model.stop() }
+                    .font(Theme.ui(13))
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(model.isStopping)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -228,6 +248,10 @@ struct ImportSheet: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04)))
 
             VStack(alignment: .leading, spacing: 6) {
+                if summary.stopped {
+                    Text("Stopped: the rest was not imported.")
+                        .foregroundColor(Theme.foreground)
+                }
                 if passwords > 0 {
                     Text("\(ImportController.counted(passwords, "saved password")) \(passwords == 1 ? "was" : "were") found "
                         + "and not imported (use a password manager's own import).")

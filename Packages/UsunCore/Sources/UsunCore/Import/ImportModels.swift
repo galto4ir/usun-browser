@@ -151,8 +151,11 @@ public struct ImportSummary: Equatable, Sendable {
     }
 
     public var profiles: [Profile]
+    /// The user stopped the import: what is in `profiles` was imported, the rest was not.
+    public var stopped: Bool
 
-    public init(profiles: [Profile] = []) {
+    public init(profiles: [Profile] = [], stopped: Bool = false) {
         self.profiles = profiles
+        self.stopped = stopped
     }
 }
