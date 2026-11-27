@@ -440,12 +440,24 @@ final class WindowState: ObservableObject {
         }
     }
 
-    /// History › Clear History… (after the window asked): forgets this profile's history.
+    /// History › Clear History… (after the window asked): forgets this profile's history
+    /// and its saved site icons (they would show where it has been), then saves again the
+    /// icons of the tabs open in this window, so the sidebar keeps them.
     func clearHistory() {
         do {
             try history?.clear(profileID: profileRecord.id)
         } catch {
             NSLog("Usun: could not clear the history: %@", "\(error)")
+            return
+        }
+        guard let favicons else { return }
+        do {
+            try favicons.removeProfile(profileRecord.id)
+        } catch {
+            NSLog("Usun: could not remove the site icons: %@", "\(error)")
+        }
+        for model in models.values {
+            model.saveShownFavicon()
         }
     }
 

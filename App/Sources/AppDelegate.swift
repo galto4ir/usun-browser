@@ -66,6 +66,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } catch {
             NSLog("Usun: could not prune the history: %@", "\(error)")
         }
+        // Site icons must not outlive the history: keep only those of pages still in a
+        // profile's history or open in its tabs.
+        for profile in profiles.profiles {
+            do {
+                let hosts = try opened.store.siteIconHosts(profileID: profile.id)
+                try profiles.favicons.removeIcons(keepingHosts: hosts, profileID: profile.id)
+            } catch {
+                NSLog("Usun: could not remove old site icons: %@", "\(error)")
+            }
+        }
         // Copies of another browser's files left by an import that was killed.
         ImportFiles.removeStaleCopies()
         // Folders of profiles deleted last time (Chromium had them open then).

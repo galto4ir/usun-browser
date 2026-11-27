@@ -417,6 +417,16 @@ public final class BrowserStore {
             """, [.text(profileID)]), Self.tab)
     }
 
+    /// The hosts whose site icons the profile still needs (`FaviconCache.host`): those of
+    /// its history and of its open tabs (favorites, Pinned, Today). Archived tabs don't count.
+    public func siteIconHosts(profileID: String) throws -> Set<String> {
+        let rows = try database.query("""
+            SELECT url FROM history WHERE profile_id = ?
+            UNION SELECT url FROM tabs WHERE profile_id = ? AND section != 'archived'
+            """, [.text(profileID), .text(profileID)])
+        return Set(rows.compactMap { $0.text("url").flatMap(FaviconCache.host(of:)) })
+    }
+
     /// The profile's Pinned folders, parents before their children.
     public func folders(profileID: String) throws -> [FolderRecord] {
         let all = Self.decode(try database.query(

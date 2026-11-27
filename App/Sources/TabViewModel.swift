@@ -108,6 +108,12 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         }
     }
 
+    /// Saves the icon the tab shows (live or saved) again, for its host: after History ›
+    /// Clear History removed the profile's saved icons, open tabs keep theirs.
+    func saveShownFavicon() {
+        if let favicon { saveFavicon(favicon) }
+    }
+
     /// `image` as PNG data, scaled down to at most 64 × 64 pixels.
     static func pngData(_ image: NSImage) -> Data? {
         let pixels = image.representations.map { max($0.pixelsWide, $0.pixelsHigh) }.max() ?? 0

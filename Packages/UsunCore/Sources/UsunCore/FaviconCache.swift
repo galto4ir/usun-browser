@@ -46,15 +46,37 @@ public struct FaviconCache: Sendable {
         try FileManager.default.removeItem(at: folder)
     }
 
+    /// Removes the profile's icons whose host is not in `hosts` (any case), and returns how
+    /// many it removed. Only icon files (`<sha256>.png`) are touched. A profile without
+    /// icons, or an invalid profile id, removes nothing.
+    @discardableResult
+    public func removeIcons(keepingHosts hosts: Set<String>, profileID: String) throws -> Int {
+        guard AppPaths.isValidProfileID(profileID) else { return 0 }
+        let folder = root.appendingPathComponent(profileID, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: folder.path) else { return 0 }
+        let kept = Set(hosts.map { Self.fileName(forHost: $0.lowercased()) })
+        var removed = 0
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        where name.hasSuffix(".png") && name.count == 64 + 4 && !kept.contains(name) {
+            try FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+            removed += 1
+        }
+        return removed
+    }
+
     /// Where `url`'s icon is kept, or nil for a URL without an http or https host or an
     /// invalid profile id.
     func fileURL(forURL url: String, profileID: String) -> URL? {
         guard AppPaths.isValidProfileID(profileID), let host = Self.host(of: url) else { return nil }
-        let digest = SHA256.hash(data: Data(host.utf8)).map { String(format: "%02x", $0) }.joined()
-        return root.appendingPathComponent(profileID, isDirectory: true).appendingPathComponent(digest + ".png")
+        return root.appendingPathComponent(profileID, isDirectory: true).appendingPathComponent(Self.fileName(forHost: host))
     }
 
-    static func host(of url: String) -> String? {
+    static func fileName(forHost host: String) -> String {
+        SHA256.hash(data: Data(host.utf8)).map { String(format: "%02x", $0) }.joined() + ".png"
+    }
+
+    /// The host an icon is kept under: `url`'s, lowercased, for http and https URLs only.
+    public static func host(of url: String) -> String? {
         guard let components = URLComponents(string: url),
               let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = components.host, !host.isEmpty else { return nil }

@@ -85,6 +85,32 @@ final class FaviconCacheTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.path))
     }
 
+    func testRemoveIconsKeepsOnlyTheGivenHostsOfThatProfile() throws {
+        let (cache, root) = try makeCache()
+        for url in ["https://kept.example/", "https://gone.example/a", "https://www.kept.example/"] {
+            try cache.store(png, forURL: url, profileID: "personal")
+        }
+        try cache.store(png, forURL: "https://gone.example/", profileID: "p-0000work")
+        let stray = root.appendingPathComponent("personal").appendingPathComponent("notes.txt")
+        try Data("not an icon".utf8).write(to: stray)
+
+        let removed = try cache.removeIcons(keepingHosts: ["kept.example", "KEPT.example"], profileID: "personal")
+        XCTAssertEqual(removed, 2)
+        XCTAssertEqual(cache.pngData(forURL: "https://kept.example/x", profileID: "personal"), png)
+        XCTAssertNil(cache.pngData(forURL: "https://gone.example/", profileID: "personal"))
+        XCTAssertNil(cache.pngData(forURL: "https://www.kept.example/", profileID: "personal"), "www. is another host")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stray.path), "only icon files are removed")
+        XCTAssertEqual(cache.pngData(forURL: "https://gone.example/", profileID: "p-0000work"), png, "per profile")
+
+        XCTAssertEqual(try cache.removeIcons(keepingHosts: [], profileID: "p-0000none"), 0, "no folder is fine")
+        XCTAssertEqual(try cache.removeIcons(keepingHosts: [], profileID: "../escape"), 0)
+    }
+
+    func testHostOfAURL() {
+        XCTAssertEqual(FaviconCache.host(of: "https://Example.COM:8080/a?b"), "example.com")
+        XCTAssertNil(FaviconCache.host(of: "file:///etc/hosts"))
+    }
+
     func testNonHTTPURLsAreIgnored() throws {
         let (cache, root) = try makeCache()
         for url in ["file:///etc/hosts", "about:blank", "data:image/png;base64,AAAA", "chrome://settings", "", "not a url",

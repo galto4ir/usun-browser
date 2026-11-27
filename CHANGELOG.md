@@ -88,6 +88,12 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   transaction (`BrowserStore.archive(_:keepingOpen:folders:profileID:)`): before, a
   folder made since the last save made the archive fail.
 
+**Fixed**
+- Site icons no longer outlive the history: Clear History… also removes the Profile's
+  saved site icons (the icons of the window's open tabs are saved again), and at launch,
+  after old history is pruned, icons of sites in neither the history nor an open tab are
+  removed.
+
 **Tests**
 - Smoke: the profiles run makes its second Profile light and checks the window's
   appearance before and after the switch, and after the relaunch.
