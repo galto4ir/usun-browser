@@ -35,6 +35,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)devToolsClosed:(UBDevToolsClient*)client;
 /// From UBDevToolsClient: the frontend stored a new dock state (its own Dock side menu).
 - (void)devToolsFrontendChoseDock:(UBDevToolsDock)dock;
+/// The browser's CEF identifier (0 before the browser exists).
+- (int)browserIdentifier;
+/// From UBEngine: the content blocker cancelled one of this page's requests.
+- (void)requestWasBlocked;
 @end
 
 NS_ASSUME_NONNULL_END

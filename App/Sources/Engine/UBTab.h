@@ -77,6 +77,9 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 @property(nonatomic, readonly, nullable) NSImage* favicon;
 /// YES after the renderer crashed, until the next reload or navigation.
 @property(nonatomic, readonly) BOOL isCrashed;
+/// Requests the ad and tracker blocker cancelled on this page (since the last main-frame
+/// commit).
+@property(nonatomic, readonly) NSInteger blockedCount;
 
 /// loadURL, goBack and goForward also clear `isCrashed`: the page loads in a new renderer.
 - (void)loadURL:(NSString*)url;

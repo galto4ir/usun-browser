@@ -78,6 +78,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   UBDevToolsDock _devToolsDock;
   NSString* _pendingURL;
   NSString* _faviconURL;  // icon being shown or downloaded
+  NSInteger _blockedCount;  // requests blocked since the last main-frame commit
   BOOL _closing;
 }
 
@@ -499,6 +500,20 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   if ([delegate respondsToSelector:@selector(tab:didCommitURL:)]) {
     [delegate tab:self didCommitURL:_url];
   }
+  _blockedCount = 0;
+  [self stateChanged];
+}
+
+- (NSInteger)blockedCount {
+  return _blockedCount;
+}
+
+- (int)browserIdentifier {
+  return _browser ? _browser->GetIdentifier() : 0;
+}
+
+- (void)requestWasBlocked {
+  _blockedCount += 1;
   [self stateChanged];
 }
 

@@ -1,4 +1,5 @@
 #import "UBApplication.h"
+#import "UBContentBlocking.h"
 #import "UBCookie.h"
 #import "UBEngine.h"
 #import "UBProfileContext.h"

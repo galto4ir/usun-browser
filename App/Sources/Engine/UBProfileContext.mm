@@ -1,9 +1,16 @@
 #import "UBProfileContext+Internal.h"
 
 #import "UBCookie.h"
+#import "UBEngine+Internal.h"
 #import "UBStrings.h"
 
+#include <algorithm>
+#include <cctype>
+#include <string>
+
+#include "UBBlocker.h"
 #include "include/cef_cookie.h"
+#include "include/cef_parser.h"
 #include "include/cef_request_context_handler.h"
 
 namespace {
@@ -110,6 +117,54 @@ class UBCookieVisitor : public CefCookieVisitor {
   IMPLEMENT_REFCOUNTING(UBCookieVisitor);
 };
 
+/// Cancels ad and tracker requests (UBBlocker) for every browser of the profile, and for
+/// its service workers. Runs on the IO thread. Main-frame navigations and downloads are
+/// never blocked.
+class UBContentBlockingHandler : public CefRequestContextHandler {
+ public:
+  UBContentBlockingHandler() = default;
+  UBContentBlockingHandler(const UBContentBlockingHandler&) = delete;
+  UBContentBlockingHandler& operator=(const UBContentBlockingHandler&) = delete;
+
+  CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
+      CefRefPtr<CefBrowser> browser,
+      CefRefPtr<CefFrame> frame,
+      CefRefPtr<CefRequest> request,
+      bool is_navigation,
+      bool is_download,
+      const CefString& request_initiator,
+      bool& disable_default_handling) override {
+    if (is_download || request->GetResourceType() == RT_MAIN_FRAME) {
+      return nullptr;
+    }
+    CefURLParts parts;
+    if (!CefParseURL(request->GetURL(), parts)) {
+      return nullptr;
+    }
+    const std::string scheme = CefString(&parts.scheme).ToString();
+    if (scheme != "http" && scheme != "https" && scheme != "ws" && scheme != "wss") {
+      return nullptr;
+    }
+    std::string host = CefString(&parts.host).ToString();
+    std::transform(host.begin(), host.end(), host.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    CefRefPtr<CefFrame> top = browser ? browser->GetMainFrame() : nullptr;
+    const std::string site = top ? top->GetURL().ToString() : request_initiator.ToString();
+    if (!UBBlocker::Shared().ShouldBlock(host, site)) {
+      return nullptr;
+    }
+    disable_default_handling = true;  // no handler: the request is cancelled
+    if (browser) {
+      const int browser_id = browser->GetIdentifier();
+      OnMain(^{ [UBEngine requestBlockedForBrowserID:browser_id]; });
+    }
+    return nullptr;
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(UBContentBlockingHandler);
+};
+
 }  // namespace
 
 @implementation UBProfileContext {
@@ -128,7 +183,7 @@ class UBCookieVisitor : public CefCookieVisitor {
   CefRequestContextSettings settings;
   CefString(&settings.cache_path) = cachePath.UTF8String;
   settings.persist_session_cookies = true;
-  _requestContext = CefRequestContext::CreateContext(settings, nullptr);
+  _requestContext = CefRequestContext::CreateContext(settings, new UBContentBlockingHandler());
   if (!_requestContext) {
     return nil;
   }
