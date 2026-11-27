@@ -103,6 +103,9 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   from the saved Profile, so renaming the Profile or changing its icon while the editor
   is open saves only that; the theme is saved when the editor closes, and also when its
   window closes or the app quits with it open.
+- The command bar shows another Profile's tabs with that Profile's icon as drawn
+  elsewhere: its emoji, its SF Symbol, or its name's first letter (before, a symbol icon
+  showed as the text "symbol:…" and a letter icon as nothing).
 
 **Tests**
 - Smoke: the profiles run makes its second Profile light and checks the window's

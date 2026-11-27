@@ -102,7 +102,7 @@ final class CommandBarModel: ObservableObject {
                                           title: tab.displayTitle, subtitle: address, badge: "Switch to Tab")
             }
             let profile = session.profiles.profile(tab.profileID)
-            return CommandBarRowLabel(icon: .emoji(profile?.icon ?? "•"), title: tab.displayTitle,
+            return CommandBarRowLabel(icon: profile.map(Self.icon(of:)) ?? .emoji("•"), title: tab.displayTitle,
                                       subtitle: address, badge: profile?.name ?? "Other Profile")
         case .archivedTab(let tab):
             return CommandBarRowLabel(icon: .symbol("archivebox"), title: tab.displayTitle,
@@ -164,6 +164,18 @@ final class CommandBarModel: ObservableObject {
         return session.profiles.profiles.filter { $0.id != currentID }.flatMap { profile -> [TabRecord] in
             if let state = session.states[profile.id] { return state.list.all }
             return (try? session.profiles.store.openTabs(profileID: profile.id)) ?? []
+        }
+    }
+
+    /// A profile's icon as a row icon: its emoji, its SF Symbol, or the first letter of its
+    /// name (drawn as text, like an emoji).
+    static func icon(of profile: ProfileRecord) -> CommandBarRowLabel.Icon {
+        switch ProfileIcon(stored: profile.icon) {
+        case .emoji(let emoji): return .emoji(emoji)
+        case .symbol(let name): return .symbol(name)
+        case .letter:
+            let letter = profile.name.trimmingCharacters(in: .whitespaces).prefix(1).uppercased()
+            return .emoji(letter.isEmpty ? "•" : letter)
         }
     }
 

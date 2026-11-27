@@ -20,7 +20,8 @@
 #             docked: every browser closes in time, no helper is left
 #   devtools-dock  DevTools' own Dock side buttons, ⇧⌘D and Open in Separate Window move the
 #             same DevTools (bottom, window, left, window); the app quits with the window open
-#   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab
+#   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab;
+#             other profiles' tabs show their profile's emoji, symbol or letter
 #   blocking  requests to listed hosts (and their subdomains) are cancelled and counted, within
 #             their rule's request types and except @@ hosts; others are not
 #   import   a fake Arc install (scripts/make-import-fixture.py; never the real browsers or the

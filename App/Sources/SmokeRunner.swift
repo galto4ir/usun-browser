@@ -115,6 +115,21 @@ final class SmokeRunner {
         }
     }
 
+    /// command-bar: another profile's tab shows that profile's icon as the Profile bar
+    /// does: its emoji, its SF Symbol (never "symbol:…" as text), or its name's first letter.
+    private func commandBarIconProblem() -> String? {
+        let record = { (icon: String) in ProfileRecord(id: "p-00000cmd", name: "work", icon: icon, color: "#6366ff", position: 9) }
+        let shown = ["💼", "symbol:star.fill", ""].map { icon -> String in
+            switch CommandBarModel.icon(of: record(icon)) {
+            case .emoji(let text): return "emoji " + text
+            case .symbol(let name): return "symbol " + name
+            case .favicon: return "favicon"
+            }
+        }
+        let expected = ["emoji 💼", "symbol star.fill", "emoji W"]
+        return shown == expected ? nil : "other profiles' icons show as \(shown), not \(expected)"
+    }
+
     /// devtools: DevTools open docked right of the page without adding a tab. They leave
     /// the window with their tab: a second tab shows instead (and gets DevTools of its own),
     /// and they come back when their tab is selected again. Closing the second tab closes
@@ -240,6 +255,7 @@ final class SmokeRunner {
         case 3:
             guard state.list.all.count == 2, selected.id != firstTabID, title == config.expectedTitle else { return }
             guard controller.commandBar == nil else { return fail("the command bar stayed open") }
+            if let problem = commandBarIconProblem() { return fail(problem) }
             finish(ok: true)
             return
         default:
