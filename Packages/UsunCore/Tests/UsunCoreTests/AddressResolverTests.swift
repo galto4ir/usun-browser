@@ -175,6 +175,19 @@ final class AddressResolverTests: XCTestCase {
         XCTAssertEqual(searchQuery(resolver.resolve("hi@usun.dev")), "hi@usun.dev")
     }
 
+    func testCredentialsInAddressAreNeverSearched() {
+        XCTAssertEqual(resolver.resolve("user:pass@example.com")?.absoluteString, "https://user:pass@example.com")
+        XCTAssertEqual(resolver.resolve("admin:pw@192.168.1.1")?.absoluteString, "http://admin:pw@192.168.1.1")
+        XCTAssertEqual(resolver.resolve("admin:pw@localhost:8080/x")?.absoluteString,
+                       "http://admin:pw@localhost:8080/x")
+        XCTAssertEqual(resolver.resolve("a:p@ss@example.com")?.host, "example.com")
+    }
+
+    func testCredentialsWithoutAValidHostAreASearch() {
+        XCTAssertEqual(searchQuery(resolver.resolve("user:pass@node.js")), "user:pass@node.js")
+        XCTAssertEqual(searchQuery(resolver.resolve("user:pass@")), "user:pass@")
+    }
+
     func testIsAddress() {
         XCTAssertTrue(resolver.isAddress("example.com"))
         XCTAssertTrue(resolver.isAddress(" localhost:3000 "))

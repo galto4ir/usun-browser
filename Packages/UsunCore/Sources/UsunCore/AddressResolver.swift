@@ -7,6 +7,8 @@ import Foundation
 /// - `[IPv6]`, localhost, IPv4 or `name:port` → http://;
 /// - `host.tld` with a real top-level domain (`TopLevelDomains`) → https://; spaces after
 ///   the host are part of the path;
+/// - `user:pass@` before either of those → the same, with the credentials (never a search:
+///   it would send the password to the search engine);
 /// - anything else → a web search with `searchEngine`.
 public struct AddressResolver: Sendable {
     public var searchEngine: SearchEngine
@@ -70,15 +72,24 @@ public struct AddressResolver: Sendable {
         }
     }
 
-    /// "example.com/a b", "localhost:3000", "[::1]:8080", "intranet:8080/wiki".
+    /// "example.com/a b", "localhost:3000", "[::1]:8080", "intranet:8080/wiki",
+    /// "user:pass@example.com" (credentials are never sent to the search engine; a bare
+    /// "user@example.com" is an email address, a search).
     private static func withoutScheme(_ input: String) -> URL? {
         let end = input.firstIndex(where: { "/?#".contains($0) }) ?? input.endIndex
-        let hostAndPort = String(input[..<end])
-        guard !hostAndPort.isEmpty, !hostAndPort.contains(where: \.isWhitespace), !hostAndPort.contains("@")
-        else { return nil }
+        var hostAndPort = String(input[..<end])
+        guard !hostAndPort.isEmpty, !hostAndPort.contains(where: \.isWhitespace) else { return nil }
+        var userInfo = ""
+        if let at = hostAndPort.lastIndex(of: "@") {
+            guard hostAndPort[..<at].contains(":") else { return nil }
+            userInfo = String(hostAndPort[...at])
+            hostAndPort = String(hostAndPort[hostAndPort.index(after: at)...])
+        }
         let rest = String(input[end...]).replacingOccurrences(of: " ", with: "%20")
         guard !rest.contains(where: \.isWhitespace), let (host, port) = split(hostAndPort) else { return nil }
-        let typed = hostAndPort + rest
+        // An "@" inside the password is escaped: only the last one ends the credentials.
+        let credentials = userInfo.isEmpty ? "" : userInfo.dropLast().replacingOccurrences(of: "@", with: "%40") + "@"
+        let typed = credentials + hostAndPort + rest
         if isIPv6(host) || host.lowercased() == "localhost" || isIPv4(host) || (port != nil && isLabel(host)) {
             return URL(string: "http://" + typed)
         }
