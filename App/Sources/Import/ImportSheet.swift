@@ -42,10 +42,16 @@ final class ImportSheetModel: ObservableObject {
     /// Tabs come from Arc Spaces only.
     var offersTabs: Bool { choices.contains { $0.arcSpace != nil } }
 
+    /// At least one thing is chosen and at least one kind of data is checked.
+    var canStart: Bool {
+        !checked.isEmpty
+            && ((offersTabs && options.tabs) || options.bookmarks || options.history || options.cookies)
+    }
+
     /// Import, and Retry: starts unless a chosen browser is running.
     func start() {
         let chosen = chosen
-        guard !chosen.isEmpty, case .choose = phase else { return }
+        guard !chosen.isEmpty, canStart, case .choose = phase else { return }
         running = controller.runningBrowsers(for: chosen)
         guard running.isEmpty else { return }
         phase = .importing
@@ -159,11 +165,13 @@ struct ImportSheet: View {
             .font(Theme.ui(13))
             .foregroundColor(Theme.foreground)
 
-            Text("To import logins, macOS will ask for access to each browser's “Safe Storage” key. "
-                + "Passwords saved in the browser are not imported.")
-                .font(Theme.ui(12))
-                .foregroundColor(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            if model.options.cookies {
+                Text("To import logins, macOS will ask for access to each browser's “Safe Storage” key. "
+                    + "Passwords saved in the browser are not imported.")
+                    .font(Theme.ui(12))
+                    .foregroundColor(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if !model.running.isEmpty {
                 Text("Quit \(Self.list(model.running)), then try again.")
@@ -181,8 +189,8 @@ struct ImportSheet: View {
                 Button(model.running.isEmpty ? "Import" : "Retry") { model.start() }
                     .buttonStyle(UsunButtonStyle())
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.checked.isEmpty)
-                    .opacity(model.checked.isEmpty ? 0.5 : 1)
+                    .disabled(!model.canStart)
+                    .opacity(model.canStart ? 1 : 0.5)
             }
         }
     }
