@@ -4,6 +4,12 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Fixes (2026-11-27)
+
+- Docked DevTools no longer show an empty gray band between the page and DevTools: they
+  now work as in Chrome. Drag DevTools' own edge to resize them; the size is remembered
+  with DevTools' other settings in the Profile (our own divider and its saved sizes are gone).
+
 ### Plan 3B: performance (2026-11-27)
 
 **New**

@@ -1,8 +1,9 @@
 import AppKit
 import UsunCore
 
-/// Where DevTools open and how big docked DevTools are: one choice for the whole app
-/// (every profile and window), kept in the settings table (`devTools.*` keys).
+/// Where DevTools open: one choice for the whole app (every profile and window), kept in
+/// the settings table (`devTools.*` keys). How big docked DevTools are is DevTools' own
+/// setting (its splitter), kept with its other settings in the profile.
 final class DevToolsSettings {
     static let shared = DevToolsSettings()
 
@@ -21,14 +22,6 @@ final class DevToolsSettings {
         layout.choose(dock)
         UBTab.defaultDevToolsDock = dock.engineDock
         save()
-    }
-
-    /// The user dragged the divider of DevTools docked on `side`. While dragging, only
-    /// the layout follows (`save` false); the store is written on release.
-    func setSize(_ size: Double, for side: DevToolsDock, save: Bool = true) {
-        guard side.isDocked, size > 0 else { return }
-        layout.sizes[side] = size
-        if save { self.save() }
     }
 
     private func save() {
@@ -64,53 +57,34 @@ extension DevToolsDock {
     }
 }
 
-/// A tab's page with its docked DevTools beside or below it, and the divider between
-/// them. Without docked DevTools the page fills it.
+/// A tab's page with its docked DevTools. Docked DevTools cover the whole area, as in
+/// Chrome: they draw their panels on the dock side and leave the rest empty, and the page
+/// lies above them exactly there (`inspectedPageBounds`). DevTools' own splitter resizes
+/// them. Without docked DevTools the page fills the area.
 final class TabContentView: NSView {
     private(set) weak var page: NSView?
     private(set) weak var devTools: NSView?
-    private(set) var dock: DevToolsDock = .right
-    private let divider = DevToolsDivider()
+    /// Where DevTools left room for the page, in their view with a top-left origin; empty
+    /// until they have said so.
+    private var inspectedPageBounds = NSRect.zero
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        divider.onDrag = { [weak self] point in self?.dragDivider(to: point) }
-        divider.onDragEnded = { [weak self] in self?.saveSize() }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not used")
-    }
-
-    /// The DevTools' current size (width or height), clamped to the space there is.
-    private var devToolsSize: Double {
-        let available = dock.isVertical ? bounds.width : bounds.height
-        return DevToolsLayout.clamp(DevToolsSettings.shared.layout.size(for: dock), side: dock,
-                                    available: available - DevToolsDivider.thickness)
-    }
-
-    /// Shows `page` and, if not nil, `devTools` docked on `dock`. Views it showed before
-    /// leave it (only if they are still its own: an undocked DevTools view lives in a
-    /// window of its own by now).
-    func show(page: NSView?, devTools: NSView?, dock: DevToolsDock) {
+    /// Shows `page` and, if DevTools are docked, `devTools` under it. Views it showed
+    /// before leave it (only if they are still its own: an undocked DevTools view lives in
+    /// a window of its own by now).
+    func show(page: NSView?, devTools: NSView?, inspectedPageBounds: NSRect) {
         for old in [self.page, self.devTools] {
             if let old, old !== page, old !== devTools, old.superview === self {
                 old.removeFromSuperview()
             }
         }
         self.page = page
-        self.devTools = dock.isDocked ? devTools : nil
-        self.dock = dock
-        for view in [page, self.devTools].compactMap({ $0 }) where view.superview !== self {
+        self.devTools = devTools
+        self.inspectedPageBounds = inspectedPageBounds
+        for view in [devTools, page].compactMap({ $0 }) where view.superview !== self {
             view.removeFromSuperview()
             view.autoresizingMask = []
-            addSubview(view, positioned: .below, relativeTo: divider)
-        }
-        if self.devTools != nil {
-            if divider.superview !== self { addSubview(divider) }
-        } else {
-            divider.removeFromSuperview()
+            // DevTools go under the page, also when they open after it is shown.
+            addSubview(view, positioned: view === devTools ? .below : .above, relativeTo: nil)
         }
         layoutContent()
     }
@@ -120,85 +94,19 @@ final class TabContentView: NSView {
     }
 
     private func layoutContent() {
-        guard let page else { return }
-        guard let devTools else {
-            page.frame = bounds
-            return
-        }
-        let size = CGFloat(devToolsSize)
-        let line = DevToolsDivider.thickness
-        let grab = DevToolsDivider.grabMargin
-        let (width, height) = (bounds.width, bounds.height)
-        switch dock {
-        case .right:
-            page.frame = NSRect(x: 0, y: 0, width: max(0, width - size - line), height: height)
-            divider.frame = NSRect(x: page.frame.maxX, y: 0, width: line, height: height).insetBy(dx: -grab, dy: 0)
-            devTools.frame = NSRect(x: width - size, y: 0, width: size, height: height)
-        case .left:
-            devTools.frame = NSRect(x: 0, y: 0, width: size, height: height)
-            divider.frame = NSRect(x: size, y: 0, width: line, height: height).insetBy(dx: -grab, dy: 0)
-            page.frame = NSRect(x: size + line, y: 0, width: max(0, width - size - line), height: height)
-        case .bottom, .undocked:
-            devTools.frame = NSRect(x: 0, y: 0, width: width, height: size)
-            divider.frame = NSRect(x: 0, y: size, width: width, height: line).insetBy(dx: 0, dy: -grab)
-            page.frame = NSRect(x: 0, y: size + line, width: width, height: max(0, height - size - line))
-        }
-        divider.isVertical = dock.isVertical
+        devTools?.frame = bounds
+        page?.frame = pageFrame
     }
 
-    /// `point` is in this view's coordinates.
-    private func dragDivider(to point: NSPoint) {
-        let requested: Double = switch dock {
-        case .right: bounds.width - point.x
-        case .left: point.x
-        case .bottom, .undocked: point.y
-        }
-        let available = (dock.isVertical ? bounds.width : bounds.height) - DevToolsDivider.thickness
-        pendingSize = DevToolsLayout.clamp(requested, side: dock, available: available)
-        DevToolsSettings.shared.setSize(pendingSize ?? requested, for: dock, save: false)
-        layoutContent()
-    }
-
-    private var pendingSize: Double?
-
-    private func saveSize() {
-        guard let pendingSize else { return }
-        self.pendingSize = nil
-        DevToolsSettings.shared.setSize(pendingSize, for: dock)
-    }
-}
-
-/// The line between the page and docked DevTools; drag it to resize DevTools. Its frame
-/// is a few points wider than the line it draws (over the edges of the page and
-/// DevTools), so it is easy to grab.
-final class DevToolsDivider: NSView {
-    static let thickness: CGFloat = 1
-    static let grabMargin: CGFloat = 3
-
-    var isVertical = true {
-        didSet { if oldValue != isVertical { window?.invalidateCursorRects(for: self) } }
-    }
-    var onDrag: ((NSPoint) -> Void)?
-    var onDragEnded: (() -> Void)?
-
-    override func draw(_ dirtyRect: NSRect) {
-        Theme.nsBorder.setFill()
-        let margin = Self.grabMargin
-        bounds.insetBy(dx: isVertical ? margin : 0, dy: isVertical ? 0 : margin).fill()
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: isVertical ? .resizeLeftRight : .resizeUpDown)
-    }
-
-    override func mouseDown(with event: NSEvent) {}
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let superview else { return }
-        onDrag?(superview.convert(event.locationInWindow, from: nil))
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        onDragEnded?()
+    /// The page's place: the room DevTools left for it (converted to this view's
+    /// bottom-left origin and kept inside it), or the whole area when there are no docked
+    /// DevTools or they have not said yet (they are under the page, so nothing shows).
+    private var pageFrame: NSRect {
+        guard devTools != nil, !inspectedPageBounds.isEmpty else { return bounds }
+        let room = NSRect(x: bounds.minX + inspectedPageBounds.minX,
+                          y: bounds.maxY - inspectedPageBounds.maxY,
+                          width: inspectedPageBounds.width, height: inspectedPageBounds.height)
+        let frame = room.intersection(bounds)
+        return frame.isEmpty ? bounds : frame
     }
 }
