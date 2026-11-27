@@ -9,6 +9,11 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Docked DevTools no longer show an empty gray band between the page and DevTools: they
   now work as in Chrome. Drag DevTools' own edge to resize them; the size is remembered
   with DevTools' other settings in the Profile (our own divider and its saved sizes are gone).
+- The command bar sits in the middle of the window and is larger (720 pt wide, bigger text
+  and rows); results that jump to an open tab show a "Switch to Tab" arrow.
+- Known: H.264 video and AAC audio don't play (the standard Chromium build we embed leaves
+  them out), so many streaming sites show "video could not be loaded". Needs our own
+  Chromium build; not done yet.
 
 ### Plan 3B: performance (2026-11-27)
 
