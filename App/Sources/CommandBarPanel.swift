@@ -56,6 +56,9 @@ final class CommandBarController: NSObject, NSWindowDelegate {
     /// True while the bar has the keyboard.
     var isKey: Bool { panel.isKeyWindow }
 
+    /// True while the bar is on screen.
+    var isShown: Bool { panel.isVisible }
+
     func show() {
         guard let parent, !isClosed else { return }
         fit(rows: model.items.count)

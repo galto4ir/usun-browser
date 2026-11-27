@@ -278,7 +278,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         commandBar?.close()
         // At launch the bar can be asked for before the app is active; activating it later
         // would take the keyboard from the panel and close it (windowDidResignKey).
-        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+        // A smoke run never activates (it stays in the background).
+        if !NSApp.isActive, !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
         let editing = mode == .editCurrent ? state.selected : nil
         let model = CommandBarModel(session: session, editing: editing, commands: availableCommands())
         let bar = CommandBarController(model: model, parent: window)

@@ -4,6 +4,11 @@ import UsunCore
 /// Runs one smoke scenario (see SmokeConfig.Scenario), writes the result, then quits.
 /// It polls every 0.1 s: profile switches replace the WindowState it would observe.
 final class SmokeRunner {
+    /// True when this launch is an automated smoke run (USUN_SMOKE_* set). Such a run stays
+    /// in the background: it never activates the app, so it never takes the screen or the
+    /// keyboard from whoever is working on this Mac.
+    static let isConfigured = SmokeConfig(environment: ProcessInfo.processInfo.environment) != nil
+
     static let firstPageTitle = "Usun Smoke OK"
     static let secondPageName = "tab-two.html"
     static let cookieURL = "https://isolation.usun.test/"
@@ -197,7 +202,12 @@ final class SmokeRunner {
             controller.commandBar?.model.query = "smoke"
         case 2:
             guard let bar = controller.commandBar else { return fail("the command bar closed by itself") }
-            guard bar.isKey else { return }
+            // The run stays in the background, so the bar is shown but never key.
+            guard bar.isShown else { return }
+            // The key bar takes real keystrokes: something typed on this Mac during the run
+            // would change the query ("smoke=" was seen). Set it again in the same turn as
+            // the check and the choice, so nothing can come in between.
+            bar.model.query = "smoke"
             let index = bar.model.items.firstIndex {
                 if case .history(let entry) = $0 { return entry.url == config.url.absoluteString }
                 return false
