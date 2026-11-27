@@ -406,22 +406,27 @@ final class WindowState: ObservableObject {
         model.onWantsViewSource = { [weak self] model in
             self?.viewSource(of: model.id)
         }
-        model.onPageChange = { [weak self] model, isNewPage in
-            self?.recordHistory(model, isNewPage: isNewPage)
+        model.onVisit = { [weak self] _, url in
+            guard let self else { return }
+            let date = now()
+            recordHistory { history, profileID in
+                try history.recordVisit(profileID: profileID, url: url, title: "", at: date)
+            }
+        }
+        model.onTitle = { [weak self] _, url, title in
+            self?.recordHistory { history, profileID in
+                try history.updateTitle(profileID: profileID, url: url, title: title)
+            }
         }
     }
 
-    /// A tab showed a page: a new page is a visit (its title isn't known yet: CEF still
-    /// reports the previous page's for a moment); once the page has loaded, its title.
-    private func recordHistory(_ model: TabViewModel, isNewPage: Bool) {
-        guard let history, !isShuttingDown, let tab = model.tab else { return }
+    /// A tab committed a page (a visit: its title isn't known yet, CEF still reports the
+    /// previous page's for a moment), or the committed page's title changed or finished
+    /// loading.
+    private func recordHistory(_ write: (HistoryStore, String) throws -> Void) {
+        guard let history, !isShuttingDown else { return }
         do {
-            if isNewPage {
-                try history.recordVisit(profileID: profileRecord.id, url: tab.url, title: "", at: now())
-            }
-            if !tab.isLoading {
-                try history.updateTitle(profileID: profileRecord.id, url: tab.url, title: tab.title)
-            }
+            try write(history, profileRecord.id)
         } catch {
             NSLog("Usun: could not save history: %@", "\(error)")
         }

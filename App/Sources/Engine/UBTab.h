@@ -48,6 +48,11 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// ⇧⌘D). The tab has moved them already (tabDevToolsDidChange: follows); remember the
 /// choice for the next time DevTools opens.
 - (void)tab:(UBTab*)tab devToolsDidMoveTo:(UBDevToolsDock)dock;
+/// The main frame committed `url` (a navigation, a redirect's final address, a fragment
+/// or pushState change). Called before tabDidChangeState: for the same change. `url` is
+/// the tab's `url` from now on; the initially requested URL is not reported until it
+/// commits, so a redirected request only reports where it ended up.
+- (void)tab:(UBTab*)tab didCommitURL:(NSString*)url;
 @end
 
 /// One Chromium browser. Put `view` in a window; it fills whatever frame you give it.
