@@ -41,9 +41,4 @@ final class ContentBlockingTests: XCTestCase {
         XCTAssertTrue(blocking.isEnabled)
         XCTAssertEqual(blocking.allowedSites, [])
     }
-
-    func testBlocklistParsing() {
-        let text = "# EasyList hosts\n\nAds.Example.com\nexample.org\n  tracker.net  \n#comment\n"
-        XCTAssertEqual(ContentBlocking.hosts(fromBlocklist: text), ["ads.example.com", "example.org", "tracker.net"])
-    }
 }

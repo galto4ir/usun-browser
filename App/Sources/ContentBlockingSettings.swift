@@ -9,22 +9,22 @@ final class ContentBlockingSettings {
     private(set) var model = ContentBlocking(settings: { _ in nil })
     private var store: BrowserStore?
 
-    /// Reads the settings and the bundled list (plus, in a smoke run, the hosts in
-    /// USUN_SMOKE_BLOCK_HOSTS) and hands them to the engine.
+    /// Reads the settings and hands them to the engine, which loads the bundled list
+    /// (plus, in a smoke run, the ";"-separated lines in USUN_SMOKE_BLOCK_HOSTS) on a
+    /// background queue.
     func load(from store: BrowserStore) {
         self.store = store
         model = ContentBlocking(settings: { (try? store.setting($0)) ?? nil })
-        var hosts: [String] = []
-        if let url = Bundle.main.url(forResource: "blocklist", withExtension: "txt", subdirectory: "Blocklist"),
-           let text = try? String(contentsOf: url, encoding: .utf8) {
-            hosts = ContentBlocking.hosts(fromBlocklist: text)
-        } else {
-            NSLog("Usun: the bundled blocklist is missing; nothing will be blocked")
-        }
+        var extraLines: [String] = []
         if SmokeRunner.isConfigured, let extra = ProcessInfo.processInfo.environment["USUN_SMOKE_BLOCK_HOSTS"] {
-            hosts += extra.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            extraLines = extra.split(separator: ";").map(String.init)
         }
-        UBContentBlocking.setBlockedHosts(hosts)
+        if let path = Bundle.main.path(forResource: "blocklist", ofType: "txt", inDirectory: "Blocklist") {
+            UBContentBlocking.loadList(atPath: path, extraLines: extraLines)
+        } else {
+            NSLog("Usun: the bundled blocklist is missing; only smoke hosts will be blocked")
+            UBContentBlocking.loadList(atPath: "", extraLines: extraLines)
+        }
         apply()
     }
 

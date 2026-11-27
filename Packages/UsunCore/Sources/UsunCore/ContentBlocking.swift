@@ -41,12 +41,4 @@ public struct ContentBlocking: Equatable, Sendable {
         guard let host = URLComponents(string: url)?.host?.lowercased(), !host.isEmpty else { return nil }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
-
-    /// The hosts in a bundled blocklist file: one per line; blank lines and lines
-    /// starting with "#" are skipped; lowercased and trimmed.
-    public static func hosts(fromBlocklist text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-    }
 }

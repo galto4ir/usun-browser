@@ -150,7 +150,8 @@ class UBContentBlockingHandler : public CefRequestContextHandler {
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     CefRefPtr<CefFrame> top = browser ? browser->GetMainFrame() : nullptr;
     const std::string site = top ? top->GetURL().ToString() : request_initiator.ToString();
-    if (!UBBlocker::Shared().ShouldBlock(host, site)) {
+    const uint32_t type = UBBlocker::TypeOf(request->GetResourceType(), scheme);
+    if (!UBBlocker::Shared().ShouldBlock(host, UBBlocker::SiteKey(site), type)) {
       return nullptr;
     }
     disable_default_handling = true;  // no handler: the request is cancelled
