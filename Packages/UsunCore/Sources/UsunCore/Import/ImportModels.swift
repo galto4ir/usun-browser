@@ -115,3 +115,41 @@ public struct ImportedProfile: Equatable, Sendable {
         self.savedPasswordCount = savedPasswordCount
     }
 }
+
+/// What an import did: one entry per `ImportedProfile`, in the same order.
+public struct ImportSummary: Equatable, Sendable {
+    public struct Profile: Equatable, Sendable {
+        /// The new Profile's id. Empty if the Profile could not be created (see `problems`).
+        public var profileID: String
+        public var name: String
+        public var tabs: Int
+        public var bookmarks: Int
+        public var history: Int
+        /// Cookies read from the browser. The app writes them and says how many were set.
+        public var cookiesFound: Int
+        /// Saved passwords found in the browser profile. They are never imported.
+        public var savedPasswords: Int
+        /// What went wrong, in words for the user: "Bookmarks could not be imported: …".
+        public var problems: [String]
+
+        public init(
+            profileID: String, name: String, tabs: Int = 0, bookmarks: Int = 0, history: Int = 0,
+            cookiesFound: Int = 0, savedPasswords: Int = 0, problems: [String] = []
+        ) {
+            self.profileID = profileID
+            self.name = name
+            self.tabs = tabs
+            self.bookmarks = bookmarks
+            self.history = history
+            self.cookiesFound = cookiesFound
+            self.savedPasswords = savedPasswords
+            self.problems = problems
+        }
+    }
+
+    public var profiles: [Profile]
+
+    public init(profiles: [Profile] = []) {
+        self.profiles = profiles
+    }
+}

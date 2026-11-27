@@ -63,6 +63,29 @@ public final class HistoryStore {
         )
     }
 
+    /// Adds imported visits in one transaction. A page already in the history keeps the
+    /// larger visit count and the later visit; an empty title never replaces a title.
+    /// Pages that aren't http, https or file are skipped, and credentials in a URL are
+    /// not saved. Returns how many rows were written.
+    @discardableResult
+    public func importEntries(_ visits: [ImportedVisit], profileID: String) throws -> Int {
+        var written = 0
+        try database.transaction {
+            for visit in visits where Self.isRecorded(visit.url) {
+                try database.query("""
+                    INSERT INTO history (profile_id, url, title, visit_count, last_visit) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(profile_id, url) DO UPDATE SET
+                      visit_count = max(visit_count, excluded.visit_count),
+                      last_visit = max(last_visit, excluded.last_visit),
+                      title = CASE WHEN excluded.title = '' THEN title ELSE excluded.title END
+                    """, [.text(profileID), .text(URLCredentials.removed(from: visit.url)), .text(visit.title),
+                          .integer(Int64(max(visit.visitCount, 1))), .real(visit.lastVisit.timeIntervalSinceReferenceDate)])
+                written += 1
+            }
+        }
+        return written
+    }
+
     public func entry(profileID: String, url: String) throws -> HistoryEntry? {
         BrowserStore.decode(try database.query(
             "SELECT * FROM history WHERE profile_id = ? AND url = ?", [.text(profileID), .text(url)]
