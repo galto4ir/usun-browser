@@ -169,9 +169,158 @@ final class SchemaV4Tests: XCTestCase {
         XCTAssertEqual(try db.query("PRAGMA foreign_keys").first?.integer("foreign_keys"), 1,
                        "foreign keys are on again after the migration")
 
+        // Part 2: `tabs` was rebuilt with folders and favorites.
+        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM tabs WHERE folder_id IS NOT NULL").first?.integer("n"), 0)
+        XCTAssertEqual(try store.folders(profileID: "personal"), [])
+        XCTAssertEqual(try db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'tabs_by_profile'").count, 1)
+        XCTAssertEqual(try db.query("SELECT name FROM sqlite_master WHERE name = 'tabs_new'").count, 0)
+        var favorite = tab("fv", "personal", .favorite, 0)
+        favorite.folderID = nil
+        try store.replaceOpenTabs(profileID: "personal",
+                                  with: [favorite] + expected.filter { $0.profileID == "personal" && $0.section != .archived })
+        XCTAssertEqual(try store.openTabs(profileID: "personal").first, favorite, "the new section is accepted")
+
         // And it opens again as is.
         let (again, _) = try BrowserStore.open(at: file)
         XCTAssertEqual(try again.profiles(), profiles)
+    }
+
+    func testAFailedMigrationLeavesTheV3FileAsItWas() throws {
+        let file = try tempDir().appendingPathComponent("app.sqlite")
+        try makeV3Database(at: file)
+        do {
+            // A tab whose profile is gone (only possible if foreign keys were off when it
+            // was written): the migration must refuse rather than carry it over silently.
+            let db = try Database(path: file.path)
+            try db.execute("PRAGMA foreign_keys = OFF")
+            try db.execute("INSERT INTO tabs VALUES ('orphan', 'p-nobody00', 'today', 0, 'https://x/', '', NULL, 0, 0)")
+        }
+        XCTAssertThrowsError(try BrowserStore.open(at: file)) { error in
+            XCTAssertEqual(error as? BrowserStoreError, .brokenReferences(count: 1))
+        }
+        let db = try Database(path: file.path)
+        XCTAssertEqual(try db.userVersion(), 3)
+        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM tabs").first?.integer("n"), Int64(v3Tabs.count + 1))
+        XCTAssertFalse(try db.query("PRAGMA table_info(profiles)").contains { $0.text("name") == "appearance" })
+    }
+
+    // MARK: Folders and favorites (part 2)
+
+    private func folder(_ id: String, _ profile: String = "personal", in parent: String? = nil, _ position: Int = 0) -> FolderRecord {
+        FolderRecord(id: id, profileID: profile, parentID: parent, title: "Folder \(id)", position: position, isOpen: id != "G")
+    }
+
+    private func storeWithTwoProfiles() throws -> BrowserStore {
+        let store = try BrowserStore(database: Database(path: ":memory:"))
+        _ = try store.profilesCreatingDefault()
+        try store.insertProfile(ProfileRecord(id: "p-0000work", name: "Work", icon: "💼", color: "#6366ff", position: 1))
+        return store
+    }
+
+    private var treeTabs: [TabRecord] {
+        var inF = tab("f0", "personal", .pinned, 0)
+        inF.folderID = "F"
+        var inG = tab("g0", "personal", .pinned, 0)
+        inG.folderID = "G"
+        return [tab("fav", "personal", .favorite, 0), tab("p0", "personal", .pinned, 0), inF, inG,
+                tab("t0", "personal", .today, 0)]
+    }
+
+    private var treeFolders: [FolderRecord] {
+        // Children listed before their parents: the store must insert parents first.
+        [folder("G", in: "F", 1), folder("F", in: nil, 1)]
+    }
+
+    func testReplaceOpenTabsSavesTabsAndFoldersTogether() throws {
+        let store = try storeWithTwoProfiles()
+        try store.replaceOpenTabs(profileID: "personal", with: treeTabs, folders: treeFolders)
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["fav", "p0", "f0", "g0", "t0"])
+        XCTAssertEqual(try store.openTabs(profileID: "personal").first { $0.id == "g0" }?.folderID, "G")
+        XCTAssertEqual(Set(try store.folders(profileID: "personal")), Set(treeFolders))
+        XCTAssertEqual(try store.folders(profileID: "personal").map(\.id), ["F", "G"], "parents first")
+        XCTAssertEqual(try store.folders(profileID: "p-0000work"), [])
+
+        let list = TabList(try store.openTabs(profileID: "personal"), folders: try store.folders(profileID: "personal"))
+        XCTAssertEqual(list.pinned.map(\.id), ["p0", "f0", "g0"])
+        XCTAssertEqual(list.favorites.map(\.id), ["fav"])
+
+        // Saving again replaces the folders: one is gone, its tab with it.
+        try store.replaceOpenTabs(profileID: "personal", with: treeTabs.filter { $0.id != "g0" },
+                                  folders: [folder("F", in: nil, 1)])
+        XCTAssertEqual(try store.folders(profileID: "personal").map(\.id), ["F"])
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["fav", "p0", "f0", "t0"])
+        XCTAssertEqual(try store.database.query("PRAGMA foreign_key_check").count, 0)
+    }
+
+    func testAFailedReplaceChangesNeitherTabsNorFolders() throws {
+        let store = try storeWithTwoProfiles()
+        try store.replaceOpenTabs(profileID: "personal", with: treeTabs, folders: treeFolders)
+        try store.replaceOpenTabs(profileID: "p-0000work", with: [tab("w", "p-0000work", .today, 0)])
+
+        // "w" is the other profile's tab, so the save fails after the folders were replaced.
+        XCTAssertThrowsError(try store.replaceOpenTabs(
+            profileID: "personal", with: [tab("w", "personal", .today, 0)], folders: [folder("N")]
+        ))
+        XCTAssertEqual(Set(try store.folders(profileID: "personal")), Set(treeFolders))
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["fav", "p0", "f0", "g0", "t0"])
+    }
+
+    func testTheOldReplaceKeepsTheFolders() throws {
+        let store = try storeWithTwoProfiles()
+        try store.replaceOpenTabs(profileID: "personal", with: treeTabs, folders: treeFolders)
+        try store.replaceOpenTabs(profileID: "personal", with: treeTabs.filter { $0.id != "f0" })
+        XCTAssertEqual(Set(try store.folders(profileID: "personal")), Set(treeFolders))
+        XCTAssertEqual(try store.openTabs(profileID: "personal").first { $0.id == "g0" }?.folderID, "G")
+
+        // A tab can't be put in a folder the profile doesn't have.
+        var elsewhere = tab("x", "personal", .pinned, 0)
+        elsewhere.folderID = "nope"
+        XCTAssertThrowsError(try store.replaceOpenTabs(profileID: "personal", with: [elsewhere])) { error in
+            XCTAssertEqual(error as? BrowserStoreError, .noSuchFolder("nope"))
+        }
+        try store.replaceOpenTabs(profileID: "p-0000work", with: [], folders: [folder("W", "p-0000work")])
+        elsewhere.folderID = "W"
+        XCTAssertThrowsError(try store.replaceOpenTabs(profileID: "personal", with: [elsewhere]),
+                             "another profile's folder is not this profile's")
+        XCTAssertEqual(try store.openTabs(profileID: "personal").count, 4, "unchanged")
+    }
+
+    func testArchivingATabTakesItOutOfItsFolder() throws {
+        let store = try storeWithTwoProfiles()
+        try store.replaceOpenTabs(profileID: "personal", with: treeTabs, folders: treeFolders)
+        let archived = treeTabs.first { $0.id == "g0" }!
+        try store.archive([archived], keepingOpen: treeTabs.filter { $0.id != "g0" }, profileID: "personal")
+        XCTAssertNil(try store.archivedTabs(profileID: "personal").first?.folderID)
+        XCTAssertEqual(Set(try store.folders(profileID: "personal")), Set(treeFolders))
+    }
+
+    func testDeletingAProfileDeletesItsFolders() throws {
+        let store = try storeWithTwoProfiles()
+        try store.replaceOpenTabs(profileID: "personal", with: treeTabs, folders: treeFolders)
+        try store.replaceOpenTabs(profileID: "p-0000work", with: [], folders: [folder("W", "p-0000work")])
+        try store.deleteProfile(id: "personal")
+        XCTAssertEqual(try store.database.query("SELECT id FROM folders").compactMap { $0.text("id") }, ["W"])
+        XCTAssertEqual(try store.database.query("SELECT COUNT(*) AS n FROM tabs").first?.integer("n"), 0)
+        XCTAssertEqual(try store.database.query("PRAGMA foreign_key_check").count, 0)
+    }
+
+    func testFolderChecks() {
+        let ok = BrowserStore.folderProblem(treeFolders, tabs: treeTabs, profileID: "personal")
+        XCTAssertNil(ok)
+        XCTAssertNotNil(BrowserStore.folderProblem([folder("F", in: "W")], tabs: [], profileID: "personal"),
+                        "a parent in another profile (not among this profile's folders)")
+        XCTAssertNotNil(BrowserStore.folderProblem([folder("W", "p-0000work")], tabs: [], profileID: "personal"))
+        XCTAssertNotNil(BrowserStore.folderProblem([folder("A", in: "B"), folder("B", in: "A")], tabs: [], profileID: "personal"),
+                        "a cycle")
+        XCTAssertNotNil(BrowserStore.folderProblem([folder("F"), folder("F")], tabs: [], profileID: "personal"))
+        var today = tab("t", "personal", .today, 0)
+        today.folderID = "F"
+        XCTAssertNotNil(BrowserStore.folderProblem([folder("F")], tabs: [today], profileID: "personal"),
+                        "only pinned tabs have a folder")
+        var pinned = tab("p", "personal", .pinned, 0)
+        pinned.folderID = "Z"
+        XCTAssertNotNil(BrowserStore.folderProblem([folder("F")], tabs: [pinned], profileID: "personal"))
     }
 
     func testThemeFieldsRoundTripThroughInsertAndUpdate() throws {

@@ -60,8 +60,10 @@ extension ProfileRecord {
     }
 }
 
-/// Where a tab lives: the two sidebar sections, or the archive (closed after 12 idle hours).
+/// Where a tab lives: the three sidebar sections (the favorites grid, Pinned and Today),
+/// or the archive (Today tabs closed after 12 idle hours).
 public enum TabSection: String, Sendable, CaseIterable {
+    case favorite
     case pinned
     case today
     case archived
@@ -71,8 +73,12 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
     public var id: String
     public var profileID: String
     public var section: TabSection
-    /// Order within its section, 0-based.
+    /// Order within its section, 0-based. In Pinned, the order within its folder (or the
+    /// top level), shared with the folders there.
     public var position: Int
+    /// The Pinned folder the tab is in (`FolderRecord.id`), or nil at the top level. Only
+    /// pinned tabs have one.
+    public var folderID: String?
     public var url: String
     /// The page's own title (kept so restored tabs show it before they load).
     public var title: String
@@ -87,6 +93,7 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
         profileID: String,
         section: TabSection = .today,
         position: Int = 0,
+        folderID: String? = nil,
         url: String,
         title: String = "",
         customTitle: String? = nil,
@@ -97,6 +104,7 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
         self.profileID = profileID
         self.section = section
         self.position = position
+        self.folderID = folderID
         self.url = url
         self.title = title
         self.customTitle = customTitle

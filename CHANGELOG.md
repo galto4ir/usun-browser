@@ -13,8 +13,14 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   to today's navy look.
 - Profile icons can be an SF Symbol (`symbol:<name>`) as well as an emoji (`ProfileIcon`),
   with a list of 64 symbols for the picker and a mapping for Arc's icon names.
-- Schema v4 (part 1): the theme columns on `profiles`. A v3 database keeps every Profile,
-  tab, setting, history entry and bookmark (tested on a v3 file with data in every table).
+- Favorites and nested Pinned folders in the tab list (`TabList`: favorites, a Pinned
+  tree, Today). ⌘1–9 go through favorites, then Pinned depth-first, then Today. Only Today
+  tabs archive, as before.
+- Schema v4: the theme columns on `profiles`, a `folders` table, and `tabs` rebuilt with
+  the `favorite` section and each tab's folder. Foreign keys are off during the migration
+  and checked before it commits; a v3 database keeps every Profile, tab, setting, history
+  entry and bookmark (tested on a v3 file with data in every table). If the check finds
+  broken references, the update is undone and the file is left as it was.
 
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 
