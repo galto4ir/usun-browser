@@ -229,9 +229,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         confirmDeleteProfile(controller.session.current.profileRecord.id, in: controller)
     }
 
+    // MARK: Import
+
+    /// File › Import from Another Browser…
+    @objc func usunImport(_ sender: Any?) {
+        if let controller = keyController { presentImport(on: controller) }
+    }
+
+    /// Shows the import sheet on the controller's window. Done closes it and shows the
+    /// first imported profile.
+    private func presentImport(on controller: BrowserWindowController) {
+        guard let profiles = profileManager, let window = controller.window, window.attachedSheet == nil,
+              !UBEngine.isQuitting else { return }
+        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.appearance = NSAppearance(named: .darkAqua)
+        let close: () -> Void = { [weak window, weak sheet] in
+            if let window, let sheet { window.endSheet(sheet) }
+        }
+        let view = ImportSheet(
+            model: ImportSheetModel(controller: ImportController(profiles: profiles)),
+            onCancel: close,
+            onDone: { [weak controller] firstProfileID in
+                close()
+                if let firstProfileID { controller?.switchProfile(to: firstProfileID) }
+            }
+        )
+        sheet.contentViewController = NSHostingController(rootView: view)
+        window.beginSheet(sheet)
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(usunNewProfile(_:)), #selector(usunEditProfile(_:)):
+        case #selector(usunNewProfile(_:)), #selector(usunEditProfile(_:)), #selector(usunImport(_:)):
             return keyController?.window?.attachedSheet == nil
         case #selector(usunDeleteProfile(_:)):
             return keyController?.window?.attachedSheet == nil && (profileManager?.profiles.count ?? 0) > 1

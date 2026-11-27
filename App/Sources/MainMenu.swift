@@ -34,6 +34,8 @@ enum MainMenu {
         file.addItem(item("Reopen Closed Tab", #selector(BrowserWindowController.usunReopenClosedTab(_:)), "t", [.command, .shift]))
         file.addItem(item("Open Location…", #selector(BrowserWindowController.usunOpenLocation(_:)), "l"))
         file.addItem(.separator())
+        file.addItem(item("Import from Another Browser…", #selector(AppDelegate.usunImport(_:)), ""))
+        file.addItem(.separator())
         file.addItem(item("Close Tab", #selector(BrowserWindowController.usunCloseTab(_:)), "w"))
         file.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]))
 

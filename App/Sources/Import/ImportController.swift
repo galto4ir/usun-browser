@@ -177,9 +177,11 @@ final class ImportController {
         var folders: [String: FolderData] = [:]
         return choices.map { choice in
             let cacheKey = "\(choice.source.rawValue)/\(choice.profileDirectory)"
-            let data: FolderData
+            var data: FolderData
             if let cached = folders[cacheKey] {
                 data = cached
+                // The same browser profile again: its saved passwords were counted already.
+                data.savedPasswords = 0
             } else {
                 let folder = choice.source.dataFolder(in: root)
                     .appendingPathComponent(choice.profileDirectory, isDirectory: true)
