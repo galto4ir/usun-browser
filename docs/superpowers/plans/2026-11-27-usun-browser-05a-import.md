@@ -85,7 +85,7 @@ Firefox and Chrome-family open tabs are Plan 5B.
 - **Writing (spec §9):**
   - For each new Profile, each of these runs in its own transaction: the profile row with its tabs, the bookmarks, the history. A failure in one is recorded in the summary and the others still run.
   - Cookies are written by the app after the Profile's engine context exists. Failures are counted, not fatal.
-  - History import is a bulk upsert, `HistoryStore.importEntries`: an existing row keeps the larger visit count and the later visit.
+  - History import is a bulk upsert, `HistoryStore.importEntries`: an existing row keeps the larger visit count and the later visit; the imported title replaces its title only if it is non-empty and the row had none or the imported visit is the later one. Rows are written in transactions of 5,000.
 - **The running-browser rule (spec §7.2):** the app refuses to import from a browser that is running (`NSRunningApplication` by bundle id) and says so: "Quit Arc, then try again". A smoke run skips this check and the Keychain: it passes the fixture's password in `USUN_SMOKE_IMPORT_PASSWORD`.
 - **Cookies into the engine:** `UBCookie` gains `sameSite` (`unspecified`, `none`, `lax`, `strict`; Chromium's column: -1, 0, 1, 2).
   - The cookie's URL is `https://` or `http://` (by `is_secure`) + the host (the leading dot removed) + the path.

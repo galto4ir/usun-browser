@@ -183,6 +183,38 @@ final class HistoryStoreTests: XCTestCase {
         assertIndexIsConsistent(store)
     }
 
+    func testAnImportedTitleReplacesTheStoredOneOnlyIfItIsNewer() throws {
+        let store = try makeStore()
+        try store.history.recordVisit(profileID: "personal", url: "https://old.com/", title: "Stored", at: t0)
+        try store.history.recordVisit(profileID: "personal", url: "https://new.com/", title: "Stored", at: t0)
+        try store.history.recordVisit(profileID: "personal", url: "https://untitled.com/", title: "", at: t0)
+        try store.history.importEntries([
+            // An earlier visit: the stored title stays.
+            ImportedVisit(url: "https://old.com/", title: "Imported", lastVisit: t0 - 60),
+            // A later visit: its title is the newer one.
+            ImportedVisit(url: "https://new.com/", title: "Imported", lastVisit: t0 + 60),
+            // No stored title: any title is better.
+            ImportedVisit(url: "https://untitled.com/", title: "Imported", lastVisit: t0 - 60),
+        ], profileID: "personal")
+        XCTAssertEqual(try store.history.entry(profileID: "personal", url: "https://old.com/")?.title, "Stored")
+        XCTAssertEqual(try store.history.entry(profileID: "personal", url: "https://new.com/")?.title, "Imported")
+        XCTAssertEqual(try store.history.entry(profileID: "personal", url: "https://untitled.com/")?.title, "Imported")
+        assertIndexIsConsistent(store)
+    }
+
+    func testTheImportCountIsOfDistinctRows() throws {
+        let store = try makeStore()
+        let written = try store.history.importEntries([
+            ImportedVisit(url: "https://usun.dev/", title: "A", lastVisit: t0),
+            ImportedVisit(url: "https://user:pass@usun.dev/", title: "B", lastVisit: t0 + 1),
+            ImportedVisit(url: "https://usun.dev/", title: "", lastVisit: t0 - 1),
+            ImportedVisit(url: "https://other.dev/", title: "C", lastVisit: t0),
+        ], profileID: "personal")
+        XCTAssertEqual(written, 2)
+        XCTAssertEqual(try store.history.entry(profileID: "personal", url: "https://usun.dev/")?.title, "B",
+                       "the latest visit's title")
+    }
+
     func testImportSkipsNonWebPagesAndStripsCredentials() throws {
         let store = try makeStore()
         let written = try store.history.importEntries([
