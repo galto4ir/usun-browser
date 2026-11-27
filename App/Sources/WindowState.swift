@@ -164,10 +164,13 @@ final class WindowState: ObservableObject {
     /// once its browser has closed. Tabs that never loaded go at once.
     /// A loaded background tab is selected first (as Chrome does), so a "Leave site?"
     /// dialog appears over it; once it has closed, the previous tab is selected again.
+    /// A favorite is unloaded instead, as in Arc: its browser closes the same way, but it
+    /// stays in Favorites and loads its saved URL again when selected ("Remove from
+    /// Favorites" is what removes it).
     func closeTab(_ id: String) {
         guard let model = models[id] else { return }
         guard let tab = model.tab, !tab.isClosed else {
-            remove(model)
+            isFavorite(id) ? unload(model) : remove(model)
             return
         }
         if let previous = selectedID, previous != id {
@@ -638,7 +641,35 @@ final class WindowState: ObservableObject {
 
     private func browserDidClose(_ model: TabViewModel) {
         guard !isShuttingDown, !UBEngine.isQuitting else { return }
-        remove(model)
+        isFavorite(model.id) ? unload(model) : remove(model)
+    }
+
+    private func isFavorite(_ id: String) -> Bool {
+        list.tab(id: id)?.section == .favorite
+    }
+
+    /// A favorite's browser has closed (or it never loaded): it stays in Favorites without
+    /// a browser, and the selection moves on as for a closed tab.
+    private func unload(_ model: TabViewModel) {
+        guard models[model.id] != nil else { return }
+        model.unload()
+        lastNewTabRequest[model.id] = nil
+        guard selectedID == model.id else {
+            if closingBackgroundTab?.id == model.id { closingBackgroundTab = nil }
+            return
+        }
+        var next = list.selectionAfterRemoving(id: model.id)
+        if let closing = closingBackgroundTab, closing.id == model.id {
+            closingBackgroundTab = nil
+            if models[closing.returnTo] != nil { next = closing.returnTo }
+        }
+        selectedID = nil
+        selectedSink = nil
+        // On the next run-loop turn, as in `remove` (this is usually CEF's close callback).
+        DispatchQueue.main.async { [weak self] in
+            self?.selectAfterRemoval(next, avoiding: model.id)
+        }
+        scheduleSave()
     }
 
     private func remove(_ model: TabViewModel) {
@@ -666,10 +697,12 @@ final class WindowState: ObservableObject {
     }
 
     /// Selects `next` unless the window changed meanwhile: something else got selected,
-    /// the window is closing, or `next` is gone too (then the first tab, if any).
-    private func selectAfterRemoval(_ next: String?) {
+    /// the window is closing, or `next` is gone too (then the first tab, if any, other
+    /// than `avoiding`: an unloaded favorite must not load again at once).
+    private func selectAfterRemoval(_ next: String?, avoiding: String? = nil) {
         guard selectedID == nil, !isShuttingDown else { return }
-        if let id = next.flatMap({ models[$0] != nil ? $0 : nil }) ?? list.all.first?.id {
+        let usable = { (id: String) in self.models[id] != nil && id != avoiding }
+        if let id = next.flatMap({ usable($0) ? $0 : nil }) ?? list.all.first(where: { usable($0.id) })?.id {
             select(id)
         } else {
             onSelectionChange?(nil)

@@ -56,7 +56,7 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   asks first ("Delete “BC” and its 5 tabs?") when it holds tabs, then closes them (⇧⌘T
   reopens them). A tab's menu has Add to Favorites and Move to Folder ▸ (every folder,
   plus New Folder); a tile's menu has Remove from Favorites (back to Pinned), Copy Link
-  and Close Tab.
+  and Unload Tab.
 - Drag and drop: a tab or folder dropped on a folder row goes inside it (on the row's
   top edge, before it); between rows it goes before that row; on the favorites grid a
   tab becomes a favorite, and a tile dragged onto Pinned or Today leaves Favorites.
@@ -113,6 +113,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   on. Only if references are still broken afterwards is it undone.
 - "Delete Folder" on a folder with tabs is never silently ignored: if a sheet is on the
   window at that moment, the confirmation appears as soon as the sheet ends.
+- Closing a favorite unloads it, as in Arc: ⌘W, the tile's "Unload Tab" (was "Close
+  Tab") and a middle-click on the tile close its browser but keep the favorite, which
+  loads its saved URL again when selected; the selection moves on as for a closed tab.
+  "Remove from Favorites" is what removes it. Pinned and Today tabs close as before.
 
 **Tests**
 - Smoke: the profiles run makes its second Profile light and checks the window's

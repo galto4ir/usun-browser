@@ -67,6 +67,26 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         return !tab.isClosed
     }
 
+    /// Lets go of the browser (closing it if it isn't closed yet), keeping the record: the
+    /// tab shows its saved icon and loads its URL again on the next `load`. For favorites.
+    func unload() {
+        guard let tab else { return }
+        tab.delegate = nil
+        if !tab.isClosed { tab.close() }
+        self.tab = nil
+        visitedURL = ""
+        lastTitle = ""
+        wasLoading = false
+        liveFavicon = nil
+        if favicon !== cachedFavicon { favicon = cachedFavicon }
+        if isLoading { isLoading = false }
+        if canGoBack { canGoBack = false }
+        if canGoForward { canGoForward = false }
+        if isCrashed { isCrashed = false }
+        if blockedCount != 0 { blockedCount = 0 }
+        devToolsRevision += 1
+    }
+
     /// Marks the tab as used now (the 12-hour archive rule counts from here).
     func touch(_ date: Date) {
         update { $0.lastActive = date }

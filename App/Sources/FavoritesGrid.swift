@@ -20,6 +20,7 @@ struct FavoritesGrid: View {
 
     struct Actions {
         var onRemove: (String) -> Void
+        /// Unloads the favorite (its browser closes; it stays in Favorites).
         var onClose: (String) -> Void
         /// Drops before the tile with this id, or (nil) at the end of the grid.
         var dropDelegate: (String?) -> TabDropDelegate
@@ -45,8 +46,10 @@ struct FavoritesGrid: View {
                                 NSPasteboard.general.setString(model(record.id)?.url ?? record.url, forType: .string)
                             }
                             Divider()
-                            Button("Close Tab") { actions.onClose(record.id) }
+                            Button("Unload Tab") { actions.onClose(record.id) }
                         }
+                        // Middle-click unloads it too (WindowState.closeTab keeps favorites).
+                        .overlay(MiddleClickCatcher { actions.onClose(record.id) })
                         // Dragged out of the grid onto Pinned or Today, it leaves Favorites.
                         .onDrag { NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString) }
                         .onDrop(of: [.text], delegate: actions.dropDelegate(record.id))

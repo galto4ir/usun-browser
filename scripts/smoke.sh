@@ -8,8 +8,8 @@
 #             folder (closed) holding a nested folder and a tab, and a Today tab; a tab archived
 #             right after the folders were made goes to the archive; the selected tab stays in
 #             the sidebar inside a closed folder; a folder deletion asked for during a sheet asks
-#             once the sheet ends; ⌘1–9 go favorites, Pinned depth-first (closed folders too),
-#             then Today
+#             once the sheet ends; ⌘W on the favorite unloads it (it stays, and loads again when
+#             selected); ⌘1–9 go favorites, Pinned depth-first (closed folders too), then Today
 #   profiles  a cookie set in profile 1 stays there (not in a new profile 2), survives a
 #             relaunch, and the main window comes back on profile 2 with its tab; there the
 #             theme editor's model makes it dark (the window follows at once, the store only

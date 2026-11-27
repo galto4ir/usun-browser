@@ -569,7 +569,7 @@ struct TabDropDelegate: DropDelegate {
 
 /// Middle-click on a row closes the tab. SwiftUI has no middle-click gesture, so this
 /// view takes part in hit-testing only for "other mouse" events and lets clicks through.
-private struct MiddleClickCatcher: NSViewRepresentable {
+struct MiddleClickCatcher: NSViewRepresentable {
     let action: () -> Void
 
     func makeNSView(context: Context) -> CatcherView { CatcherView() }

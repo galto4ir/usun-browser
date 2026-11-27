@@ -646,9 +646,44 @@ final class SmokeRunner {
                 }
                 let tree = Self.describe(self.state.list.pinnedTree)
                 guard tree == Self.sessionTree else { return self.fail("after the deletion the Pinned tree is \(tree)") }
-                self.finish(ok: true)
+                self.checkUnloadingAFavorite()
             }
         }
+    }
+
+    /// session-write: ⌘W on the selected favorite unloads it, as in Arc: it stays in
+    /// Favorites (the same model, without a browser), the selection moves on, and
+    /// selecting it loads it again. Then the Today tab is selected and the run finishes.
+    private func checkUnloadingAFavorite() {
+        guard let controller = window?.windowController as? BrowserWindowController,
+              let favorite = state.list.favorites.first?.id, let model = state.model(favorite),
+              let today = state.list.today.first?.id else { return fail("no favorite to unload") }
+        state.select(favorite)
+        guard state.selectedID == favorite, model.isLoaded else { return fail("could not select the favorite") }
+        controller.usunCloseTab(nil)
+        waitFor("⌘W on the favorite", { !model.isLoaded && self.state.selectedID != nil }) { [weak self] in
+            guard let self else { return }
+            guard self.state.list.favorites.map(\.id) == [favorite], self.state.model(favorite) === model else {
+                return self.fail("⌘W removed the favorite: favorites are \(self.state.list.favorites.map(\.url))")
+            }
+            guard self.state.selectedID != favorite else { return self.fail("the unloaded favorite is still selected") }
+            self.state.select(favorite)
+            guard model.isLoaded else { return self.fail("selecting the unloaded favorite did not load it") }
+            self.state.select(today)
+            self.finish(ok: true)
+        }
+    }
+
+    /// Calls `then` once `condition` holds (checked every 0.1 s), or fails after `timeout`.
+    private func waitFor(_ what: String, _ condition: @escaping () -> Bool, timeout: TimeInterval = 10,
+                         then: @escaping () -> Void) {
+        let deadline = Date().addingTimeInterval(timeout)
+        func poll() {
+            if condition() { return then() }
+            guard Date() < deadline else { return self.fail("timed out waiting for \(what)") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { poll() }
+        }
+        poll()
     }
 
     /// session-write: the selected tab never disappears into a closed folder. With

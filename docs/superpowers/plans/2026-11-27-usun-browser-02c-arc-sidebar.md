@@ -79,6 +79,7 @@
   - **Scope:** per Profile. Arc keeps them per Arc profile; the import gives them to the first chosen Space of that profile, as now.
   - **Grid:** tiles in a 4-column grid under the address, each a rounded 52-pt tile with the site icon centered. The selected tile shows the selection pill. A favorite is a real tab: clicking selects it, and it never archives.
   - **Adding and removing:** the context menu has "Add to Favorites" (a tab) and "Remove from Favorites" (a tile). You can also drag a tab onto the grid or a tile out of it.
+  - **Closing unloads:** as in Arc, ⌘W, the tile's "Unload Tab" and a middle-click on a tile close the favorite's browser but keep the favorite; it loads its saved URL again when selected, and the selection moves on as for a closed tab. Only "Remove from Favorites" removes it.
 - **Folders:**
   - **The `folders` table:** `id TEXT PK`, `profile_id` (FK `ON DELETE CASCADE`), `parent_id` (NULL = top level, FK to `folders(id)` `ON DELETE CASCADE`), `title`, `position`, `is_open`.
   - **Where folders live:** in Pinned only, as in Arc.
