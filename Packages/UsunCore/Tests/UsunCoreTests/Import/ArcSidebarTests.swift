@@ -1,0 +1,81 @@
+import XCTest
+@testable import UsunCore
+
+final class ArcSidebarTests: XCTestCase {
+    private func assertFixtureSpaces(_ spaces: [ArcSidebar.Space], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(spaces.map(\.title), ["Home", "Work"], "the order is orderedSpaceIDs'", file: file, line: line)
+        guard spaces.count == 2 else { return }
+
+        let home = spaces[0]
+        XCTAssertEqual(home.id, "space-B", file: file, line: line)
+        XCTAssertNil(home.icon, "a named icon is not an emoji", file: file, line: line)
+        XCTAssertNil(home.color, file: file, line: line)
+        XCTAssertEqual(home.profileDirectory, "Default", file: file, line: line)
+        XCTAssertEqual(home.tabs, [], file: file, line: line)
+
+        let work = spaces[1]
+        XCTAssertEqual(work.id, "space-A", file: file, line: line)
+        XCTAssertEqual(work.icon, "💼", file: file, line: line)
+        XCTAssertEqual(work.color, "#00c2ff", file: file, line: line)
+        XCTAssertEqual(work.profileDirectory, "Profile 1", file: file, line: line)
+        XCTAssertEqual(work.tabs, [
+            ImportedTab(url: "https://usun.dev/", title: "Usun", isPinned: true),
+            ImportedTab(url: "https://mail.example.com/", title: "Mail", isPinned: true),
+            ImportedTab(url: "https://docs.example.com/", title: "Docs", customTitle: "My Docs", isPinned: true),
+            ImportedTab(url: "https://calendar.example.com/", title: "Calendar", isPinned: true),
+            ImportedTab(
+                url: "https://news.example.com/", title: "News", isPinned: false,
+                lastActive: Date(timeIntervalSinceReferenceDate: ImportFixtures.arcTodayTabLastActive)
+            ),
+        ], file: file, line: line)
+    }
+
+    func testSpacesWithTheirTabsInOrder() throws {
+        assertFixtureSpaces(try ArcSidebar.spaces(from: ImportFixtures.arcSidebar))
+    }
+
+    func testTheLegacyLayoutParsesTheSame() throws {
+        assertFixtureSpaces(try ArcSidebar.spaces(from: ImportFixtures.arcSidebarLegacy))
+    }
+
+    func testMalformedJSONIsUnreadable() {
+        for text in ["{ not json", "[1, 2]", "{\"version\": 1}", ""] {
+            XCTAssertThrowsError(try ArcSidebar.spaces(from: Data(text.utf8)), text) { error in
+                XCTAssertEqual(error as? ArcSidebar.Error, .unreadable)
+            }
+        }
+    }
+
+    func testFavoritesGoOnlyToTheFirstSpaceOfTheirProfile() throws {
+        // Two spaces on the default profile, one favorite: only the first space gets it.
+        let json = """
+        {"sidebarSyncState": {
+          "container": {"value": {"orderedSpaceIDs": ["s2", "s1"]}},
+          "spaceModels": [
+            "s1", {"value": {"id": "s1", "title": "One", "profile": {"default": true}, "containerIDs": []}},
+            "s2", {"value": {"id": "s2", "title": "Two", "containerIDs": ["pinned", "p2"]}}
+          ],
+          "items": [
+            "top", {"value": {"id": "top", "childrenIds": ["fav"], "data": {"itemContainer": {"containerType": {"topApps": {"_0": {"default": true}}}}}}},
+            "fav", {"value": {"id": "fav", "childrenIds": [], "title": null, "data": {"tab": {"savedURL": "https://a.example/", "savedTitle": "A"}}}},
+            "p2", {"value": {"id": "p2", "childrenIds": ["t2"], "data": {"itemContainer": {"containerType": {"spaceItems": {"_0": "s2"}}}}}},
+            "t2", {"value": {"id": "t2", "childrenIds": [], "data": {"tab": {"savedURL": "file:///tmp/b.html"}}}}
+          ]
+        }}
+        """
+        let spaces = try ArcSidebar.spaces(from: Data(json.utf8))
+        XCTAssertEqual(spaces.map(\.title), ["Two", "One"])
+        XCTAssertEqual(spaces[0].profileDirectory, "Default", "a space without a profile uses the default one")
+        XCTAssertEqual(spaces[0].tabs, [
+            ImportedTab(url: "https://a.example/", title: "A", isPinned: true),
+            ImportedTab(url: "file:///tmp/b.html", title: "", isPinned: true),
+        ])
+        XCTAssertEqual(spaces[1].tabs, [])
+    }
+
+    func testColorsAreClampedAndNeedAllThreeParts() {
+        XCTAssertEqual(ArcSidebar.hex(from: ["red": 1.4, "green": -0.2, "blue": 0.5]), "#ff0080")
+        XCTAssertNil(ArcSidebar.hex(from: ["red": 1, "green": 1]))
+        XCTAssertNil(ArcSidebar.hex(from: "blue"))
+    }
+}
