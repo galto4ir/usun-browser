@@ -109,4 +109,77 @@ final class AddressResolverTests: XCTestCase {
             XCTAssertEqual(url?.scheme, "https", input)
         }
     }
+
+    func testUnknownTLDBecomesSearch() {
+        XCTAssertEqual(searchQuery(resolver.resolve("node.js")), "node.js")
+        XCTAssertEqual(searchQuery(resolver.resolve("index.html")), "index.html")
+    }
+
+    func testRealTLDsAreAddresses() {
+        for host in ["example.io", "usun.dev", "nic.mn", "shop.app"] {
+            XCTAssertEqual(resolver.resolve(host)?.absoluteString, "https://" + host, host)
+        }
+    }
+
+    func testInternationalTLDIsCheckedInPunycode() {
+        let url = resolver.resolve("монгол.мон")
+        XCTAssertEqual(url?.scheme, "https")
+        XCTAssertEqual(url?.host?.hasSuffix(".xn--l1acc"), true, url?.host ?? "nil")
+    }
+
+    func testSpecialUseNamesAreAddresses() {
+        XCTAssertEqual(resolver.resolve("printer.local")?.absoluteString, "https://printer.local")
+        XCTAssertEqual(resolver.resolve("isolation.usun.test/")?.absoluteString, "https://isolation.usun.test/")
+    }
+
+    func testIPv6GetsHTTP() {
+        XCTAssertEqual(resolver.resolve("[::1]:8080")?.absoluteString, "http://[::1]:8080")
+        XCTAssertEqual(resolver.resolve("[2001:db8::1]/x")?.absoluteString, "http://[2001:db8::1]/x")
+        XCTAssertEqual(searchQuery(resolver.resolve("[nothex]")), "[nothex]")
+    }
+
+    func testTrailingDotIsKept() {
+        XCTAssertEqual(resolver.resolve("example.com.")?.absoluteString, "https://example.com.")
+    }
+
+    func testSingleLabelWithPortGetsHTTP() {
+        XCTAssertEqual(resolver.resolve("intranet:8080")?.absoluteString, "http://intranet:8080")
+        XCTAssertEqual(resolver.resolve("intranet:8080/wiki")?.absoluteString, "http://intranet:8080/wiki")
+        XCTAssertEqual(searchQuery(resolver.resolve("intranet")), "intranet")
+        XCTAssertEqual(searchQuery(resolver.resolve("foo:bar")), "foo:bar")
+        XCTAssertEqual(searchQuery(resolver.resolve("intranet:99999")), "intranet:99999")
+    }
+
+    func testSpacesAfterTheHostArePartOfThePath() {
+        XCTAssertEqual(resolver.resolve("example.com/a b")?.absoluteString, "https://example.com/a%20b")
+        XCTAssertEqual(searchQuery(resolver.resolve("example.com is nice")), "example.com is nice")
+    }
+
+    func testAbsolutePathBecomesFileURL() {
+        XCTAssertEqual(resolver.resolve("/Users/usun/a b.html")?.absoluteString, "file:///Users/usun/a%20b.html")
+    }
+
+    func testViewSourceOfATypedAddress() {
+        XCTAssertEqual(resolver.resolve("view-source:example.com")?.absoluteString, "view-source:https://example.com")
+        XCTAssertEqual(resolver.resolve("view-source:https://a.com/x")?.absoluteString, "view-source:https://a.com/x")
+        XCTAssertEqual(resolver.resolve("view-source:javascript:alert(1)")?.host, "www.google.com")
+        XCTAssertEqual(resolver.resolve("view-source:hello world")?.host, "www.google.com")
+    }
+
+    func testMailto() {
+        XCTAssertEqual(resolver.resolve("mailto:hi@usun.dev")?.absoluteString, "mailto:hi@usun.dev")
+        XCTAssertEqual(resolver.resolve("mailto:")?.host, "www.google.com")
+    }
+
+    func testEmailAddressWithoutSchemeIsSearch() {
+        XCTAssertEqual(searchQuery(resolver.resolve("hi@usun.dev")), "hi@usun.dev")
+    }
+
+    func testIsAddress() {
+        XCTAssertTrue(resolver.isAddress("example.com"))
+        XCTAssertTrue(resolver.isAddress(" localhost:3000 "))
+        XCTAssertFalse(resolver.isAddress("hello world"))
+        XCTAssertFalse(resolver.isAddress("node.js"))
+        XCTAssertFalse(resolver.isAddress("   "))
+    }
 }
