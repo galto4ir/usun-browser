@@ -25,7 +25,13 @@ launch() {
   pid=$!
 }
 wait_for() { for _ in $(seq 1 240); do [ -f "$1" ] && return 0; sleep 0.25; done; echo "timed out: $1" >&2; exit 1; }
-ms() { sed -E 's/.*"elapsedMs":([0-9]+).*/\1/' "$1"; }
+# ms FILE -> the result's elapsedMs; fails (with a message) if it has none.
+ms() {
+  local value
+  value="$(grep -oE '"elapsedMs":[0-9]+' "$1" | cut -d: -f2 || true)"
+  [ -n "$value" ] || { echo "no elapsedMs in $1: $(cat "$1")" >&2; return 1; }
+  echo "$value"
+}
 
 echo "Usun Browser benchmark ($CONFIG, $(sysctl -n machdep.cpu.brand_string))"
 
@@ -33,10 +39,16 @@ launches=(); walls=()
 for i in 1 2 3 4 5; do
   start=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000')
   launch "launch$i" page 0
-  wait "$pid"
+  status=0
+  wait "$pid" || status=$?
   end=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000')
-  grep -q '"ok":true' "$WORK/launch$i.json" || { echo "launch run $i failed" >&2; exit 1; }
-  launches+=("$(ms "$WORK/launch$i.json")"); walls+=($((end - start)))
+  if [ "$status" -ne 0 ] || ! grep -q '"ok":true' "$WORK/launch$i.json" 2>/dev/null; then
+    echo "launch run $i failed (exit status $status). Log:" >&2
+    cat "$WORK/launch$i.log" >&2
+    exit 1
+  fi
+  elapsed="$(ms "$WORK/launch$i.json")"
+  launches+=("$elapsed"); walls+=($((end - start)))
 done
 median() { printf '%s\n' "$@" | sort -n | sed -n 3p; }
 echo "launch:  first page in $(median "${launches[@]}") ms (median of 5; process start to quit $(median "${walls[@]}") ms)"
@@ -45,8 +57,14 @@ launch bench bench 8
 wait_for "$WORK/bench.json"
 grep -q '"ok":true' "$WORK/bench.json" || { echo "bench run failed" >&2; cat "$WORK/bench.log" >&2; exit 1; }
 sleep 2  # let the 20 renderers settle
-rss_kb=$(ps -axo pid=,rss=,command= | awk -v pid="$pid" -v dir="$WORK/bench" \
-  '$1 == pid || index($0, dir) { sum += $2 } END { print sum + 0 }')
+# The app and every helper started with its data folder; not this awk or ps, whose own
+# command lines name the folder too.
+rss_kb=$(ps -axo pid=,rss=,command= | awk -v pid="$pid" -v dir="$WORK/bench" '
+  { cmd = $3; sub(/.*\//, "", cmd) }
+  cmd == "awk" || cmd == "ps" { next }
+  $1 == pid || index($0, dir) { sum += $2 }
+  END { print sum + 0 }')
 wait "$pid" || true
-echo "20 tabs: loaded in $(ms "$WORK/bench.json") ms"
+tabs_ms="$(ms "$WORK/bench.json")"
+echo "20 tabs: loaded in $tabs_ms ms"
 echo "memory:  $((rss_kb / 1024)) MB resident (app + helpers, 20 tabs)"
