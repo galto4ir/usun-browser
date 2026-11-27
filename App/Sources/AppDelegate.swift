@@ -66,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } catch {
             NSLog("Usun: could not prune the history: %@", "\(error)")
         }
+        // Copies of another browser's files left by an import that was killed.
+        ImportFiles.removeStaleCopies()
         // Folders of profiles deleted last time (Chromium had them open then).
         profiles.removeDeletedProfileFolders()
         profileManager = profiles
@@ -229,8 +231,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         confirmDeleteProfile(controller.session.current.profileRecord.id, in: controller)
     }
 
+    // MARK: Import
+
+    /// File › Import from Another Browser…
+    @objc func usunImport(_ sender: Any?) {
+        if let controller = keyController { presentImport(on: controller) }
+    }
+
+    /// The import sheet, while one is open (in any window): only one import at a time.
+    private weak var importSheet: NSWindow?
+
+    /// Whether File › Import can start one: no import sheet is open and none is running.
+    private var canImport: Bool { importSheet?.sheetParent == nil && ImportController.current == nil }
+
+    /// Shows the import sheet on the controller's window. Done closes it and shows the
+    /// first imported profile, if it still exists.
+    private func presentImport(on controller: BrowserWindowController) {
+        guard let profiles = profileManager, let window = controller.window, window.attachedSheet == nil,
+              canImport, !UBEngine.isQuitting else { return }
+        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.appearance = NSAppearance(named: .darkAqua)
+        let close: () -> Void = { [weak self, weak window, weak sheet] in
+            self?.importSheet = nil
+            if let window, let sheet { window.endSheet(sheet) }
+        }
+        let view = ImportSheet(
+            model: ImportSheetModel(controller: ImportController(profiles: profiles)),
+            onCancel: close,
+            onDone: { [weak self, weak controller] firstProfileID in
+                close()
+                // The user may have deleted it meanwhile.
+                guard let firstProfileID, !firstProfileID.isEmpty,
+                      self?.profileManager?.profile(firstProfileID) != nil else { return }
+                controller?.switchProfile(to: firstProfileID)
+            }
+        )
+        sheet.contentViewController = NSHostingController(rootView: view)
+        importSheet = sheet
+        window.beginSheet(sheet)
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(usunImport(_:)):
+            return keyController?.window?.attachedSheet == nil && canImport
         case #selector(usunNewProfile(_:)), #selector(usunEditProfile(_:)):
             return keyController?.window?.attachedSheet == nil
         case #selector(usunDeleteProfile(_:)):
@@ -374,6 +418,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Called by main.swift after the message loop ends and before CEF shuts down:
     /// everything that holds a browser or request context must be gone by then.
     func tearDown() {
+        // A running import makes no new step (or engine context) from here on.
+        ImportController.current?.cancel()
         smokeRunner = nil
         for controller in windowControllers {
             controller.onClose = nil

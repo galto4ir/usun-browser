@@ -63,6 +63,40 @@ public final class HistoryStore {
         )
     }
 
+    /// How many imported visits are written per transaction.
+    static let importChunkSize = 5_000
+
+    /// Adds imported visits, in transactions of `importChunkSize` rows (a failure leaves
+    /// the chunks before it). A page already in the history keeps the larger visit count
+    /// and the later visit; the imported title replaces its title only if it isn't empty
+    /// and the page had none or the imported visit is the later one. Pages that aren't
+    /// http, https or file are skipped, and credentials in a URL are not saved. Returns
+    /// how many distinct rows were written.
+    @discardableResult
+    public func importEntries(_ visits: [ImportedVisit], profileID: String) throws -> Int {
+        let recorded = visits.filter { Self.isRecorded($0.url) }
+        var written: Set<String> = []
+        for start in stride(from: 0, to: recorded.count, by: Self.importChunkSize) {
+            try database.transaction {
+                for visit in recorded[start..<min(start + Self.importChunkSize, recorded.count)] {
+                    let url = URLCredentials.removed(from: visit.url)
+                    // The SET expressions see the row as it was before this update.
+                    try database.query("""
+                        INSERT INTO history (profile_id, url, title, visit_count, last_visit) VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(profile_id, url) DO UPDATE SET
+                          visit_count = max(visit_count, excluded.visit_count),
+                          last_visit = max(last_visit, excluded.last_visit),
+                          title = CASE WHEN excluded.title != '' AND (title = '' OR excluded.last_visit > last_visit)
+                                  THEN excluded.title ELSE title END
+                        """, [.text(profileID), .text(url), .text(visit.title),
+                              .integer(Int64(max(visit.visitCount, 1))), .real(visit.lastVisit.timeIntervalSinceReferenceDate)])
+                    written.insert(url)
+                }
+            }
+        }
+        return written.count
+    }
+
     public func entry(profileID: String, url: String) throws -> HistoryEntry? {
         BrowserStore.decode(try database.query(
             "SELECT * FROM history WHERE profile_id = ? AND url = ?", [.text(profileID), .text(url)]

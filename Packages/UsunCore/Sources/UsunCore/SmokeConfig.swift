@@ -4,8 +4,10 @@ import Foundation
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
 /// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check,
-/// devtools, devtools-dock, command-bar, blocking or bench; default page),
+/// devtools, devtools-dock, command-bar, blocking, import or bench; default page),
 /// USUN_SMOKE_HOLD (seconds to stay open after writing the result, default 0).
+/// The import scenario also reads USUN_SMOKE_IMPORT_ROOT (a made-up stand-in for
+/// ~/Library/Application Support) and USUN_SMOKE_IMPORT_PASSWORD (its Safe Storage password).
 public struct SmokeConfig: Sendable, Equatable {
     /// What the smoke run does (USUN_SMOKE_SCENARIO, default "page").
     public enum Scenario: String, Sendable, Equatable {
@@ -43,6 +45,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// when its title is `expectedTitle` and the tab counted exactly 2 blocked requests
         /// (the exact host and its subdomain, not cdn.usun-smoke.test).
         case blocking
+        /// Load `url`, then import the fake Arc install in USUN_SMOKE_IMPORT_ROOT (built by
+        /// scripts/make-import-fixture.py). Its Space must become a new profile with its
+        /// tabs, bookmark, history entry and decrypted cookie (in that profile only); pass
+        /// when the window shows that profile and its pinned tab's title is `expectedTitle`.
+        case importBrowser = "import"
         /// Load `url`, then open tab-two.html in 19 more tabs, each selected so it loads;
         /// pass when all 20 have finished loading (`elapsedMs` is the time for all of them).
         case bench

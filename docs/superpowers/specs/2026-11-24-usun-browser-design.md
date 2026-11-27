@@ -209,6 +209,8 @@ Note: the two-finger swipe on the **page** is Back/Forward, and the two-finger s
 
 A one-time copy with no ongoing sync. It is offered on a first-launch screen and is also available from Settings → Import.
 
+The importer ships in two parts. **5A** (done): Arc, Chrome, Brave and Edge, with Spaces/profiles, tabs (Arc only), bookmarks, history and cookies, from File › Import from Another Browser…. **5B** (next): Firefox, open tabs for the Chrome family and the first-launch import screen.
+
 | Data | Arc | Chrome-family (Chrome, Brave, Edge) | Firefox |
 |---|---|---|---|
 | Spaces, pinned tabs, folders | ✅ | — | — |

@@ -47,6 +47,16 @@ final class ProfileManager: ObservableObject {
         return context
     }
 
+    /// Reads the profiles from the store again and publishes them. For after an import:
+    /// the importer inserts its profiles into the store directly.
+    func reload() {
+        do {
+            profiles = try store.profiles()
+        } catch {
+            NSLog("Usun: could not read the profiles again: %@", "\(error)")
+        }
+    }
+
     /// Adds a profile at the end of the list.
     @discardableResult
     func create(name: String, icon: String, color: String) throws -> ProfileRecord {

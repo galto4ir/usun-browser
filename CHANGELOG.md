@@ -4,6 +4,38 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
+
+**New**
+- File › Import from Another Browser… (quit the other browser first; an import always
+  creates new Profiles).
+- From Arc: each Space becomes a Profile with its name, emoji and colour, plus its
+  pinned tabs and today tabs; folders become pinned tabs. Favorites belong to an Arc
+  profile, so they go (pinned, first) to the first chosen Space that uses it.
+- From Arc, Chrome, Brave and Edge: each profile's bookmarks, history and cookies (logins).
+- Saved passwords are not imported, only counted.
+- macOS asks once per browser for its "Safe Storage" Keychain key, used to decrypt cookies.
+- A Stop button while importing: what was already imported stays, and the summary says
+  the rest was not imported. An engine that doesn't answer can't hang the import.
+
+**Privacy**
+- The importer reads copies of the other browser's files; the originals are never changed
+  (a test checks them byte for byte).
+- Copies are symlink-safe: a link is followed to the real file, only a plain file is
+  copied, and only a plain-file copy is opened.
+- Copies left behind by an import that was killed are removed at launch (and before each
+  import).
+- Nothing leaves the Mac. Passwords are never read; decrypted cookies stay in memory until
+  they are handed to the new Profile.
+
+**Tests**
+- 235 unit tests.
+- New end-to-end `import` smoke run: a fake Arc install with a Space, tabs, a bookmark, a
+  history entry and an encrypted cookie. A wrong key fails it.
+
+**Not yet**
+- Firefox, open tabs from Chrome-family browsers, and a first-launch import screen (Plan 5B).
+
 ### Fixes (2026-11-27)
 
 - Docked DevTools no longer show an empty gray band between the page and DevTools: they

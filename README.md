@@ -75,12 +75,24 @@ with `security find-identity -v -p codesigning`.
 | | DevTools: docked ↔ separate window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> · View › Developer › Dock to Right / Bottom / Left · DevTools' own ⋮ › Dock side |
 | | View source (new tab) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>U</kbd> |
 | **Command bar** | Choose · open · close | <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>Return</kbd> · <kbd>Esc</kbd> |
+| **Import** | Import from another browser | File › Import from Another Browser… |
 | **Windows** | New window | <kbd>⌘</kbd><kbd>N</kbd> |
 | | Close window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>W</kbd> |
 | | Show / hide sidebar | <kbd>⌘</kbd><kbd>S</kbd> |
 
 Today tabs you haven't looked at for 12 hours are archived automatically (find them again
 in the command bar). Pinned tabs stay.
+
+## Import
+
+File › Import from Another Browser… brings your old browser over. From **Arc**, every Space
+becomes a Profile with its name, emoji and colour, plus its favorites, pinned tabs and today
+tabs (folders become pinned tabs). From **Arc, Chrome, Brave and Edge**, each profile's
+bookmarks, history and cookies (so you stay logged in) come too. Saved passwords are not
+imported, only counted. The importer reads copies of the other browser's files and never
+changes them, and nothing leaves your Mac. macOS asks once per browser for its "Safe Storage"
+Keychain key, which decrypts the cookies. Quit the browser you are importing first. An import
+always creates new Profiles. Firefox and open tabs from Chrome-family browsers come later.
 
 ## How it works
 
