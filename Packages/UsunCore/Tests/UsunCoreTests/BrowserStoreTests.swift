@@ -420,4 +420,37 @@ final class BrowserStoreTests: XCTestCase {
         XCTAssertFalse(names.contains { $0.hasSuffix(".bak") }, "\(names)")
         XCTAssertEqual(try Database(path: file.path).userVersion(), BrowserStore.schemaVersion + 1)
     }
+
+    func testSearchArchivedTabsByTitleNameOrURL() throws {
+        let store = try storeWithTwoProfiles()
+        var named = tab("n", .today, 0)
+        named.customTitle = "Quarterly plan"
+        var old = tab("o", .today, 1)
+        old.lastActive = t0 - 100
+        try store.archive([named, old, tab("x", .today, 2)], keepingOpen: [], profileID: "personal")
+        try store.archive([record("w", profile: "p-0000work")], keepingOpen: [], profileID: "p-0000work")
+
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "quarterly", limit: 10).map(\.id), ["n"])
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "example.com title", limit: 10).map(\.id),
+                       ["n", "x", "o"], "most recently used first")
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "example", limit: 1).count, 1)
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "  ", limit: 10), [])
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "p-0000work", query: "example", limit: 10).map(\.id), ["w"])
+    }
+
+    func testOpenTabsAreNotFoundAsArchived() throws {
+        let store = try makeStore()
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("open", .today, 0)])
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "example", limit: 10), [])
+    }
+
+    func testRemoveArchivedTab() throws {
+        let store = try makeStore()
+        try store.archive([tab("old", .today, 0)], keepingOpen: [tab("open", .today, 0)], profileID: "personal")
+        XCTAssertFalse(try store.removeArchivedTab(id: "open", profileID: "personal"), "only archived tabs")
+        XCTAssertFalse(try store.removeArchivedTab(id: "old", profileID: "p-nobody00"))
+        XCTAssertTrue(try store.removeArchivedTab(id: "old", profileID: "personal"))
+        XCTAssertEqual(try store.archivedTabs(profileID: "personal"), [])
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["open"])
+    }
 }

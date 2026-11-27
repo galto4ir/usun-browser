@@ -317,6 +317,28 @@ public final class BrowserStore {
         ), Self.tab)
     }
 
+    /// The profile's archived tabs whose title, name or URL contains every word of
+    /// `query` (any case), most recently used first (the command bar).
+    public func searchArchivedTabs(profileID: String, query: String, limit: Int) throws -> [TabRecord] {
+        let words = SearchText.words(query)
+        guard !words.isEmpty, limit > 0 else { return [] }
+        let filter = SearchText.likeFilter(words, title: "(title || ' ' || COALESCE(custom_title, ''))", url: "url")
+        return Self.decode(try database.query(
+            "SELECT * FROM tabs WHERE profile_id = ? AND section = 'archived'\(filter.sql) ORDER BY last_active DESC, id LIMIT ?",
+            [.text(profileID)] + filter.arguments + [.integer(Int64(limit))]
+        ), Self.tab)
+    }
+
+    /// Takes a tab out of the archive: it is being reopened as a new tab. False if the
+    /// profile has no such archived tab.
+    @discardableResult
+    public func removeArchivedTab(id: String, profileID: String) throws -> Bool {
+        try database.query(
+            "DELETE FROM tabs WHERE id = ? AND profile_id = ? AND section = 'archived'", [.text(id), .text(profileID)]
+        )
+        return database.changes == 1
+    }
+
     /// Replaces the profile's Pinned and Today tabs with `tabs`; archived tabs are kept.
     /// Throws, changing nothing, if a tab's id is already used by an archived tab or by
     /// another profile's tab.

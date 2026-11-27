@@ -111,5 +111,3 @@ public final class HistoryStore {
         )
     }
 }
-
-public final class BookmarkStore { init(database: Database) {} }
