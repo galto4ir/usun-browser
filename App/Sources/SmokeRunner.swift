@@ -682,8 +682,9 @@ final class SmokeRunner {
 
     /// profiles-check, on the light profile 2: the theme editor's model (what its popover
     /// changes) makes it dark with another colour, intensity and grain. The window follows
-    /// at once while the store still has the old theme; closing the editor (`commit`)
-    /// saves it. Then the Profile menu's icon and rename actions save too.
+    /// at once while the store still has the old theme; renaming the profile meanwhile
+    /// saves the name only; closing the editor (`commit`) saves the theme, keeping the new
+    /// name. Then the Profile menu's icon action saves too.
     private func checkProfileMenu() {
         let profiles = session.profiles
         let id = state.profileRecord.id
@@ -701,22 +702,30 @@ final class SmokeRunner {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self else { return }
             if let problem = self.appearanceProblem(expected: .darkAqua) { return self.fail("while editing: " + problem) }
+            // Renaming while the editor is open saves the name, not the theme being previewed.
+            let menu = ProfileMenuModel(session: self.session)
+            menu.startRename(id)
+            menu.finishRename(id, name: "  Smoke Renamed ")
+            guard let during = saved(), during.name == "Smoke Renamed", during.appearance == .light,
+                  menu.renamingProfileID == nil else {
+                return self.fail("renaming while the theme editor is open saved \(String(describing: saved()))")
+            }
+            guard self.session.currentProfile.appearance == .dark, self.session.currentProfile.name == "Smoke Renamed" else {
+                return self.fail("after the rename the window shows \(self.session.currentProfile)")
+            }
             do {
                 try editor.commit()
             } catch {
                 return self.fail("the theme could not be saved: \(error)")
             }
             guard let record = saved(), record.theme == ProfileTheme(appearance: .dark, intensity: 0.3, grain: 0.1),
-                  record.color == "#8b5cf6" else {
+                  record.color == "#8b5cf6", record.name == "Smoke Renamed" else {
                 return self.fail("the saved theme is \(String(describing: saved()))")
             }
-            let menu = ProfileMenuModel(session: self.session)
             menu.setIcon(id, .symbol("star.fill"))
-            menu.startRename(id)
-            menu.finishRename(id, name: "  Smoke Renamed ")
-            guard let renamed = saved(), renamed.icon == "symbol:star.fill", renamed.name == "Smoke Renamed",
-                  menu.renamingProfileID == nil else {
-                return self.fail("after the icon and rename actions the profile is \(String(describing: saved()))")
+            guard let changed = saved(), changed.icon == "symbol:star.fill", changed.name == "Smoke Renamed",
+                  changed.theme == record.theme else {
+                return self.fail("after the icon action the profile is \(String(describing: saved()))")
             }
             self.finish(ok: true)
         }

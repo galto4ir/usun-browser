@@ -63,7 +63,7 @@ final class ProfileSlide: ObservableObject {
 
     /// The palette of `id` (nil: the shown profile).
     func palette(_ id: String?) -> ThemePalette {
-        (id.flatMap { session.profiles.profile($0) } ?? session.currentProfile).palette
+        (id.flatMap { session.profiles.displayedProfile($0) } ?? session.currentProfile).palette
     }
 
     /// The shown profile's palette, blended toward the neighbour's as far as it has come
@@ -83,7 +83,7 @@ final class ProfileSlide: ObservableObject {
     /// shown it, else its saved tabs and folders, with their saved site icons (read once
     /// per slide).
     func peek(_ id: String) -> SidebarPeek.Snapshot {
-        let profile = session.profiles.profile(id) ?? session.currentProfile
+        let profile = session.profiles.displayedProfile(id) ?? session.currentProfile
         if let state = session.states[id] {
             return SidebarPeek.Snapshot(
                 profile: profile, favorites: state.list.favorites, pinnedTree: state.list.pinnedTree,

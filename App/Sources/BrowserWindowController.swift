@@ -88,7 +88,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         session.onSwitch = { [weak self] state in self?.bind(state) }
         bind(session.current)
         // A profile's theme can change while it is shown (Edit Profile, the theme editor).
-        profilesSink = session.profiles.$profiles.dropFirst().sink { [weak self] _ in
+        profilesSink = session.profiles.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.applyAppearance() }
         }
         swipe.isInSwipeArea = { [weak self] event in self?.isInSwipeArea(event) ?? false }
@@ -656,6 +656,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     func windowWillClose(_ notification: Notification) {
         commandBar?.close()
+        profileMenu.commitOpenThemeEditor()
         if let swipeMonitor {
             NSEvent.removeMonitor(swipeMonitor)
             self.swipeMonitor = nil

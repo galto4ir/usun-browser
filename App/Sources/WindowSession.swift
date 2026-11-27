@@ -35,9 +35,10 @@ final class WindowSession: ObservableObject {
         states[profileID] = first
     }
 
-    /// The shown profile's current record (name, icon and color change while it's shown).
+    /// The shown profile's current record (name, icon and color change while it's shown),
+    /// with a theme being edited, as drawn.
     var currentProfile: ProfileRecord {
-        profiles.profile(current.profileRecord.id) ?? current.profileRecord
+        profiles.displayedProfile(current.profileRecord.id) ?? current.profileRecord
     }
 
     /// Every tab of every profile in this window (to close them with the window).

@@ -88,6 +88,17 @@ final class ProfileMenuModel: ObservableObject {
         save(record)
     }
 
+    /// Saves the theme of an open theme editor (its window is closing or the app is
+    /// quitting, and the popover may not get to close first).
+    func commitOpenThemeEditor() {
+        guard let popover, popover.kind == .theme else { return }
+        do {
+            try profiles.commitPreview(popover.profileID)
+        } catch {
+            NSLog("Usun: could not save the theme: %@", "\(error)")
+        }
+    }
+
     private func save(_ record: ProfileRecord) {
         do {
             try profiles.update(record)

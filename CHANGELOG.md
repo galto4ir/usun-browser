@@ -99,6 +99,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   Dark: a light theme on a dark colour (white text) gets the white 16% pill, a dark theme
   on a bright colour (dark text) the white 45% one; where a white pill would make white
   text hard to read, it is a black 12% pill. Text keeps 4.5:1 on the pill (tested).
+- Theme edits are never saved early or lost: the theme editor's preview is kept apart
+  from the saved Profile, so renaming the Profile or changing its icon while the editor
+  is open saves only that; the theme is saved when the editor closes, and also when its
+  window closes or the app quits with it open.
 
 **Tests**
 - Smoke: the profiles run makes its second Profile light and checks the window's

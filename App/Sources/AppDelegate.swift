@@ -423,6 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// UBEngine closes the browsers (closing must not change the saved session).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         for controller in windowControllers {
+            controller.profileMenu.commitOpenThemeEditor()
             controller.session.shutDown()
         }
         return .terminateNow

@@ -3,12 +3,11 @@ import SwiftUI
 import UsunCore
 
 /// A profile's theme while it is being edited: every change shows at once (the window and
-/// sidebar redraw from `ProfileManager.preview`), and `commit` saves it.
+/// sidebar redraw from `ProfileManager.preview`, kept apart from the saved record), and
+/// `commit` saves it.
 final class ThemeEditorModel: ObservableObject {
     let profileID: String
     private let profiles: ProfileManager
-    /// The profile as saved when editing began (for `commit` to tell what changed).
-    private let original: ProfileRecord?
 
     @Published var color: String { didSet { preview() } }
     @Published var appearance: ThemeAppearance { didSet { preview() } }
@@ -18,15 +17,14 @@ final class ThemeEditorModel: ObservableObject {
     init(profiles: ProfileManager, profileID: String) {
         self.profiles = profiles
         self.profileID = profileID
-        let record = profiles.profile(profileID)
-        original = record
+        let record = profiles.displayedProfile(profileID)
         color = record?.color ?? ProfilePalette.colors[0]
         appearance = record?.appearance ?? ProfileTheme.newProfile.appearance
         intensity = record?.intensity ?? ProfileTheme.newProfile.intensity
         grain = record?.grain ?? ProfileTheme.newProfile.grain
     }
 
-    /// The profile with the edited theme (nil if it was deleted meanwhile).
+    /// The saved profile with the edited theme (nil if it was deleted meanwhile).
     var edited: ProfileRecord? {
         guard var record = profiles.profile(profileID) else { return nil }
         record.color = color
@@ -34,16 +32,11 @@ final class ThemeEditorModel: ObservableObject {
         return record
     }
 
-    /// Saves the theme (the popover closed). If the store refuses, the saved theme comes back.
+    /// Saves the theme (the popover closed, or its window is closing or the app quitting).
+    /// If the store refuses, the saved theme comes back.
     func commit() throws {
-        guard let record = edited else { return }
-        guard record != original else { return }
-        do {
-            try profiles.update(record)
-        } catch {
-            profiles.reload()
-            throw error
-        }
+        preview()
+        try profiles.commitPreview(profileID)
     }
 
     private func preview() {

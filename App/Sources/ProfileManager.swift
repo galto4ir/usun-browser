@@ -4,7 +4,11 @@ import UsunCore
 /// The profiles (from the store) and their Chromium request contexts; one per app.
 /// A profile's context is created the first time a window shows it, then kept until quit.
 final class ProfileManager: ObservableObject {
+    /// The profiles as saved. Changes (rename, icon) are made to these, never to a preview.
     @Published private(set) var profiles: [ProfileRecord]
+    /// Themes being edited (by profile id): shown (`displayedProfile`) but not saved until
+    /// `commitPreview`. Only the colour and theme of a preview are used.
+    @Published private var previews: [String: ProfileRecord] = [:]
     let store: BrowserStore
     private let paths: AppPaths
     private var contexts: [String: UBProfileContext] = [:]
@@ -18,8 +22,20 @@ final class ProfileManager: ObservableObject {
     /// The site icons on disk (`AppPaths.favicons`).
     var favicons: FaviconCache { FaviconCache(root: paths.favicons) }
 
+    /// The profile as saved: what any change starts from.
     func profile(_ id: String) -> ProfileRecord? {
         profiles.first { $0.id == id }
+    }
+
+    /// The profile as the window draws it: as saved, with the colour and theme being
+    /// edited, if any.
+    func displayedProfile(_ id: String) -> ProfileRecord? {
+        guard var record = profile(id) else { return nil }
+        if let preview = previews[id] {
+            record.color = preview.color
+            record.theme = preview.theme
+        }
+        return record
     }
 
     /// The profile the main window showed last, else the first one.
@@ -73,11 +89,22 @@ final class ProfileManager: ObservableObject {
         return record
     }
 
-    /// Shows `record` (a theme being edited) everywhere without saving it; `update` saves
-    /// it, `reload` drops it.
+    /// Shows `record`'s colour and theme (being edited) everywhere without saving them;
+    /// `commitPreview` saves them.
     func preview(_ record: ProfileRecord) {
-        guard let index = profiles.firstIndex(where: { $0.id == record.id }), profiles[index] != record else { return }
-        profiles[index] = record
+        guard profile(record.id) != nil, previews[record.id] != record else { return }
+        previews[record.id] = record
+    }
+
+    /// Saves the previewed colour and theme of `id` onto its saved record (keeping a name or
+    /// icon changed meanwhile) and ends the preview. Nothing to save is not an error. If the
+    /// store refuses, the preview ends anyway (the saved theme comes back) and it throws.
+    func commitPreview(_ id: String) throws {
+        guard let preview = previews.removeValue(forKey: id), var record = profile(id) else { return }
+        guard record.color != preview.color || record.theme != preview.theme else { return }
+        record.color = preview.color
+        record.theme = preview.theme
+        try update(record)
     }
 
     func update(_ record: ProfileRecord) throws {
@@ -95,6 +122,7 @@ final class ProfileManager: ObservableObject {
         precondition(profiles.count > 1, "the last profile can't be deleted")
         try store.deleteProfile(id: id)
         profiles.removeAll { $0.id == id }
+        previews[id] = nil
         contexts[id] = nil
     }
 
