@@ -329,7 +329,7 @@ final class SmokeRunner {
 
     /// import: once the first page has loaded, everything in the fixture folder is
     /// imported (ImportController, as the sheet does) and checked; then the window
-    /// switches to the new profile and its first pinned tab (the favorite) must load.
+    /// switches to the new profile and its favorite must load.
     private func checkImportStep(_ selected: TabViewModel, title: String, onFirstProfile: Bool) {
         switch dockStep {
         case 0:
@@ -346,13 +346,13 @@ final class SmokeRunner {
                 completion: { [weak self] summary in self?.checkImport(summary) }
             )
         case 1:
-            // The import and its checks are done: show the new profile's first pinned tab (the favorite).
+            // The import and its checks are done: show the new profile's favorite.
             guard let id = importedProfileID else { return }
             guard session.switchTo(id) else { return fail("could not switch to the imported profile") }
-            guard let pinned = state.list.pinned.first else { return fail("the imported profile shows no pinned tab") }
-            state.select(pinned.id)
+            guard let favorite = state.list.favorites.first else { return fail("the imported profile shows no favorite") }
+            state.select(favorite.id)
         case 2:
-            guard !onFirstProfile, selected.id == state.list.pinned.first?.id, title == config.expectedTitle else { return }
+            guard !onFirstProfile, selected.id == state.list.favorites.first?.id, title == config.expectedTitle else { return }
             finish(ok: true)
             return
         default:
@@ -374,15 +374,42 @@ final class SmokeRunner {
         else { return fail("the import did not create one profile: \(summary.profiles.map(\.problems))") }
         let id = record.id
 
-        if record.name != "Smoke Space" || record.icon != "🧪" || record.color != "#00c2ff" {
+        if record.name != "Smoke Space" || record.icon != "🧪" || record.color != "#666789" {
             problems.append("the new profile is \(record.name) \(record.icon) \(record.color)")
         }
-        let tabs = (try? store.openTabs(profileID: id)) ?? []
-        // The Arc profile's favorite first, pinned; then the Space's pinned and Today tabs.
-        if tabs.count != 3 || tabs[0].section != .pinned || !tabs[0].url.hasSuffix("/smoke.html?favorite")
-            || tabs[1].section != .pinned || !tabs[1].url.hasSuffix("/smoke.html")
-            || tabs[2].section != .today || !tabs[2].url.hasSuffix("/" + Self.secondPageName) {
-            problems.append("its saved tabs are \(tabs.map { "\($0.section) \($0.url)" })")
+        if record.appearance != .dark || abs(record.intensity - 0.6) > 0.0001 || abs(record.grain - 0.4) > 0.0001 {
+            problems.append("its theme is \(record.appearance) \(record.intensity) \(record.grain), not dark 0.6 0.4")
+        }
+        // The Arc profile's favorite in Favorites; Pinned with its folders; Today.
+        let list = TabList((try? store.openTabs(profileID: id)) ?? [], folders: (try? store.folders(profileID: id)) ?? [])
+        func describe(_ nodes: [PinnedNode]) -> String {
+            nodes.map { node -> String in
+                switch node {
+                case .tab(let tab): return tab.url.hasPrefix("file:") ? (tab.url as NSString).lastPathComponent : tab.url
+                case .folder(let folder, let children): return "\(folder.title)[\(describe(children))]"
+                }
+            }.joined(separator: ", ")
+        }
+        let tree = describe(list.pinnedTree)
+        let expectedTree = "smoke.html, Smoke Folder[https://icon.usun.test/, Smoke Inner[https://inner.usun.test/]]"
+        if list.favorites.count != 1 || !(list.favorites.first?.url.hasSuffix("/smoke.html?favorite") ?? false)
+            || tree != expectedTree
+            || list.today.count != 1 || !(list.today.first?.url.hasSuffix("/" + Self.secondPageName) ?? false) {
+            problems.append(
+                "its favorites are \(list.favorites.map(\.url)), Pinned is \(tree) (not \(expectedTree)), "
+                    + "Today is \(list.today.map(\.url))"
+            )
+        }
+        // Arc's cached icon of the icon.usun.test tab, by its host, in the new profile only.
+        let iconFile = URL(fileURLWithPath: ProcessInfo.processInfo.environment["USUN_SMOKE_IMPORT_ROOT"] ?? "")
+            .appendingPathComponent("Arc/SidebarItemsFaviconCache")
+            .appendingPathComponent(ArcSidebar.iconCacheName(forItemID: "tab-icon"))
+        let icon = profiles.favicons.pngData(forURL: "https://icon.usun.test/some/page", profileID: id)
+        if icon == nil || icon != (try? Data(contentsOf: iconFile)) {
+            problems.append("the cached icon of icon.usun.test is \(icon.map { "\($0.count) other bytes" } ?? "missing")")
+        }
+        if profiles.favicons.pngData(forURL: "https://icon.usun.test/", profileID: ProfileRecord.firstProfile.id) != nil {
+            problems.append("the cached icon leaked into the first profile")
         }
         let bookmarks = ((try? store.bookmarks.all(profileID: id)) ?? []).map(\.url)
         if bookmarks != ["https://import.usun.test/bookmark"] {
@@ -392,7 +419,7 @@ final class SmokeRunner {
         if found != ["https://import.usun.test/history"] {
             problems.append("searching its history for “Import History” found \(found)")
         }
-        if imported.tabs != 3 || imported.bookmarks != 1 || imported.history != 1
+        if imported.tabs != 5 || imported.bookmarks != 1 || imported.history != 1
             || imported.cookiesFound != 1 || imported.cookiesImported != 1 {
             problems.append(
                 "the summary counts \(imported.tabs) tabs, \(imported.bookmarks) bookmarks, \(imported.history) history "

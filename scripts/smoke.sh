@@ -17,9 +17,10 @@
 #   blocking  requests to listed hosts (and their subdomains) are cancelled and counted, within
 #             their rule's request types and except @@ hosts; others are not
 #   import   a fake Arc install (scripts/make-import-fixture.py; never the real browsers or the
-#             Keychain) becomes a new profile: its Space's name, emoji and colour, its tabs
-#             (the Arc profile's favorite first, pinned, and shown at the end), bookmark,
-#             history entry and decrypted cookie (in that profile only); the fake
+#             Keychain) becomes a new profile: its Space's name, emoji, colour and theme, its
+#             tabs (the Arc profile's favorite in Favorites, shown at the end; Pinned with a
+#             folder and a nested folder; Today), Arc's cached icon of one tab by its host,
+#             bookmark, history entry and decrypted cookie (in that profile only); the fake
 #             install's files are left exactly as they were
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.

@@ -55,6 +55,14 @@ public enum ImportSource: String, CaseIterable, Sendable {
         return applicationSupport.appendingPathComponent("Arc/StorableSidebar.json")
     }
 
+    /// Arc's `SidebarItemsFaviconCache` folder (next to the sidebar file): one 32 × 32 PNG
+    /// per sidebar item, named `ArcSidebar.iconCacheName(forItemID:)`. nil for the other
+    /// browsers. The folder may not exist.
+    public func arcIconCacheFolder(in applicationSupport: URL) -> URL? {
+        guard self == .arc else { return nil }
+        return applicationSupport.appendingPathComponent("Arc/SidebarItemsFaviconCache", isDirectory: true)
+    }
+
     /// The browsers installed here: those whose data folder has a `Local State` file.
     public static func available(in applicationSupport: URL) -> [ImportSource] {
         allCases.filter { source in

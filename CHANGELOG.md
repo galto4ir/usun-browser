@@ -25,6 +25,14 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   in the data folder): PNGs only, at most 64 KB, http and https pages only. A deleted
   Profile's icons are removed with its folder at the next launch.
 
+**Import**
+- Arc import keeps the Space's Pinned folders (nested, in order), puts the Arc profile's
+  favorites in Favorites (still for the first chosen Space of that profile), and brings
+  the theme (colour, light or dark, intensity, grain) and named icons (as SF Symbols).
+  Each tab's icon from Arc's own cache (`SidebarItemsFaviconCache`, read from a copy,
+  PNG ≤ 64 KB) goes into the new Profile's site icon cache. Chrome, Brave and Edge
+  imports are unchanged.
+
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 
 **New**

@@ -61,7 +61,8 @@ public struct FaviconCache: Sendable {
         return host.lowercased()
     }
 
-    static func isAcceptable(_ data: Data) -> Bool {
+    /// Whether `data` can be kept: a PNG (by its signature) of at most `maximumSize` bytes.
+    public static func isAcceptable(_ data: Data) -> Bool {
         data.count <= maximumSize && data.count >= pngSignature.count && data.prefix(pngSignature.count).elementsEqual(pngSignature)
     }
 }

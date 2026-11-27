@@ -15,6 +15,9 @@ final class ProfileManager: ObservableObject {
         profiles = try store.profilesCreatingDefault()
     }
 
+    /// The site icons on disk (`AppPaths.favicons`).
+    var favicons: FaviconCache { FaviconCache(root: paths.favicons) }
+
     func profile(_ id: String) -> ProfileRecord? {
         profiles.first { $0.id == id }
     }

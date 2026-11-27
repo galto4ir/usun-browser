@@ -1,7 +1,9 @@
+import CryptoKit
 import Foundation
 
 /// Reads Arc's `StorableSidebar.json` (format version 1): its Spaces, each with its
-/// pinned tabs and today tabs, and each Arc profile's favorites. Folders are flattened.
+/// Pinned tree (tabs and nested folders), today tabs, theme and icon, and each Arc
+/// profile's favorites.
 public enum ArcSidebar {
     public enum Error: Swift.Error, Equatable {
         /// The data isn't JSON, or isn't a sidebar file this version understands.
@@ -13,24 +15,37 @@ public enum ArcSidebar {
         public var title: String
         /// The Space's emoji, or nil if it uses one of Arc's named icons.
         public var icon: String?
+        /// The name of Arc's icon (`{"icon": "planet"}`), or nil if it has an emoji or none.
+        /// `ProfileIcon.fromArc(_:exists:)` turns it into a symbol.
+        public var iconName: String?
         /// "#rrggbb" from the Space's theme, or nil if it has none.
         public var color: String?
+        /// The theme (`windowTheme.background.single`), or nil if the Space has none.
+        public var theme: ProfileTheme?
         /// The Arc profile folder the Space browses with ("Default", "Profile 1"…).
         public var profileDirectory: String
-        /// Pinned tabs, then today's tabs (favorites are in `Result.favorites`).
-        public var tabs: [ImportedTab]
+        /// Pinned: tabs and folders (Arc's lists), nested, in order.
+        public var pinned: [ImportedNode]
+        /// Today's tabs (folders there are flattened). Favorites are in `Result.favorites`.
+        public var today: [ImportedTab]
 
         public init(
-            id: String, title: String, icon: String? = nil, color: String? = nil, profileDirectory: String,
-            tabs: [ImportedTab] = []
+            id: String, title: String, icon: String? = nil, iconName: String? = nil, color: String? = nil,
+            theme: ProfileTheme? = nil, profileDirectory: String, pinned: [ImportedNode] = [], today: [ImportedTab] = []
         ) {
             self.id = id
             self.title = title
             self.icon = icon
+            self.iconName = iconName
             self.color = color
+            self.theme = theme
             self.profileDirectory = profileDirectory
-            self.tabs = tabs
+            self.pinned = pinned
+            self.today = today
         }
+
+        /// Pinned tabs depth-first, then today's tabs.
+        public var tabs: [ImportedTab] { ImportedNode.tabs(in: pinned) + today }
     }
 
     /// What a sidebar file holds.
@@ -93,22 +108,32 @@ public enum ArcSidebar {
             // A Space whose folder name isn't a plain folder name is skipped.
             guard let profileDirectory = directory(of: model["profile"]) else { return nil }
             let custom = model["customInfo"] as? Model
-            let emoji = (custom?["iconType"] as? Model)?["emoji_v2"] as? String
-            let palette = (custom?["windowTheme"] as? Model)?["primaryColorPalette"] as? Model
+            let iconType = custom?["iconType"] as? Model
+            let emoji = iconType?["emoji_v2"] as? String
+            let iconName = iconType?["icon"] as? String
+            let windowTheme = custom?["windowTheme"] as? Model
+            let palette = windowTheme?["primaryColorPalette"] as? Model
+            let background = ((windowTheme?["background"] as? Model)?["single"] as? Model)?["_0"] as? Model
+            let blended = (((((background?["style"] as? Model)?["color"] as? Model)?["_0"] as? Model)?[
+                "blendedSingleColor"] as? Model)?["_0"] as? Model)
 
             var visited = Set<String>()
-            var tabs: [ImportedTab] = []
+            var pinned: [ImportedNode] = []
+            var today: [ImportedTab] = []
             let containers = containerIDs(of: model)
-            if let pinned = containers.pinned {
-                tabs += walk(pinned, items: items, visited: &visited).map { tab(from: $0, isPinned: true) }
+            if let id = containers.pinned, visited.insert(id).inserted {
+                pinned = tree(id, items: items, visited: &visited)
             }
-            if let unpinned = containers.unpinned {
-                tabs += walk(unpinned, items: items, visited: &visited).map { tab(from: $0, isPinned: false) }
+            if let id = containers.unpinned {
+                today = walk(id, items: items, visited: &visited).map { tab(from: $0, isPinned: false) }
             }
             return Space(
                 id: id, title: model["title"] as? String ?? "",
-                icon: emoji.flatMap { $0.isEmpty ? nil : $0 }, color: hex(from: palette?["midTone"]),
-                profileDirectory: profileDirectory, tabs: tabs
+                icon: emoji.flatMap { $0.isEmpty ? nil : $0 },
+                iconName: emoji.map(\.isEmpty) == false ? nil : iconName.flatMap { $0.isEmpty ? nil : $0 },
+                color: hex(from: blended?["color"]) ?? hex(from: palette?["midTone"]),
+                theme: background.map { theme(from: $0, modifiers: blended?["modifiers"] as? Model) },
+                profileDirectory: profileDirectory, pinned: pinned, today: today
             )
         }
         return Result(spaces: spaces, favorites: favorites)
@@ -143,6 +168,50 @@ public enum ArcSidebar {
         return (pinned, unpinned)
     }
 
+    /// The nodes under the item `id`, in order: a tab is a `.tab`, an Arc list (`data.list`)
+    /// a `.folder` with its own nodes, and anything else (a container) is walked in place.
+    /// Unknown ids, cycles and tabs whose URL isn't http, https or file are skipped.
+    private static func tree(_ id: String, items: [String: Model], visited: inout Set<String>) -> [ImportedNode] {
+        var nodes: [ImportedNode] = []
+        for child in (items[id]?["childrenIds"] as? [Any] ?? []).compactMap({ $0 as? String }) {
+            guard let item = items[child] else { continue }
+            let data = item["data"] as? Model
+            if data?["tab"] != nil {
+                nodes += walk(child, items: items, visited: &visited).map { .tab(tab(from: $0, isPinned: true)) }
+            } else if data?["list"] != nil {
+                guard visited.insert(child).inserted else { continue }
+                nodes.append(.folder(title: item["title"] as? String ?? "", children: tree(child, items: items, visited: &visited)))
+            } else {
+                guard visited.insert(child).inserted else { continue }
+                nodes += tree(child, items: items, visited: &visited)
+            }
+        }
+        return nodes
+    }
+
+    /// The theme of `windowTheme.background.single._0`: its content appearance ("light"
+    /// or "dark", anything else is dark), `intensityFactor` and `noiseFactor` (clamped to
+    /// 0…1). Missing parts take `ProfileTheme.newProfile`'s.
+    private static func theme(from background: Model, modifiers: Model?) -> ProfileTheme {
+        let defaults = ProfileTheme.newProfile
+        func unit(_ value: Any?, _ fallback: Double) -> Double {
+            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  number.doubleValue.isFinite else { return fallback }
+            return min(max(number.doubleValue, 0), 1)
+        }
+        return ProfileTheme(
+            appearance: (background["contentOverBackgroundAppearance"] as? String) == "light" ? .light : .dark,
+            intensity: unit(modifiers?["intensityFactor"], defaults.intensity),
+            grain: unit(modifiers?["noiseFactor"], defaults.grain)
+        )
+    }
+
+    /// The file name of an item's icon in Arc's `SidebarItemsFaviconCache` folder: the MD5
+    /// of its id, lowercased, as 32 hex digits.
+    public static func iconCacheName(forItemID id: String) -> String {
+        Insecure.MD5.hash(data: Data(id.lowercased().utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
     /// The tabs under the item `id`, in order: a tab is emitted and anything else (a
     /// folder, a container) is walked in place. Unknown ids, cycles and tabs whose URL
     /// isn't http, https or file are skipped.
@@ -152,6 +221,7 @@ public enum ArcSidebar {
             guard let url = saved["savedURL"] as? String, HistoryStore.isRecorded(url) else { return [] }
             var tab = saved
             tab["title"] = item["title"]
+            tab[arcIDKey] = id
             return [tab]
         }
         var tabs: [Model] = []
@@ -161,8 +231,11 @@ public enum ArcSidebar {
         return tabs
     }
 
+    /// Where `walk` puts the item's id in the tab model it returns.
+    private static let arcIDKey = "usun.arcItemID"
+
     /// A tab from `walk`: Arc's saved URL, page title and last use, with the user's own
-    /// name for it (if any) under `title`.
+    /// name for it (if any) under `title` and the item's id under `arcIDKey`.
     private static func tab(from saved: Model, isPinned: Bool) -> ImportedTab {
         let name = saved["title"] as? String
         let lastActive = (saved["timeLastActiveAt"] as? NSNumber).map {
@@ -170,7 +243,8 @@ public enum ArcSidebar {
         }
         return ImportedTab(
             url: saved["savedURL"] as? String ?? "", title: saved["savedTitle"] as? String ?? "",
-            customTitle: name.flatMap { $0.isEmpty ? nil : $0 }, isPinned: isPinned, lastActive: lastActive
+            customTitle: name.flatMap { $0.isEmpty ? nil : $0 }, isPinned: isPinned, lastActive: lastActive,
+            arcID: saved[arcIDKey] as? String
         )
     }
 

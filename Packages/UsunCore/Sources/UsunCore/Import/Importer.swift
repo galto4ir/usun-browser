@@ -12,7 +12,8 @@ public struct Importer {
     }
 
     /// Creates one new Profile per ImportedProfile (name, icon and colour from it, or the
-    /// next from ProfilePalette), then its tabs, bookmarks and history, each in its own
+    /// next from ProfilePalette, and its theme, or `ProfileTheme.newProfile`), then its
+    /// favorites, Pinned folders and tabs, Today tabs, bookmarks and history, each in its own
     /// transaction: a failure is recorded in `problems` and the rest still runs. Cookies
     /// are not written here (the engine does that): the summary only counts them.
     ///
@@ -32,16 +33,20 @@ public struct Importer {
             cookiesFound: imported.cookies.count, savedPasswords: imported.savedPasswordCount
         )
 
-        // Only pages worth keeping (http, https, file), as everywhere else in the store.
-        let tabs = imported.tabs.filter { HistoryStore.isRecorded($0.url) }
         do {
             var profileID = ""
+            var count = 0
             try store.database.transaction {
-                profileID = try createProfile(named: summary.name, icon: imported.icon, color: imported.color)
-                try store.replaceOpenTabs(profileID: profileID, with: records(of: tabs, profileID: profileID, at: date))
+                profileID = try createProfile(
+                    named: summary.name, icon: imported.icon, color: imported.color,
+                    theme: imported.theme ?? .newProfile
+                )
+                let (tabs, folders) = records(of: imported, profileID: profileID, at: date)
+                try store.replaceOpenTabs(profileID: profileID, with: tabs, folders: folders)
+                count = tabs.count
             }
             summary.profileID = profileID
-            summary.tabs = tabs.count
+            summary.tabs = count
         } catch {
             summary.problems.append("The profile could not be created: \(error)")
             return summary
@@ -77,32 +82,68 @@ public struct Importer {
 
     /// Inserts a new profile after the existing ones and returns its id. A missing icon
     /// or colour is the palette's next, given the profiles that exist by now (those
-    /// created earlier in this run too).
-    private func createProfile(named name: String, icon: String?, color: String?) throws -> String {
+    /// created earlier in this run too). The theme's intensity and grain are clamped to 0…1.
+    private func createProfile(named name: String, icon: String?, color: String?, theme: ProfileTheme) throws -> String {
         let existing = try store.profiles()
         let suggestion = ProfilePalette.suggestion(existing: existing)
         var id = ProfileRecord.newID()
         while existing.contains(where: { $0.id == id }) { id = ProfileRecord.newID() }
+        func unit(_ value: Double) -> Double { value.isFinite ? min(max(value, 0), 1) : 0 }
         try store.insertProfile(ProfileRecord(
             id: id, name: name,
             icon: icon.flatMap { $0.isEmpty ? nil : $0 } ?? suggestion.icon,
             color: color.flatMap { $0.isEmpty ? nil : $0 } ?? suggestion.color,
-            position: (existing.map(\.position).max() ?? -1) + 1
+            position: (existing.map(\.position).max() ?? -1) + 1,
+            appearance: theme.appearance, intensity: unit(theme.intensity), grain: unit(theme.grain)
         ))
         return id
     }
 
-    /// Pinned tabs in order in Pinned, the others in order in Today.
-    private func records(of tabs: [ImportedTab], profileID: String, at date: Date) -> [TabRecord] {
-        var positions: [TabSection: Int] = [:]
-        return tabs.map { tab in
-            let section: TabSection = tab.isPinned ? .pinned : .today
-            let position = positions[section, default: 0]
-            positions[section] = position + 1
-            return TabRecord(
-                profileID: profileID, section: section, position: position, url: tab.url, title: tab.title,
-                customTitle: tab.customTitle, lastActive: tab.lastActive ?? date, created: date
+    /// What a folder without a name is called.
+    static let untitledFolder = "Untitled Folder"
+
+    /// The favorites in order in `.favorite`; Pinned as a tree, each folder a new
+    /// `FolderRecord` (open) and the tabs and folders of each parent numbered 0…n-1
+    /// together; Today in order. Tabs that aren't web or file pages are left out (as
+    /// everywhere else in the store); folders are kept even when they end up empty.
+    private func records(
+        of imported: ImportedProfile, profileID: String, at date: Date
+    ) -> (tabs: [TabRecord], folders: [FolderRecord]) {
+        var tabs: [TabRecord] = []
+        var folders: [FolderRecord] = []
+        func record(_ tab: ImportedTab, _ section: TabSection, _ position: Int, folder: String? = nil) -> TabRecord {
+            TabRecord(
+                profileID: profileID, section: section, position: position, folderID: folder, url: tab.url,
+                title: tab.title, customTitle: tab.customTitle, lastActive: tab.lastActive ?? date, created: date
             )
         }
+        func flat(_ list: [ImportedTab], _ section: TabSection) {
+            for (position, tab) in list.filter({ HistoryStore.isRecorded($0.url) }).enumerated() {
+                tabs.append(record(tab, section, position))
+            }
+        }
+        func tree(_ nodes: [ImportedNode], parent: String?) {
+            var position = 0
+            for node in nodes {
+                switch node {
+                case .tab(let tab):
+                    guard HistoryStore.isRecorded(tab.url) else { continue }
+                    tabs.append(record(tab, .pinned, position, folder: parent))
+                case .folder(let title, let children):
+                    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let folder = FolderRecord(
+                        profileID: profileID, parentID: parent, title: trimmed.isEmpty ? Self.untitledFolder : trimmed,
+                        position: position
+                    )
+                    folders.append(folder)
+                    tree(children, parent: folder.id)
+                }
+                position += 1
+            }
+        }
+        flat(imported.favorites, .favorite)
+        tree(imported.pinned, parent: nil)
+        flat(imported.today, .today)
+        return (tabs, folders)
     }
 }

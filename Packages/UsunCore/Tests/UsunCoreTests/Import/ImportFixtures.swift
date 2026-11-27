@@ -55,7 +55,18 @@ enum ImportFixtures {
                 "profile": profile1,
                 "customInfo": [
                     "iconType": ["emoji_v2": "💼"],
-                    "windowTheme": ["primaryColorPalette": ["midTone": ["red": 0, "green": 0.76, "blue": 1, "alpha": 1]]],
+                    // As Arc writes it: the colour and its modifiers under background.single.
+                    "windowTheme": [
+                        "background": ["single": ["_0": [
+                            "contentOverBackgroundAppearance": "light",
+                            "isVibrant": true,
+                            "style": ["color": ["_0": ["blendedSingleColor": ["_0": [
+                                "color": ["red": 0, "green": 0.76, "blue": 1, "alpha": 1, "colorSpace": "extendedSRGB"],
+                                "modifiers": ["intensityFactor": 0.7, "noiseFactor": 0.2, "overlay": "grain"],
+                            ]]]]],
+                        ]]],
+                        "primaryColorPalette": ["midTone": ["red": 1, "green": 0, "blue": 0, "alpha": 1]],
+                    ],
                 ],
                 "containerIDs": ["unpinned", "A-unpinned", "pinned", "A-pinned"],
             ])
@@ -64,8 +75,11 @@ enum ImportFixtures {
         items += container("A-pinned", children: ["tab-mail", "folder-1", "no-such-item", "tab-settings", "folder-loop"],
                            type: ["spaceItems": ["_0": "space-A"]])
         items += tab("tab-mail", "https://mail.example.com/", "Mail")
-        items += item("folder-1", children: ["tab-docs", "tab-calendar"], title: "Folder", data: ["list": [String: Any]()])
+        items += item("folder-1", children: ["tab-docs", "folder-inner", "tab-calendar"], title: "Folder",
+                      data: ["list": [String: Any]()])
         items += tab("tab-docs", "https://docs.example.com/", "Docs", title: "My Docs")
+        items += item("folder-inner", children: ["tab-wiki", "folder-1"], title: "Inner", data: ["list": [String: Any]()])
+        items += tab("tab-wiki", "https://wiki.example.com/", "Wiki")
         items += tab("tab-calendar", "https://calendar.example.com/", "Calendar")
         items += tab("tab-settings", "chrome://settings", "Settings")
         items += item("folder-loop", children: ["folder-loop"], title: "Loop", data: ["list": [String: Any]()])
