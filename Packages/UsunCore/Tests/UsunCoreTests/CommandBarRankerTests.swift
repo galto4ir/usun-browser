@@ -131,6 +131,16 @@ final class CommandBarRankerTests: XCTestCase {
                        ["tab:t", "command:archive-tab", "tab:o"])
     }
 
+    func testAFullURLInTheQueryMatches() {
+        var sources = CommandBarSources()
+        sources.currentProfileTabs = [tab("g", "Repo", "https://github.com/x")]
+        sources.history = [visit(3, "Docs", "http://www.example.com/docs")]
+        XCTAssertEqual(ids(ranker.results(for: "https://github.com/x", in: sources, now: now)),
+                       ["go:https://github.com/x", "tab:g"])
+        XCTAssertEqual(ids(ranker.results(for: "https://www.example.com/docs", in: sources, now: now)),
+                       ["go:https://www.example.com/docs", "history:3"])
+    }
+
     func testDisplayURL() {
         XCTAssertEqual(CommandBarRanker.displayURL("https://www.usun.dev/"), "usun.dev")
         XCTAssertEqual(CommandBarRanker.displayURL("http://localhost:3000/a"), "localhost:3000/a")

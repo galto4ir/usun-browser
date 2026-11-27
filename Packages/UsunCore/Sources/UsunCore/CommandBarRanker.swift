@@ -89,7 +89,12 @@ public struct CommandBarRanker: Sendable {
 
     public func results(for query: String, in sources: CommandBarSources, now: Date) -> [CommandBarItem] {
         let input = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let words = SearchText.words(input).map(SearchText.fold)
+        // Addresses are scored without "https://" and "www.": so are the words ("https://github.com/x"
+        // typed, pasted or prefilled by ⌘L matches the tab at github.com/x).
+        let words = SearchText.words(input).map { word in
+            let address = Self.displayURL(word)
+            return SearchText.fold(address.isEmpty ? word : address)
+        }
         let tabs = sources.currentProfileTabs.filter { $0.id != sources.excludedTabID }
         guard !words.isEmpty else {
             return tabs.sorted { $0.lastActive > $1.lastActive }.prefix(limits.emptyQueryTabs).map { .openTab($0) }
