@@ -24,6 +24,15 @@ default, with no lists downloaded behind your back.
 > and Today tabs that are saved and restored; a command bar (⌘T / ⌘L) that finds open and
 > archived tabs, bookmarks and history.
 
+## Features
+
+- **Arc-style sidebar:** address, a favorites grid, Pinned tabs with nested folders, then Today.
+- **Profiles** with their own logins and cookies, switched from the sidebar.
+- **Per-Profile themes:** colour, light or dark, intensity and grain, over a blurred window.
+- **Profile icons:** an emoji, one of 64 symbols, or a letter.
+- A command bar (⌘T / ⌘L) over open and archived tabs, bookmarks and history.
+- Ad and tracker blocking by default.
+
 ## Getting started
 
 **Requirements:** macOS 14+ on Apple Silicon, Xcode 27+. No Homebrew needed.
@@ -64,8 +73,10 @@ with `security find-identity -v -p codesigning`.
 | | Close tab | <kbd>⌘</kbd><kbd>W</kbd> · middle-click · × on hover |
 | | Reopen closed tab | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd> |
 | | Switch tab | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> · <kbd>⌘</kbd><kbd>⇧</kbd><kbd>[</kbd>/<kbd>]</kbd> · <kbd>⌃</kbd><kbd>Tab</kbd> |
-| | Rename / pin tab | Double-click · right-click |
-| | Reorder or pin | Drag a tab (onto the line above Today to pin) |
+| | Rename tab or folder | Double-click |
+| | Pin, favorite, move to folder | Right-click a tab |
+| | Reorder, pin, favorite | Drag a tab (onto a folder, the line above Today, or the favorites grid) |
+| **Sidebar** | Profile menu (icon, rename, theme, new folder) | Right-click the Profile label |
 | **Page** | Edit address (command bar) | <kbd>⌘</kbd><kbd>L</kbd> · click the address |
 | | Bookmark page | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd> |
 | | Back / Forward | <kbd>⌘</kbd><kbd>[</kbd> / <kbd>⌘</kbd><kbd>]</kbd> |
@@ -86,8 +97,8 @@ in the command bar). Pinned tabs stay.
 ## Import
 
 File › Import from Another Browser… brings your old browser over. From **Arc**, every Space
-becomes a Profile with its name, emoji and colour, plus its favorites, pinned tabs and today
-tabs (folders become pinned tabs). From **Arc, Chrome, Brave and Edge**, each profile's
+becomes a Profile with its name, icon, theme and colour, plus its favorites, pinned tabs with
+folders, today tabs and site icons. From **Arc, Chrome, Brave and Edge**, each profile's
 bookmarks, history and cookies (so you stay logged in) come too. Saved passwords are not
 imported, only counted. The importer reads copies of the other browser's files and never
 changes them, and nothing leaves your Mac. macOS asks once per browser for its "Safe Storage"

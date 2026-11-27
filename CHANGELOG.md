@@ -4,9 +4,9 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
-### Plan 2C: Arc-style sidebar (in progress)
+### Plan 2C: Arc-style sidebar (2026-11-27)
 
-**Core**
+**New**
 - Profile themes: each Profile has light or dark content, an intensity and a grain
   (`ProfileTheme`), with the sidebar colours worked out in one tested place. Text always
   has at least 4.5:1 contrast. Existing Profiles get a dark theme at 25% intensity, close
@@ -24,16 +24,6 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - A per-Profile site icon cache (`FaviconCache`, `Favicons/<profile>/<sha256(host)>.png`
   in the data folder): PNGs only, at most 64 KB, http and https pages only. A deleted
   Profile's icons are removed with its folder at the next launch.
-
-**Import**
-- Arc import keeps the Space's Pinned folders (nested, in order), puts the Arc profile's
-  favorites in Favorites (still for the first chosen Space of that profile), and brings
-  the theme (colour, light or dark, intensity, grain) and named icons (as SF Symbols).
-  Each tab's icon from Arc's own cache (`SidebarItemsFaviconCache`, read from a copy,
-  PNG ≤ 64 KB) goes into the new Profile's site icon cache. Chrome, Brave and Edge
-  imports are unchanged.
-
-**App**
 - Each Profile's theme is drawn in the window, as in Arc: the frame and sidebar are
   vibrancy (the desktop blurred through the window) under the theme colour at 88% and its
   grain; the page stays in its opaque rounded card. During a Profile slide the colour
@@ -44,8 +34,6 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   sheets keep their dark style.
 - Profile icons that are SF Symbols or a letter are drawn as such (not as text); the shown
   Profile's icon sits in the selection pill.
-- Smoke: the profiles run makes its second Profile light and checks the window's
-  appearance before and after the switch, and after the relaunch.
 - Arc's sidebar layout: the address pill, the favorites grid (four rounded tiles to a
   row, the selected one in the selection pill; a click selects the tab), a small Profile
   label row (icon and name; "…" on hover and a right-click give Edit and Delete Profile),
@@ -54,16 +42,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Pinned folders: a folder row (folder icon, filled while open) opens and closes with a
   click, and that is saved; children are indented 14 pt per level; an open empty folder
   shows "Empty". Dragging a tab onto a tab inside a folder puts it there.
-- The window now saves folders and favorites with the tabs, so imported folders, their
-  open or closed state and favorites survive a relaunch (before, the tabs were restored
-  without their folders).
 - Site icons: tabs that haven't loaded show the icon saved for their site; live icons
   are saved (PNG, at most 64 × 64, http and https only) as pages load.
 - The sliding copy of a neighbour's sidebar during a Profile switch has the same layout
   (favorites as tiles, folders open or closed as saved, saved site icons).
-- Smoke: a relaunch after the import run (import-check) finds the imported favorite, the
-  folder tree, the folder the first run closed still closed, and the saved icon of a tab
-  that hasn't loaded.
 - Folders and favorites can be changed: "New Folder" (top of Pinned, or "New Folder
   Inside" a folder, which opens) starts with its title being edited in place;
   double-click renames a folder; "Delete Folder" deletes an empty folder at once and
@@ -75,12 +57,6 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   top edge, before it); between rows it goes before that row; on the favorites grid a
   tab becomes a favorite, and a tile dragged onto Pinned or Today leaves Favorites.
   Folders stay in Pinned and can't go into themselves.
-- Archiving (idle tabs, Clear, Archive Tab) now saves the folders in the same
-  transaction (`BrowserStore.archive(_:keepingOpen:folders:profileID:)`): before, a
-  folder made since the last save made the archive fail.
-- Smoke: the session run makes a favorite, a folder with a nested folder and a tab,
-  closes the folder and archives a tab before saving; the relaunch checks the tree, the
-  open states, the favorite, the archive and the ⌘1–9 order.
 - The Profile menu, as in Arc: Change Profile Icon…, Rename Profile…, Edit Theme Color…,
   New Folder, Edit Profile… and Delete Profile…, on the label row ("…" and right-click),
   on the sidebar's empty area and on each Profile icon at the bottom. Rename edits the
@@ -94,9 +70,36 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   Intensity and Grain sliders. The sidebar and window follow as you change them; the
   theme is saved when the popover closes. The Edit Profile sheet has the same Light | Dark
   and sliders, and keeps a symbol or letter icon (shown first in its icon grid).
+
+**Changed**
+- Arc import keeps the Space's Pinned folders (nested, in order), puts the Arc profile's
+  favorites in Favorites (still for the first chosen Space of that profile), and brings
+  the theme (colour, light or dark, intensity, grain) and named icons (as SF Symbols).
+  Each tab's icon from Arc's own cache (`SidebarItemsFaviconCache`, read from a copy,
+  PNG ≤ 64 KB) goes into the new Profile's site icon cache. Chrome, Brave and Edge
+  imports are unchanged.
+- The window now saves folders and favorites with the tabs, so imported folders, their
+  open or closed state and favorites survive a relaunch (before, the tabs were restored
+  without their folders).
+- Archiving (idle tabs, Clear, Archive Tab) now saves the folders in the same
+  transaction (`BrowserStore.archive(_:keepingOpen:folders:profileID:)`): before, a
+  folder made since the last save made the archive fail.
+
+**Tests**
+- Smoke: the profiles run makes its second Profile light and checks the window's
+  appearance before and after the switch, and after the relaunch.
+- Smoke: a relaunch after the import run (import-check) finds the imported favorite, the
+  folder tree, the folder the first run closed still closed, and the saved icon of a tab
+  that hasn't loaded.
+- Smoke: the session run makes a favorite, a folder with a nested folder and a tab,
+  closes the folder and archives a tab before saving; the relaunch checks the tree, the
+  open states, the favorite, the archive and the ⌘1–9 order.
 - Smoke: the profiles relaunch changes Profile 2's theme through the theme editor's
   model and checks that the window turns dark at once, that the store changes only on
   close, and that the menu's icon and rename actions are saved.
+
+**Note**
+- The saved data is upgraded to a new format (schema v4) on first launch; older builds can't open it afterwards.
 
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 
