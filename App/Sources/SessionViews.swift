@@ -8,6 +8,8 @@ struct SessionBackground: View {
 
     var body: some View {
         ThemeBackground(slide: slide)
+            // The frame around the page card works as a title bar (drag, double-click).
+            .overlay(TitlebarArea())
     }
 }
 
@@ -33,6 +35,7 @@ struct SessionSidebar: View {
             NavRow(state: session.current)
                 .frame(height: Theme.titlebarRowHeight)
                 .padding(.trailing, 2)
+                .background(TitlebarArea())
             panel
         }
         .padding([.leading, .trailing, .bottom], Theme.contentInset)

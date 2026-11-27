@@ -7,6 +7,9 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 ### Plan 2C: Arc-style sidebar (2026-11-27)
 
 **New**
+- The empty parts of the sidebar, the top row next to the traffic lights and the window frame
+  work like a title bar, as in Arc: drag to move the window, double-click to zoom it (or do
+  what System Settings › Desktop & Dock › "Double-click a window's title bar" says).
 - Profile themes: each Profile has light or dark content, an intensity and a grain
   (`ProfileTheme`), with the sidebar colours worked out in one tested place. Text always
   has at least 4.5:1 contrast. Existing Profiles get a dark theme at 25% intensity, close

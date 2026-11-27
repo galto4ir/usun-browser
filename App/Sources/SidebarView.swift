@@ -76,8 +76,9 @@ struct SidebarView: View {
                     // The sidebar's empty area (around and below the rows) has the Profile menu.
                     .frame(minHeight: viewport.size.height, alignment: .top)
                     .background {
-                        Color.clear
-                            .contentShape(Rectangle())
+                        // Empty sidebar: the Profile menu on right-click; drag moves the
+                        // window and a double-click zooms it, as on a title bar.
+                        TitlebarArea()
                             .contextMenu { profileMenuItems }
                     }
                 }
