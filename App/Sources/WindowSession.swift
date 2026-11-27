@@ -52,9 +52,12 @@ final class WindowSession: ObservableObject {
     }
 
     /// Shows `profileID`'s tabs. The first time, its state is created (restored in the main
-    /// window). Returns false if the profile's context can't be created.
+    /// window). With `tab` (one of that profile's tabs, chosen in the command bar), that tab
+    /// is selected if the window has it, or its URL opens as a new tab, before anything
+    /// else (no blank tab, and the archiver can't take it). Returns false if the profile's
+    /// context can't be created.
     @discardableResult
-    func switchTo(_ profileID: String) -> Bool {
+    func switchTo(_ profileID: String, showing tab: TabRecord? = nil) -> Bool {
         let previous = current
         guard profileID != previous.profileRecord.id, !previous.isShuttingDown else { return true }
         var created = false
@@ -73,7 +76,9 @@ final class WindowSession: ObservableObject {
         current = next
         onSwitch?(next)
         if created {
-            activate(next)
+            activate(next, showing: tab)
+        } else if let tab {
+            show(tab, in: next)
         }
         if isSaved {
             profiles.rememberCurrentProfile(profileID)
@@ -112,14 +117,25 @@ final class WindowSession: ObservableObject {
 
     // MARK: Private
 
-    private func activate(_ state: WindowState, startURL: URL? = nil) {
+    private func activate(_ state: WindowState, startURL: URL? = nil, showing tab: TabRecord? = nil) {
         state.showInitialTab()
-        if let startURL {
+        if let tab {
+            show(tab, in: state)
+        } else if let startURL {
             state.newTab(url: startURL)
         } else if state.list.isEmpty {
             state.newTabForTyping()
         }
         state.startArchiving()
+    }
+
+    /// Selects `tab` if `state` has it, or opens its URL as a new tab.
+    private func show(_ tab: TabRecord, in state: WindowState) {
+        if state.model(tab.id) != nil {
+            state.select(tab.id)
+        } else if let url = URL(string: tab.url) {
+            state.newTab(url: url)
+        }
     }
 
     private static func makeState(

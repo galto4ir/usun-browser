@@ -345,8 +345,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func showTab(_ record: TabRecord) {
         if record.profileID != state.profileRecord.id {
             var switched = false
-            withAnimation(Theme.crossFade) { switched = session.switchTo(record.profileID) }
-            guard switched else { return }
+            withAnimation(Theme.crossFade) { switched = session.switchTo(record.profileID, showing: record) }
+            if switched { focusPageSoon() }
+            return
         }
         if state.model(record.id) != nil {
             state.select(record.id)
