@@ -108,10 +108,13 @@ final class ImportController {
     /// Names of chosen browsers that are running (they must be quit first). Always empty
     /// in a smoke run.
     func runningBrowsers(for choices: [ImportChoice]) -> [String] {
-        guard !SmokeRunner.isConfigured else { return [] }
-        return Self.sources(of: choices)
-            .filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.bundleIdentifier).isEmpty }
-            .map(\.displayName)
+        Self.sources(of: choices).filter(Self.isRunning).map(\.displayName)
+    }
+
+    /// Whether the browser is running. Always false in a smoke run. Any thread.
+    private static func isRunning(_ source: ImportSource) -> Bool {
+        guard !SmokeRunner.isConfigured else { return false }
+        return !NSRunningApplication.runningApplications(withBundleIdentifier: source.bundleIdentifier).isEmpty
     }
 
     // MARK: Importing
@@ -213,7 +216,9 @@ final class ImportController {
                 summary.stopped = true
                 return completion(summary)
             }
-            var entry = Importer(store: self.profiles.store).run(reading.profile)
+            var entry = reading.skipped
+                ? ImportSummary.Profile(profileID: "", name: reading.profile.name)
+                : Importer(store: self.profiles.store).run(reading.profile)
             entry.cookiesFound += reading.undecrypted
             entry.problems += reading.problems
             summary.profiles.append(entry)
@@ -227,6 +232,9 @@ final class ImportController {
         var problems: [String] = []
         /// Cookies that were found but could not be decrypted.
         var undecrypted = 0
+        /// Nothing was read (the browser was opened during the import): no Profile is
+        /// created, the summary only gives `problems`.
+        var skipped = false
     }
 
     /// One browser profile folder's data. Two Arc Spaces can share a folder: it is read once.
@@ -241,14 +249,26 @@ final class ImportController {
 
     /// Builds one ImportedProfile per choice (background queue), until `isStopped`. A
     /// reader that fails becomes a problem line for that profile; the rest is still read.
+    /// Before a browser's first item is read it must still not be running (the user may
+    /// have opened it after clicking Import): if it is, none of its items is read.
     private static func read(
         _ choices: [ImportChoice], options: ImportOptions, keys: [ImportSource: Data], root: URL,
         isStopped: () -> Bool, progress: (String) -> Void
     ) -> [Reading] {
         var folders: [String: FolderData] = [:]
         var readings: [Reading] = []
+        var opened: [ImportSource: Bool] = [:]
         for choice in choices {
             if isStopped() { break }
+            if opened[choice.source] == nil { opened[choice.source] = isRunning(choice.source) }
+            if opened[choice.source] == true {
+                readings.append(Reading(
+                    profile: ImportedProfile(name: choice.title),
+                    problems: ["\(choice.source.displayName) was opened during the import; quit it and import again."],
+                    skipped: true
+                ))
+                continue
+            }
             let cacheKey = "\(choice.source.rawValue)/\(choice.profileDirectory)"
             var data: FolderData
             if let cached = folders[cacheKey] {
