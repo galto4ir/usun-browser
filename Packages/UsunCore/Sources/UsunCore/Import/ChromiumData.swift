@@ -78,10 +78,12 @@ public enum ChromiumData {
     /// `HistoryStore.retention` of `now`, as its `History` file lists them.
     ///
     /// Reads from `profileFolder` after copying the files it needs to a temporary folder
-    /// (never opens the browser's own files). Throws if there is no such file or it can't
-    /// be read.
+    /// (never opens the browser's own files). No `History` file is nothing to import
+    /// (empty); throws if it can't be read.
     public static func history(profileFolder: URL, now: Date) throws -> [ImportedVisit] {
-        try ImportFiles.withCopy(of: profileFolder.appendingPathComponent("History")) { copy in
+        let file = profileFolder.appendingPathComponent("History")
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+        return try ImportFiles.withCopy(of: file) { copy in
             let database = try Database(path: copy.path)
             let rows = try database.query(
                 "SELECT url, title, visit_count, last_visit_time FROM urls WHERE hidden = 0 ORDER BY id"
@@ -106,10 +108,12 @@ public enum ChromiumData {
     /// cookies are skipped. Encrypted values are decrypted with `key`
     /// (`ChromiumCookieCrypto.key`): one that can't be, or any of them when `key` is nil,
     /// is left out and counted in `failed`. The values are secrets: keep them in memory.
+    /// No `Cookies` file is nothing to import (empty); throws if it can't be read.
     public static func cookies(profileFolder: URL, key: Data?, now: Date) throws -> (cookies: [ImportedCookie], failed: Int) {
         let inNetwork = profileFolder.appendingPathComponent("Network/Cookies")
         let file = FileManager.default.fileExists(atPath: inNetwork.path)
             ? inNetwork : profileFolder.appendingPathComponent("Cookies")
+        guard FileManager.default.fileExists(atPath: file.path) else { return ([], 0) }
         return try ImportFiles.withCopy(of: file) { copy in
             let database = try Database(path: copy.path)
             let meta = try database.query("SELECT value FROM meta WHERE key = 'version'").first

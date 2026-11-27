@@ -121,7 +121,12 @@ final class ChromiumDataTests: XCTestCase {
         XCTAssertEqual(try ChromiumData.history(profileFolder: folder, now: now + HistoryStore.retention), [])
     }
 
-    func testAMissingHistoryFileThrows() {
+    func testAMissingHistoryFileIsNothingToImport() throws {
+        XCTAssertEqual(try ChromiumData.history(profileFolder: folder, now: now), [])
+    }
+
+    func testACorruptHistoryFileThrows() throws {
+        try Data("not a database, just some text that is long enough".utf8).write(to: file("History"))
         XCTAssertThrowsError(try ChromiumData.history(profileFolder: folder, now: now))
     }
 
@@ -189,7 +194,14 @@ final class ChromiumDataTests: XCTestCase {
         XCTAssertEqual(result.failed, 1)
     }
 
-    func testAMissingCookiesFileThrows() {
+    func testAMissingCookiesFileIsNothingToImport() throws {
+        let result = try ChromiumData.cookies(profileFolder: folder, key: key, now: now)
+        XCTAssertEqual(result.cookies, [])
+        XCTAssertEqual(result.failed, 0)
+    }
+
+    func testACorruptCookiesFileThrows() throws {
+        try Data("not a database, just some text that is long enough".utf8).write(to: file("Cookies"))
         XCTAssertThrowsError(try ChromiumData.cookies(profileFolder: folder, key: key, now: now))
     }
 
