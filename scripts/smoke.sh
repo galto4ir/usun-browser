@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
@@ -13,13 +13,15 @@
 #   devtools-dock  DevTools' own Dock side buttons, ⇧⌘D and Open in Separate Window move the
 #             same DevTools (bottom, window, left, window); the app quits with the window open
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab
+#   blocking  requests to listed hosts (and their subdomains) are cancelled and counted, within
+#             their rule's request types and except @@ hosts; others are not
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$ROOT/build/DerivedData/Build/Products/Debug/Usun Browser.app"
+APP="$ROOT/build/DerivedData/Build/Products/${CONFIG:-Debug}/Usun Browser.app"
 HELPERS="$APP/Contents/Frameworks/Usun Browser Helper"
-[ -d "$APP" ] || { echo "App not built: run 'make build'" >&2; exit 1; }
+[ -d "$APP" ] || { echo "App not built: run 'make build CONFIG=${CONFIG:-Debug}'" >&2; exit 1; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -158,5 +160,9 @@ if want command-bar; then
     sqlite3 "$WORK/command-bar/app.sqlite" "SELECT * FROM history" >&2
     exit 1
   fi
+fi
+if want blocking; then
+  USUN_SMOKE_BLOCK_HOSTS='ads.usun-smoke.test;ping.usun-smoke.test $ping;img.usun-smoke.test $image;@@ok.ads.usun-smoke.test' \
+    run_app blocking blocking.html blocking "Usun Blocking Done" "$WORK/blocking" blocking.html
 fi
 echo "SMOKE PASS"

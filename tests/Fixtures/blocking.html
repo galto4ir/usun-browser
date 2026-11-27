@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Usun Blocking Loading</title>
+<!-- The smoke run lists (USUN_SMOKE_BLOCK_HOSTS, scripts/smoke.sh):
+       ads.usun-smoke.test              every type
+       ping.usun-smoke.test $ping       pings only
+       img.usun-smoke.test $image       images only
+       @@ok.ads.usun-smoke.test         an exception under a listed host
+     The .test hosts never resolve; the app counts only the requests it cancelled. -->
+<img src="http://ads.usun-smoke.test/pixel.png">       <!-- blocked: listed host (1) -->
+<img src="http://deep.ads.usun-smoke.test/pixel.png">  <!-- blocked: subdomain of a listed host (2) -->
+<img src="http://cdn.usun-smoke.test/ok.png">          <!-- not blocked: not listed -->
+<img src="http://ping.usun-smoke.test/pixel.png">      <!-- not blocked: an image, the rule is $ping -->
+<img src="http://img.usun-smoke.test/pixel.png">       <!-- blocked: an image, the rule is $image (3) -->
+<img src="http://ok.ads.usun-smoke.test/pixel.png">    <!-- not blocked: @@ exception -->
+<script>
+  // Not counted: CEF 158 doesn't pass WebSocket handshakes to the request-context
+  // handler, so the blocker never sees them (if it ever does, the count becomes 4).
+  let pending = document.images.length + 1;
+  const done = () => { if (--pending === 0) document.title = "Usun Blocking Done"; };
+  for (const image of document.images) {
+    image.onload = image.onerror = done;
+  }
+  const socket = new WebSocket("ws://ads.usun-smoke.test/");
+  socket.onopen = socket.onerror = done;
+</script>

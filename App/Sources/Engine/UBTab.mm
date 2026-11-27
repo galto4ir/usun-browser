@@ -5,6 +5,7 @@
 #import "UBStrings.h"
 #import "UBTabClient.h"
 
+#include "UBBlocker.h"
 #include "include/cef_image.h"
 #include "include/cef_values.h"
 
@@ -78,6 +79,8 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   UBDevToolsDock _devToolsDock;
   NSString* _pendingURL;
   NSString* _faviconURL;  // icon being shown or downloaded
+  NSInteger _blockedCount;  // requests blocked since the address last changed
+  BOOL _blockedStatePending;  // a stateChanged for the count is queued
   BOOL _closing;
 }
 
@@ -499,7 +502,36 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   if ([delegate respondsToSelector:@selector(tab:didCommitURL:)]) {
     [delegate tab:self didCommitURL:_url];
   }
+  _blockedCount = 0;
   [self stateChanged];
+}
+
+- (NSInteger)blockedCount {
+  return _blockedCount;
+}
+
+- (int)browserIdentifier {
+  return _browser ? _browser->GetIdentifier() : 0;
+}
+
+- (void)requestWasBlocked:(NSString*)siteKey {
+  if (UBBlocker::SiteKey(_url ? std::string(_url.UTF8String) : std::string()) !=
+      std::string(siteKey.UTF8String)) {
+    return;  // counted for another page
+  }
+  _blockedCount += 1;
+  // A page can have hundreds of blocked requests: tell the delegate once per run-loop turn.
+  if (_blockedStatePending) {
+    return;
+  }
+  _blockedStatePending = YES;
+  __weak UBTab* weakSelf = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UBTab* tab = weakSelf;
+    if (!tab) return;
+    tab->_blockedStatePending = NO;
+    if (!tab.isClosed) [tab stateChanged];
+  });
 }
 
 - (void)popupRequestedWithURL:(NSString*)url background:(BOOL)background {

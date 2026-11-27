@@ -11,6 +11,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     @Published private(set) var canGoForward = false
     @Published private(set) var favicon: NSImage?
     @Published private(set) var isCrashed = false
+    /// Requests the engine blocked on the current page (the address pill's shield).
+    @Published private(set) var blockedCount = 0
     /// Changes whenever the tab's DevTools open, close or move (the window lays them out).
     @Published private(set) var devToolsRevision = 0
     private(set) var tab: UBTab?
@@ -82,6 +84,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         if canGoForward != tab.canGoForward { canGoForward = tab.canGoForward }
         if favicon !== tab.favicon { favicon = tab.favicon }
         if isCrashed != tab.isCrashed { isCrashed = tab.isCrashed }
+        if blockedCount != tab.blockedCount { blockedCount = tab.blockedCount }
         let titleChanged = tab.title != lastTitle
         let finishedLoading = wasLoading && !tab.isLoading
         lastTitle = tab.title

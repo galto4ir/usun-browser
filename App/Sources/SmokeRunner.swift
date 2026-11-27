@@ -91,6 +91,12 @@ final class SmokeRunner {
             checkDockStep(tab, title: title)
         case .commandBar:
             checkCommandBarStep(selected, title: title)
+        case .blocking:
+            guard title == config.expectedTitle, let tab = selected.tab else { return }
+            let count = tab.blockedCount
+            count == 3 ? finish(ok: true) : fail("expected 3 blocked requests, counted \(count)")
+        case .bench:
+            checkBenchStep(selected)
         }
     }
 
@@ -273,6 +279,26 @@ final class SmokeRunner {
 
     private var devToolsTitle: String { "DevTools \u{2014} \(config.expectedTitle)" }
 
+    static let benchTabCount = 20
+
+    /// bench: 20 tabs (the first page, then tab-two.html 19 times, each selected so it
+    /// loads); pass when every tab has its title and none is loading.
+    private func checkBenchStep(_ selected: TabViewModel) {
+        let tabs = state.list.all.compactMap { state.model($0.id) }
+        if dockStep == 0 {
+            guard selected.tab?.title == config.expectedTitle else { return }
+            for _ in 1..<Self.benchTabCount {
+                state.newTab(url: secondPageURL)  // selects it, so it loads now
+            }
+            dockStep = 1
+            return
+        }
+        guard tabs.count == Self.benchTabCount,
+              tabs.allSatisfy({ $0.tab.map { !$0.isLoading && !$0.title.isEmpty } ?? false })
+        else { return }
+        finish(ok: true)
+    }
+
     private var secondPageURL: URL {
         config.url.deletingLastPathComponent().appendingPathComponent(Self.secondPageName)
     }
@@ -393,7 +419,7 @@ final class SmokeRunner {
         // A page run opens exactly one tab: popup.html's gesture-less popups must not add
         // any. Nor may DevTools count as a tab.
         let urls = state.list.all.map(\.url)
-        let tabsOK = ![.page, .devtools, .devtoolsDock].contains(config.scenario) || urls.count == 1
+        let tabsOK = ![.page, .devtools, .devtoolsDock, .blocking].contains(config.scenario) || urls.count == 1
         if !tabsOK {
             NSLog("Usun smoke: expected 1 tab, found \(urls.count): \(urls)")
         }
@@ -413,8 +439,9 @@ final class SmokeRunner {
         } catch {
             NSLog("Usun smoke: could not write result: \(error)")
         }
-        // Not from inside a callback: quit on the next run-loop turn.
-        DispatchQueue.main.async {
+        // Not from inside a callback: quit on a later run-loop turn.
+        // Benchmarks sample memory while the app is still open (USUN_SMOKE_HOLD).
+        DispatchQueue.main.asyncAfter(deadline: .now() + config.hold) {
             NSApp.terminate(nil)
         }
     }

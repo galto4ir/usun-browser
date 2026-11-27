@@ -16,7 +16,8 @@
 
 Usun Browser is the second app in the **Usun** family, after Usun Terminal. It shares the
 same design, the same Profiles idea and the same principles: no accounts, no telemetry,
-no AI unless you turn it on, and your data stays on your Mac.
+no AI unless you turn it on, and your data stays on your Mac. It blocks ads and trackers by
+default, with no lists downloaded behind your back.
 
 > Status: early development (plan 3 of 7: command bar, history and bookmarks). Profiles
 > with their own logins and cookies, switched from the sidebar like Usun Terminal's; Pinned
@@ -32,6 +33,8 @@ make run      # first run downloads the build tools and Chromium, then builds an
 make test     # unit tests for the Swift core
 make smoke    # end-to-end: launches the app on local pages and checks they rendered
 ```
+
+`make release` builds the optimized app (`build/DerivedData/Build/Products/Release/`): use it day to day and for benchmarks. `make smoke` and `scripts/bench.sh` accept `CONFIG=Release`.
 
 The first `make run` downloads pinned, checksum-verified copies of cmake, xcodegen
 (`tools.lock`) and Chromium Embedded Framework (`cef.lock`) into `vendor/`. After that,
@@ -96,13 +99,21 @@ Usun Browser.app (Swift)
 - History (kept for a year), bookmarks and archived tabs are stored per Profile in
   `app.sqlite` and searched with SQLite full-text search; History › Clear History… forgets a
   profile's history. The search engine (Google, DuckDuckGo or Brave Search) is in the app menu.
+- Ads and trackers are blocked by default, with no lists downloaded behind your back: about
+  94,000 hosts from [EasyList and EasyPrivacy](https://easylist.to) ship inside the app
+  with their request-type, third-party and exception rules (CC BY-SA 3.0, plus a small MIT
+  list in `App/Resources/Blocklist/extra-hosts.txt`). Pages
+  you open always load; a shield in the address counts what was blocked, and you can turn
+  blocking off everywhere or allow ads on one site.
 - Chromium's background services that call home are switched off, and the app opens on a
   blank page instead of contacting a website on launch.
 - `docs/superpowers/` holds the design spec and the implementation plans.
 
 ## License
 
-The code is open source under the [MIT License](LICENSE). The **Usun name and icons are not
+The code is open source under the [MIT License](LICENSE).
+The bundled ad and tracker host list is derived from [EasyList and EasyPrivacy](https://easylist.to),
+licensed [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The **Usun name and icons are not
 included**. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ---

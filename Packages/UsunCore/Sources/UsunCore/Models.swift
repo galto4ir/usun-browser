@@ -102,6 +102,11 @@ public enum SettingKey {
     /// The web search engine (`SearchEngine` raw value).
     public static let searchEngine = "searchEngine"
 
+    /// Ad and tracker blocking on or off ("true"/"false"; on when missing).
+    public static let contentBlockingEnabled = "contentBlocking.enabled"
+    /// Sites where blocking is off: a JSON array of site keys (`ContentBlocking.siteKey`).
+    public static let contentBlockingAllowedSites = "contentBlocking.allowedSites"
+
     /// Ids of deleted profiles whose folders are still on disk (a JSON array), removed at
     /// the next launch. See `BrowserStore.deleteProfile` and `AppPaths.profileFoldersToRemove`.
     public static let pendingProfileDeletions = "pendingProfileDeletions"

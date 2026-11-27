@@ -1,0 +1,12 @@
+blocklist.txt combines two sources:
+
+- the host rules of EasyList and EasyPrivacy (https://easylist.to), by The EasyList
+  authors (https://easylist.to/pages/about.html), with their request-type and
+  third-party limits and their host exceptions. Changes: only rules that name a whole
+  host are kept, rewritten one host per line ("host", "host $types", "@@host"); rules for
+  the same host are merged; path, cosmetic and site-specific rules are left out;
+- a small set of hosts of our own (extra-hosts.txt), part of Usun Browser (MIT).
+
+The combined file is distributed under the Creative Commons Attribution-ShareAlike 3.0
+Unported licence (https://creativecommons.org/licenses/by-sa/3.0/). Usun Browser's code
+is MIT-licensed; this file is not.

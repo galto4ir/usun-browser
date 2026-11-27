@@ -4,7 +4,8 @@ import Foundation
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
 /// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check,
-/// devtools, devtools-dock or command-bar; default page).
+/// devtools, devtools-dock, command-bar, blocking or bench; default page),
+/// USUN_SMOKE_HOLD (seconds to stay open after writing the result, default 0).
 public struct SmokeConfig: Sendable, Equatable {
     /// What the smoke run does (USUN_SMOKE_SCENARIO, default "page").
     public enum Scenario: String, Sendable, Equatable {
@@ -38,6 +39,13 @@ public struct SmokeConfig: Sendable, Equatable {
         /// history result for "smoke", and choosing it must open it in a new tab and close
         /// the bar.
         case commandBar = "command-bar"
+        /// Load `url` (blocking.html) with USUN_SMOKE_BLOCK_HOSTS=ads.usun-smoke.test; pass
+        /// when its title is `expectedTitle` and the tab counted exactly 2 blocked requests
+        /// (the exact host and its subdomain, not cdn.usun-smoke.test).
+        case blocking
+        /// Load `url`, then open tab-two.html in 19 more tabs, each selected so it loads;
+        /// pass when all 20 have finished loading (`elapsedMs` is the time for all of them).
+        case bench
     }
 
     public struct Result: Codable, Equatable, Sendable {
@@ -59,6 +67,8 @@ public struct SmokeConfig: Sendable, Equatable {
     public let output: URL
     public let timeout: TimeInterval
     public let scenario: Scenario
+    /// Seconds to stay open after writing the result (USUN_SMOKE_HOLD, default 0).
+    public let hold: TimeInterval
 
     public init?(environment: [String: String]) {
         guard let rawURL = environment["USUN_SMOKE_URL"], let url = URL(string: rawURL),
@@ -74,6 +84,8 @@ public struct SmokeConfig: Sendable, Equatable {
             return nil
         }
         self.scenario = scenario
+        self.hold = environment["USUN_SMOKE_HOLD"].flatMap(TimeInterval.init)
+            .flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 0
     }
 
     public func write(_ result: Result) throws {

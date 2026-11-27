@@ -238,4 +238,14 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
   }
 }
 
++ (void)requestBlockedForBrowserID:(int)browserID siteKey:(NSString*)siteKey {
+  for (UBTab* tab in g_open_tabs) {
+    if (tab.browserIdentifier == browserID) {
+      [tab requestWasBlocked:siteKey];
+      return;
+    }
+  }
+  // Unknown id (DevTools, a tab that already closed): nothing to count.
+}
+
 @end

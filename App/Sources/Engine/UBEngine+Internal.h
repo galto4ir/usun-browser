@@ -13,4 +13,7 @@ class UBDevToolsClient;
 + (void)devToolsDidOpen:(UBDevToolsClient*)client;
 /// That DevTools browser closed, or will never be created. Safe to call more than once.
 + (void)devToolsDidClose:(UBDevToolsClient*)client;
+/// The content blocker cancelled a request of the browser with this id, decided for the
+/// top-page site `siteKey` (UBBlocker::SiteKey) (main thread).
++ (void)requestBlockedForBrowserID:(int)browserID siteKey:(NSString*)siteKey;
 @end

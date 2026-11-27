@@ -88,4 +88,22 @@ final class SmokeConfigTests: XCTestCase {
         env["USUN_SMOKE_SCENARIO"] = "command-bar"
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .commandBar)
     }
+
+    func testParsesBlockingScenario() throws {
+        var env = full
+        env["USUN_SMOKE_SCENARIO"] = "blocking"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .blocking)
+    }
+
+    func testParsesBenchScenarioAndHold() throws {
+        var env = full
+        env["USUN_SMOKE_SCENARIO"] = "bench"
+        env["USUN_SMOKE_HOLD"] = "7"
+        let config = try XCTUnwrap(SmokeConfig(environment: env))
+        XCTAssertEqual(config.scenario, .bench)
+        XCTAssertEqual(config.hold, 7)
+        env["USUN_SMOKE_HOLD"] = "nonsense"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).hold, 0)
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: full)).hold, 0)
+    }
 }
