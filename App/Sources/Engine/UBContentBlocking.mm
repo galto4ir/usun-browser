@@ -36,6 +36,7 @@ std::unordered_set<std::string> ToStringSet(NSArray<NSString*>* strings) {
     const char* utf8 = line.UTF8String;
     if (utf8) extra.emplace_back(utf8);
   }
+  UBBlocker::Shared().BeginLoading();  // requests wait for the list rather than slip through
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     auto list = std::make_shared<UBBlocker::List>();
     std::ifstream in(file, std::ios::binary);

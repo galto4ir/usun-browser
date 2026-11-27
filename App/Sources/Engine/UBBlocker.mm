@@ -90,9 +90,18 @@ void UBBlocker::Parse(std::string_view text, List& list) {
   }
 }
 
-void UBBlocker::SetList(std::shared_ptr<const List> list) {
+void UBBlocker::BeginLoading() {
   std::lock_guard<std::mutex> lock(mutex_);
-  list_ = std::move(list);
+  loading_ = true;
+}
+
+void UBBlocker::SetList(std::shared_ptr<const List> list) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    list_ = std::move(list);
+    loading_ = false;
+  }
+  loaded_.notify_all();
 }
 
 void UBBlocker::SetEnabled(bool enabled) {
@@ -140,7 +149,10 @@ bool UBBlocker::ShouldBlock(std::string_view request_host, const std::string& si
                             uint32_t type) const {
   std::shared_ptr<const List> list;
   {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (loading_) {
+      loaded_.wait_for(lock, std::chrono::seconds(3), [this] { return !loading_; });
+    }
     if (!enabled_ || list_->hosts.empty()) {
       return false;
     }

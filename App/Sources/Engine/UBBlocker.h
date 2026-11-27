@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -12,7 +14,9 @@
 /// domain of one), for the request types and pages its rule names, unless the host is an
 /// exception, blocking is off or the top page's site is allowed. The list is set from a
 /// background queue and read on Chromium's IO thread, so every access is locked; the list
-/// itself is immutable once set (shared, never edited).
+/// itself is immutable once set (shared, never edited). While a list is loading, requests
+/// wait for it (briefly: parsing takes about 100 ms), so the first pages at launch are
+/// blocked like any other.
 class UBBlocker {
  public:
   /// Request types, as named in the list ("host $script,image").
@@ -48,6 +52,8 @@ class UBBlocker {
   /// an unknown option are skipped.
   static void Parse(std::string_view text, List& list);
 
+  /// A list is on its way: until SetList, ShouldBlock waits for it (at most 3 s).
+  void BeginLoading();
   void SetList(std::shared_ptr<const List> list);
   void SetEnabled(bool enabled);
   void SetAllowedSites(std::unordered_set<std::string> sites);
@@ -65,6 +71,8 @@ class UBBlocker {
  private:
   UBBlocker() = default;
   mutable std::mutex mutex_;
+  mutable std::condition_variable loaded_;
+  bool loading_ = false;
   std::shared_ptr<const List> list_ = std::make_shared<const List>();
   std::unordered_set<std::string> allowed_sites_;
   bool enabled_ = true;
