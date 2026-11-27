@@ -81,7 +81,24 @@ final class ProfileThemeTests: XCTestCase {
         assertColor(full.background, 22 * 0.15, 22 * 0.15 + 194 * 0.85, 28 * 0.15 + 255 * 0.85)
         assertColor(full.primaryText, 0x1A, 0x1A, 0x1F)
         XCTAssertFalse(full.hasLightText)
-        assertColor(full.selection, 255, 255, 255, alpha: 0.16)
+        // The pill follows the text drawn, not the appearance: dark text gets the light pill.
+        assertColor(full.selection, 255, 255, 255, alpha: 0.45)
+        assertColor(full.hover, 255, 255, 255, alpha: 0.225)
+    }
+
+    func testTheSelectionFollowsTheTextDrawn() {
+        // A light theme on a colour dark enough for white text gets a pill for white text:
+        // here the background is only just dark enough, so a white pill would take the
+        // text under 4.5:1 and the pill is black instead.
+        let palette = ProfileTheme(appearance: .light, intensity: 1, grain: 0.3).palette(color: "#000000")
+        XCTAssertTrue(palette.hasLightText)
+        assertColor(palette.selection, 0, 0, 0, alpha: 0.12)
+        assertColor(palette.hover, 0, 0, 0, alpha: 0.06)
+
+        // A dark theme with room to spare keeps the white pill.
+        let dark = ProfileTheme(appearance: .dark, intensity: 0.5, grain: 0.3).palette(color: "#6366ff")
+        XCTAssertTrue(dark.hasLightText)
+        assertColor(dark.selection, 255, 255, 255, alpha: 0.16)
     }
 
     func testVibrancyOpacities() {
@@ -113,6 +130,12 @@ final class ProfileThemeTests: XCTestCase {
                         .palette(color: color)
                     let ratio = ThemeColor.contrast(palette.primaryText, palette.background)
                     XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(color) \(appearance) \(intensity)")
+                    // On the selection pill and a hovered row too (drawn over the background).
+                    for pill in [palette.selection, palette.hover] {
+                        let under = ThemeColor.mix(palette.background, pill.withAlpha(1), pill.alpha)
+                        XCTAssertGreaterThanOrEqual(ThemeColor.contrast(palette.primaryText, under), 4.5,
+                                                    "\(color) \(appearance) \(intensity) on \(pill)")
+                    }
                 }
             }
         }

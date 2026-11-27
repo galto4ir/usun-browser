@@ -55,7 +55,7 @@
     - Light base `#F4F4F6`: background = mix(base, color, intensity × 0.55).
     - Dark base `#16161C`: background = mix(base, color, intensity × 0.85).
   - **Text:** primary text is `#1A1A1F` (light) or `#FFFFFF` (dark). Secondary text is the primary at 62% opacity, tertiary at 40%.
-  - **Selection:** the selection pill is white at 45% (light) or white at 16% (dark). Hover is the same at half.
+  - **Selection:** the selection pill follows the text actually drawn (`hasLightText`), not the appearance: white at 45% under dark text, white at 16% under white text. Where a white pill would take white text below 4.5:1 (backgrounds only just dark enough for it), it is black at 12% instead. Hover is the same at half. The contrast test also checks the primary text on the background with the pill (and hover) blended over it.
   - **Contrast:** if the WCAG contrast between primary text and background is below 4.5, switch the text to the other primary. The test proves it never goes below 4.5.
   - **Vibrancy:**
     - The window has `isOpaque = false` and a clear background.

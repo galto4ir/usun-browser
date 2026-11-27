@@ -95,6 +95,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   removed.
 - The selected tab never disappears into a closed folder: it stays in the sidebar under
   the folder, at its own depth (only that tab), until the folder is opened.
+- The selection pill and hover follow the text actually drawn, not the theme's Light |
+  Dark: a light theme on a dark colour (white text) gets the white 16% pill, a dark theme
+  on a bright colour (dark text) the white 45% one; where a white pill would make white
+  text hard to read, it is a black 12% pill. Text keeps 4.5:1 on the pill (tested).
 
 **Tests**
 - Smoke: the profiles run makes its second Profile light and checks the window's

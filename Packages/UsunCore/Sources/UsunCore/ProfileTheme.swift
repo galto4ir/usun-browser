@@ -163,7 +163,7 @@ public struct ProfileTheme: Equatable, Sendable {
             }
         }
 
-        let selection = ThemeColor(red: 1, green: 1, blue: 1, alpha: appearance == .light ? 0.45 : 0.16)
+        let selection = Self.selection(text: text, background: background)
         return ThemePalette(
             background: background,
             primaryText: text,
@@ -175,5 +175,17 @@ public struct ProfileTheme: Equatable, Sendable {
             backgroundOpacity: 0.88,
             grainOpacity: grain * 0.25
         )
+    }
+
+    /// The selection pill for the text actually drawn (which may differ from the
+    /// appearance): white at 45% under dark text, white at 16% under white text. Lightening
+    /// only helps dark text; under white text, where a white pill would take the text
+    /// below 4.5:1 (backgrounds just dark enough for it), the pill is black at 12% instead.
+    static func selection(text: ThemeColor, background: ThemeColor) -> ThemeColor {
+        guard text == lightText else { return ThemeColor(red: 1, green: 1, blue: 1, alpha: 0.45) }
+        let white = ThemeColor(red: 1, green: 1, blue: 1, alpha: 0.16)
+        let under = ThemeColor.mix(background, white.withAlpha(1), white.alpha)
+        if ThemeColor.contrast(text, under) >= minimumContrast { return white }
+        return ThemeColor(red: 0, green: 0, blue: 0, alpha: 0.12)
     }
 }
