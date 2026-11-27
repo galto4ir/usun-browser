@@ -127,6 +127,8 @@ public struct ImportSummary: Equatable, Sendable {
         public var history: Int
         /// Cookies read from the browser. The app writes them and says how many were set.
         public var cookiesFound: Int
+        /// How many of them the app has set in the new Profile (the importer leaves 0).
+        public var cookiesImported: Int
         /// Saved passwords found in the browser profile. They are never imported.
         public var savedPasswords: Int
         /// What went wrong, in words for the user: "Bookmarks could not be imported: …".
@@ -134,7 +136,7 @@ public struct ImportSummary: Equatable, Sendable {
 
         public init(
             profileID: String, name: String, tabs: Int = 0, bookmarks: Int = 0, history: Int = 0,
-            cookiesFound: Int = 0, savedPasswords: Int = 0, problems: [String] = []
+            cookiesFound: Int = 0, cookiesImported: Int = 0, savedPasswords: Int = 0, problems: [String] = []
         ) {
             self.profileID = profileID
             self.name = name
@@ -142,6 +144,7 @@ public struct ImportSummary: Equatable, Sendable {
             self.bookmarks = bookmarks
             self.history = history
             self.cookiesFound = cookiesFound
+            self.cookiesImported = cookiesImported
             self.savedPasswords = savedPasswords
             self.problems = problems
         }

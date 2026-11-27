@@ -1,0 +1,390 @@
+import AppKit
+import Security
+import UsunCore
+
+/// One thing the user can import (a row of the import sheet): an Arc Space, or a browser
+/// profile of Chrome, Brave or Edge. Each becomes one new Usun Profile.
+struct ImportChoice: Identifiable {
+    /// "arc:<spaceID>" or "chrome:Profile 1".
+    let id: String
+    let source: ImportSource
+    /// "Work" or "Chrome – Person 1": also the new Profile's name.
+    let title: String
+    /// "Arc Space · 12 tabs" or "Browser profile".
+    let subtitle: String
+    /// The browser profile folder (inside the browser's data folder) holding its
+    /// bookmarks, history and cookies.
+    let profileDirectory: String
+    /// The Space, for its emoji, colour and tabs. nil for a browser profile.
+    let arcSpace: ArcSidebar.Space?
+}
+
+/// What to bring over. Tabs only exist for Arc Spaces.
+struct ImportOptions {
+    var tabs = true
+    var bookmarks = true
+    var history = true
+    var cookies = true
+}
+
+/// Imports from other browsers: finds what is there, reads it (always from copies), writes
+/// new Profiles into the store and their cookies into the engine. No UI here. Use it from
+/// the main thread.
+///
+/// The Safe Storage passwords, the keys made from them and the cookie values stay in
+/// memory: none of them is ever logged or written anywhere but into the new Profile.
+///
+/// A smoke run reads only USUN_SMOKE_IMPORT_ROOT, takes the password from
+/// USUN_SMOKE_IMPORT_PASSWORD, and never touches the Keychain or looks at running apps.
+final class ImportController {
+    /// How many cookies are handed to the engine at once; the next batch waits for these.
+    static let cookieBatchSize = 50
+
+    private let profiles: ProfileManager
+    private let applicationSupport: URL
+
+    init(profiles: ProfileManager, applicationSupport: URL = ImportController.defaultApplicationSupport) {
+        self.profiles = profiles
+        self.applicationSupport = applicationSupport
+    }
+
+    /// ~/Library/Application Support. In a smoke run: the fixture folder, or a folder that
+    /// doesn't exist, so a test can never read the user's own browsers.
+    static var defaultApplicationSupport: URL {
+        if SmokeRunner.isConfigured {
+            let root = ProcessInfo.processInfo.environment["USUN_SMOKE_IMPORT_ROOT"] ?? ""
+            return URL(fileURLWithPath: root.isEmpty ? "/var/empty/usun-no-import" : root, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    }
+
+    // MARK: What can be imported
+
+    /// What can be imported: Arc's Spaces, then each Chrome, Brave and Edge profile.
+    /// If Arc's Spaces can't be read, Arc's browser profiles are offered like the others'.
+    func choices() -> [ImportChoice] {
+        ImportSource.available(in: applicationSupport).flatMap { source -> [ImportChoice] in
+            if let spaces = arcSpaces(of: source), !spaces.isEmpty {
+                return spaces.map { space in
+                    let title = space.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return ImportChoice(
+                        id: "\(source.rawValue):\(space.id)", source: source,
+                        title: title.isEmpty ? "Untitled Space" : title,
+                        subtitle: "Arc Space · \(Self.counted(space.tabs.count, "tab"))",
+                        profileDirectory: space.profileDirectory, arcSpace: space
+                    )
+                }
+            }
+            let localState = source.dataFolder(in: applicationSupport).appendingPathComponent("Local State")
+            let browserProfiles = ChromiumData.profiles(localState: (try? Self.readCopy(of: localState)) ?? Data())
+            return browserProfiles.map { profile in
+                ImportChoice(
+                    id: "\(source.rawValue):\(profile.directory)", source: source,
+                    title: "\(source.displayName) – \(profile.name)", subtitle: "Browser profile",
+                    profileDirectory: profile.directory, arcSpace: nil
+                )
+            }
+        }
+    }
+
+    private func arcSpaces(of source: ImportSource) -> [ArcSidebar.Space]? {
+        guard let file = source.arcSidebarFile(in: applicationSupport),
+              FileManager.default.fileExists(atPath: file.path) else { return nil }
+        do {
+            return try ArcSidebar.spaces(from: Self.readCopy(of: file))
+        } catch {
+            NSLog("Usun: could not read Arc's Spaces: %@", Self.describe(error))
+            return nil
+        }
+    }
+
+    /// Names of chosen browsers that are running (they must be quit first). Always empty
+    /// in a smoke run.
+    func runningBrowsers(for choices: [ImportChoice]) -> [String] {
+        guard !SmokeRunner.isConfigured else { return [] }
+        return Self.sources(of: choices)
+            .filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.bundleIdentifier).isEmpty }
+            .map(\.displayName)
+    }
+
+    // MARK: Importing
+
+    /// Imports the chosen items. `progress` gets one line per step ("Work: reading
+    /// cookies…"), on the main thread. Completion on the main thread with the summary
+    /// (cookie counts filled in), one entry per choice, in order.
+    func run(
+        _ choices: [ImportChoice], options: ImportOptions,
+        progress: @escaping (String) -> Void, completion: @escaping (ImportSummary) -> Void
+    ) {
+        let root = applicationSupport
+        DispatchQueue.global(qos: .userInitiated).async {
+            // 1. The cookie keys: one Keychain question per browser, asked here so the
+            // window keeps drawing while macOS shows its prompt.
+            var keys: [ImportSource: Data] = [:]
+            if options.cookies {
+                for source in Self.sources(of: choices) {
+                    if let password = Self.safeStoragePassword(for: source) {
+                        keys[source] = ChromiumCookieCrypto.key(fromSafeStoragePassword: password)
+                    }
+                }
+            }
+            // 2. Read everything, from copies.
+            let readings = Self.read(choices, options: options, keys: keys, root: root) { line in
+                DispatchQueue.main.async { progress(line) }
+            }
+            DispatchQueue.main.async {
+                // 3. New profiles with their tabs, bookmarks and history.
+                progress("Saving…")
+                var summary = Importer(store: self.profiles.store).run(readings.map(\.profile))
+                self.profiles.reload()
+                for (index, reading) in readings.enumerated() where index < summary.profiles.count {
+                    summary.profiles[index].cookiesFound += reading.undecrypted
+                    summary.profiles[index].problems += reading.problems
+                }
+                // 4. Cookies, one profile after the other; then 5. the summary.
+                self.writeCookies(
+                    from: 0, cookies: readings.map(\.profile.cookies), summary: summary,
+                    progress: progress, completion: completion
+                )
+            }
+        }
+    }
+
+    /// What was read for one choice, and what went wrong while reading it.
+    private struct Reading {
+        var profile: ImportedProfile
+        var problems: [String] = []
+        /// Cookies that were found but could not be decrypted.
+        var undecrypted = 0
+    }
+
+    /// One browser profile folder's data. Two Arc Spaces can share a folder: it is read once.
+    private struct FolderData {
+        var bookmarks: [ImportedBookmark] = []
+        var history: [ImportedVisit] = []
+        var cookies: [ImportedCookie] = []
+        var undecrypted = 0
+        var savedPasswords = 0
+        var problems: [String] = []
+    }
+
+    /// Builds one ImportedProfile per choice (background queue). A reader that fails
+    /// becomes a problem line for that profile; the rest is still read.
+    private static func read(
+        _ choices: [ImportChoice], options: ImportOptions, keys: [ImportSource: Data], root: URL,
+        progress: (String) -> Void
+    ) -> [Reading] {
+        var folders: [String: FolderData] = [:]
+        return choices.map { choice in
+            let cacheKey = "\(choice.source.rawValue)/\(choice.profileDirectory)"
+            let data: FolderData
+            if let cached = folders[cacheKey] {
+                data = cached
+            } else {
+                let folder = choice.source.dataFolder(in: root)
+                    .appendingPathComponent(choice.profileDirectory, isDirectory: true)
+                data = read(folder, of: choice, options: options, key: keys[choice.source], progress: progress)
+                folders[cacheKey] = data
+            }
+            return Reading(
+                profile: ImportedProfile(
+                    name: choice.title, icon: choice.arcSpace?.icon, color: choice.arcSpace?.color,
+                    tabs: options.tabs ? choice.arcSpace?.tabs ?? [] : [],
+                    bookmarks: data.bookmarks, history: data.history, cookies: data.cookies,
+                    savedPasswordCount: data.savedPasswords
+                ),
+                problems: data.problems, undecrypted: data.undecrypted
+            )
+        }
+    }
+
+    private static func read(
+        _ folder: URL, of choice: ImportChoice, options: ImportOptions, key: Data?, progress: (String) -> Void
+    ) -> FolderData {
+        var data = FolderData()
+        let now = Date()
+        if options.bookmarks {
+            progress("\(choice.title): reading bookmarks…")
+            // A profile without bookmarks has no Bookmarks file: that is not a problem.
+            let file = folder.appendingPathComponent("Bookmarks")
+            if FileManager.default.fileExists(atPath: file.path) {
+                do {
+                    data.bookmarks = ChromiumData.bookmarks(from: try readCopy(of: file))
+                } catch {
+                    data.problems.append("Bookmarks could not be read: \(describe(error))")
+                }
+            }
+        }
+        if options.history {
+            progress("\(choice.title): reading history…")
+            do {
+                data.history = try ChromiumData.history(profileFolder: folder, now: now)
+            } catch {
+                data.problems.append("History could not be read: \(describe(error))")
+            }
+        }
+        if options.cookies {
+            if let key {
+                progress("\(choice.title): reading cookies…")
+                do {
+                    let read = try ChromiumData.cookies(profileFolder: folder, key: key, now: now)
+                    data.cookies = read.cookies
+                    data.undecrypted = read.failed
+                    if read.failed > 0 {
+                        data.problems.append(
+                            "\(counted(read.failed, "cookie")) could not be decrypted and \(read.failed == 1 ? "was" : "were") left out."
+                        )
+                    }
+                } catch {
+                    data.problems.append("Cookies could not be read: \(describe(error))")
+                }
+            } else {
+                data.problems.append(
+                    "Cookies were not imported: Keychain access to “\(choice.source.keychainService)” was not allowed."
+                )
+            }
+        }
+        data.savedPasswords = ChromiumData.savedPasswordCount(profileFolder: folder)
+        return data
+    }
+
+    // MARK: Cookies into the engine
+
+    /// Sets the cookies of the profile at `index` in its new Profile, flushes them to
+    /// disk, then goes on to the next profile; `completion` after the last one.
+    private func writeCookies(
+        from index: Int, cookies: [[ImportedCookie]], summary: ImportSummary,
+        progress: @escaping (String) -> Void, completion: @escaping (ImportSummary) -> Void
+    ) {
+        guard index < summary.profiles.count else { return completion(summary) }
+        let entry = summary.profiles[index]
+        let list = cookies[index]
+        let next: (ImportSummary) -> Void = { summary in
+            self.writeCookies(from: index + 1, cookies: cookies, summary: summary, progress: progress, completion: completion)
+        }
+        // No profile (it could not be created): nowhere to put its cookies.
+        guard !entry.profileID.isEmpty, !list.isEmpty else { return next(summary) }
+        guard let context = profiles.context(for: entry.profileID) else {
+            var summary = summary
+            summary.profiles[index].problems.append(
+                "Cookies were not imported: the new profile's storage could not be opened."
+            )
+            return next(summary)
+        }
+        progress("\(entry.name): importing \(Self.counted(list.count, "cookie"))…")
+        setCookies(list, from: 0, imported: 0, in: context) { imported in
+            context.flushCookies {
+                var summary = summary
+                summary.profiles[index].cookiesImported = imported
+                let refused = list.count - imported
+                if refused > 0 {
+                    summary.profiles[index].problems.append(
+                        "\(Self.counted(refused, "cookie")) \(refused == 1 ? "was" : "were") not accepted and left out."
+                    )
+                }
+                next(summary)
+            }
+        }
+    }
+
+    /// Sets `cookies[start...]` a batch at a time: the next batch starts when every cookie
+    /// of this one has been answered. `completion` gets how many were accepted in all.
+    private func setCookies(
+        _ cookies: [ImportedCookie], from start: Int, imported: Int, in context: UBProfileContext,
+        completion: @escaping (Int) -> Void
+    ) {
+        let end = min(start + Self.cookieBatchSize, cookies.count)
+        guard start < end else { return completion(imported) }
+        var imported = imported
+        var pending = end - start
+        for cookie in cookies[start..<end] {
+            context.setCookie(Self.engineCookie(cookie), forURL: Self.url(for: cookie)) { success in
+                if success { imported += 1 }
+                pending -= 1
+                if pending == 0 {
+                    self.setCookies(cookies, from: end, imported: imported, in: context, completion: completion)
+                }
+            }
+        }
+    }
+
+    /// The URL a cookie is set for: https or http (by its Secure flag), its host without
+    /// the leading dot, and its path.
+    static func url(for cookie: ImportedCookie) -> String {
+        let host = cookie.host.hasPrefix(".") ? String(cookie.host.dropFirst()) : cookie.host
+        let path = cookie.path.hasPrefix("/") ? cookie.path : "/" + cookie.path
+        return "\(cookie.isSecure ? "https" : "http")://\(host)\(path)"
+    }
+
+    /// `domain` is set only for a domain cookie (".example.com"); a host-only cookie
+    /// leaves it empty and belongs to the URL's host alone.
+    static func engineCookie(_ cookie: ImportedCookie) -> UBCookie {
+        let result = UBCookie(name: cookie.name, value: cookie.value)
+        result.domain = cookie.host.hasPrefix(".") ? cookie.host : ""
+        result.path = cookie.path.isEmpty ? "/" : cookie.path
+        result.secure = cookie.isSecure
+        result.httpOnly = cookie.isHTTPOnly
+        result.expires = cookie.expires
+        switch cookie.sameSite {
+        case .unspecified: result.sameSite = .unspecified
+        case .none: result.sameSite = .none
+        case .lax: result.sameSite = .lax
+        case .strict: result.sameSite = .strict
+        }
+        return result
+    }
+
+    // MARK: Helpers
+
+    /// The browser's "Safe Storage" password (its cookie key is made from it), or nil if
+    /// there is none or the user said no. macOS shows its own prompt. In a smoke run: the
+    /// fixture's password from the environment, and the Keychain is never asked.
+    private static func safeStoragePassword(for source: ImportSource) -> String? {
+        if SmokeRunner.isConfigured {
+            let password = ProcessInfo.processInfo.environment["USUN_SMOKE_IMPORT_PASSWORD"] ?? ""
+            return password.isEmpty ? nil : password
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: source.keychainService,
+            kSecAttrAccount as String: source.keychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data, let password = String(data: data, encoding: .utf8), !password.isEmpty
+        else { return nil }
+        return password
+    }
+
+    /// The chosen browsers, each once, in the order they first appear.
+    private static func sources(of choices: [ImportChoice]) -> [ImportSource] {
+        var seen: Set<ImportSource> = []
+        return choices.map(\.source).filter { seen.insert($0).inserted }
+    }
+
+    /// The bytes of a copy of `file`: the browser's own file is copied to a private
+    /// temporary folder, the copy is read, and the folder is deleted.
+    private static func readCopy(of file: URL) throws -> Data {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("usun-import-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? files.removeItem(at: folder) }
+        let copy = folder.appendingPathComponent(file.lastPathComponent)
+        try files.copyItem(at: file, to: copy)
+        return try Data(contentsOf: copy)
+    }
+
+    /// An error in words: the system's own sentence for a file error ("The file “History”
+    /// couldn’t be opened because there is no such file."), else the error's description.
+    private static func describe(_ error: Error) -> String {
+        (error as NSError).domain == NSCocoaErrorDomain ? error.localizedDescription : "\(error)"
+    }
+
+    /// "1 tab", "12 tabs", "5,210 cookies".
+    static func counted(_ count: Int, _ noun: String, plural: String? = nil) -> String {
+        let number = NumberFormatter.localizedString(from: NSNumber(value: count), number: .decimal)
+        return "\(number) \(count == 1 ? noun : plural ?? noun + "s")"
+    }
+}
