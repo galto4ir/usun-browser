@@ -63,7 +63,7 @@
     - The palette background is drawn over it at 88% opacity, so the desktop shows through a little, as in Arc.
     - The grain is drawn at `grain × 0.25` opacity.
     - The web content keeps its own opaque, rounded card.
-  - **Appearance:** the window's `appearance` follows the theme (`.aqua` for light, `.darkAqua` for dark) and switches with the Profile. The command bar and sheets follow the window.
+  - **Appearance:** the window's `appearance` follows the theme (`.aqua` for light, `.darkAqua` for dark) and switches with the Profile. The command bar and the app's own sheets (New / Edit Profile, import) stay dark (`.darkAqua`) whatever the theme: their content is designed dark. System alerts on the window follow the window.
   - **Arc import mapping:**
     - `color` = `windowTheme.background.single._0.style.color._0.blendedSingleColor._0.color` (RGB → hex);
     - `appearance` = `contentOverBackgroundAppearance` (`light` or `dark`);
@@ -248,7 +248,7 @@ docs (spec §5/§6.2/§11), README, CHANGELOG   modify
 ### Task 5: The theme in the window (app)
 
 - [ ] **`ThemeBackground`:** an `NSViewRepresentable` with an `NSVisualEffectView` plus a SwiftUI layer for the palette background colour at 88%, plus `Grain.tile` at `grain × 0.25`. It replaces `ProfileBackground`/`SidebarPanel` in `SessionBackground` and `SessionSidebar`, and it keeps the slide blending of `SlideTint`, which blends the palette colours.
-- [ ] **The window:** `isOpaque = false`, `backgroundColor = .clear`, and `appearance` set from the shown Profile on every switch. Sheets and the command bar panel take `window.effectiveAppearance`.
+- [ ] **The window:** `isOpaque = false`, `backgroundColor = .clear`, and `appearance` set from the shown Profile on every switch. The command bar panel and the app's own sheets stay dark (see Decisions, Appearance).
 - [ ] **Text and controls:**
   - every sidebar text colour comes from a `@Environment(\.themePalette)` value, set at the session level from the current Profile;
   - `Theme.foreground`/`muted`/`selectionFill`/`rowHover` are no longer used in the sidebar;
