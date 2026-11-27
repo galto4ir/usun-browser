@@ -122,15 +122,42 @@ final class ImportController {
         stopFlag.set()
     }
 
-    private var isStopped: Bool { stopFlag.isSet }
+    /// Stopped by the user, or the app is quitting: no next step starts (and no new
+    /// engine context is made).
+    private var isStopped: Bool { stopFlag.isSet || UBEngine.isQuitting }
+
+    /// The import that is running, if any (main thread).
+    private(set) static var current: ImportController?
+
+    /// The app is quitting (AppDelegate.tearDown): the import stops after its current
+    /// step and neither its progress nor its completion is called any more.
+    func cancel() {
+        isCancelled = true
+        stopFlag.set()
+        if Self.current === self { Self.current = nil }
+    }
+
+    private var isCancelled = false
 
     /// Imports the chosen items. `progress` gets one line per step ("Work: reading
     /// cookies…"), on the main thread. Completion on the main thread with the summary
-    /// (cookie counts filled in), one entry per choice, in order.
+    /// (cookie counts filled in), one entry per imported choice, in order; never called
+    /// after `cancel()`.
     func run(
         _ choices: [ImportChoice], options: ImportOptions,
         progress: @escaping (String) -> Void, completion: @escaping (ImportSummary) -> Void
     ) {
+        Self.current = self
+        let progress: (String) -> Void = { [weak self] line in
+            guard let self, !self.isCancelled else { return }
+            progress(line)
+        }
+        let completion: (ImportSummary) -> Void = { [weak self] summary in
+            guard let self else { return }
+            if Self.current === self { Self.current = nil }
+            guard !self.isCancelled else { return }
+            completion(summary)
+        }
         let root = applicationSupport
         // Copies left by an import that was killed (only one import runs at a time).
         ImportFiles.removeStaleCopies()
@@ -328,7 +355,10 @@ final class ImportController {
         }
         progress("\(entry.name): importing \(Self.counted(list.count, "cookie"))…")
         setCookies(list, from: 0, result: CookieResult(), in: context) { result in
-            Self.withTimeout({ done in context.flushCookies(completion: done) }) { flushTimedOut in
+            // Quitting: the engine is going away, so no flush (Chromium writes on its own exit).
+            Self.withTimeout({ done in
+                if UBEngine.isQuitting { done() } else { context.flushCookies(completion: done) }
+            }) { flushTimedOut in
                 var summary = summary
                 summary.profiles[index].cookiesImported = result.imported
                 // Cookies not handed over because the import was stopped are not "refused".

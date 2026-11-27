@@ -405,6 +405,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Called by main.swift after the message loop ends and before CEF shuts down:
     /// everything that holds a browser or request context must be gone by then.
     func tearDown() {
+        // A running import makes no new step (or engine context) from here on.
+        ImportController.current?.cancel()
         smokeRunner = nil
         for controller in windowControllers {
             controller.onClose = nil
