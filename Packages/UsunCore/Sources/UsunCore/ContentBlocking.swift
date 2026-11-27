@@ -34,11 +34,14 @@ public struct ContentBlocking: Equatable, Sendable {
         ]
     }
 
-    /// The site a page belongs to, for "Allow Ads on <site>": its host, lowercased,
-    /// without a leading "www.". Nil for pages without a host (file:, about:, data:).
+    /// The site a page belongs to, for "Allow Ads on <site>": its host (punycode), lowercased,
+    /// without a leading "www.". Nil for pages without a host (file:, about:, data:) or
+    /// with nothing left after "www.".
     /// The engine (UBBlocker) derives the same key from the top page's URL.
     public static func siteKey(forURL url: String) -> String? {
-        guard let host = URLComponents(string: url)?.host?.lowercased(), !host.isEmpty else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        // encodedHost: punycode ("xn--bcher-kva.de"), as the engine (GURL) sees it.
+        guard let host = URLComponents(string: url)?.encodedHost?.lowercased() else { return nil }
+        let key = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return key.isEmpty ? nil : key
     }
 }

@@ -11,6 +11,14 @@ final class ContentBlockingTests: XCTestCase {
         XCTAssertNil(ContentBlocking.siteKey(forURL: ""))
     }
 
+    func testSiteKeyIsPunycodeLikeTheEngine() {
+        XCTAssertEqual(ContentBlocking.siteKey(forURL: "https://xn--bcher-kva.de/x"), "xn--bcher-kva.de")
+    }
+
+    func testSiteKeyIsNilWhenOnlyWwwIsLeft() {
+        XCTAssertNil(ContentBlocking.siteKey(forURL: "https://www./"))
+    }
+
     func testDefaultsToOnWithNoAllowedSites() {
         let blocking = ContentBlocking(settings: { _ in nil })
         XCTAssertTrue(blocking.isEnabled)
