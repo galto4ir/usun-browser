@@ -17,9 +17,9 @@
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$ROOT/build/DerivedData/Build/Products/Debug/Usun Browser.app"
+APP="$ROOT/build/DerivedData/Build/Products/${CONFIG:-Debug}/Usun Browser.app"
 HELPERS="$APP/Contents/Frameworks/Usun Browser Helper"
-[ -d "$APP" ] || { echo "App not built: run 'make build'" >&2; exit 1; }
+[ -d "$APP" ] || { echo "App not built: run 'make build CONFIG=${CONFIG:-Debug}'" >&2; exit 1; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
