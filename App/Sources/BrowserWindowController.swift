@@ -342,6 +342,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// A tab chosen in the command bar. Another profile's tab: the window cross-fades to
     /// that profile first, then selects it (or opens its URL if this window hasn't got it).
+    /// A tab of this profile that closed while the bar was open does nothing.
     private func showTab(_ record: TabRecord) {
         if record.profileID != state.profileRecord.id {
             var switched = false
@@ -349,11 +350,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             if switched { focusPageSoon() }
             return
         }
-        if state.model(record.id) != nil {
-            state.select(record.id)
-        } else if let url = URL(string: record.url) {
-            state.newTab(url: url)
-        }
+        // It closed while the bar was open: nothing to show.
+        guard state.model(record.id) != nil else { return }
+        state.select(record.id)
         focusPageSoon()
     }
 
