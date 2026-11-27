@@ -64,6 +64,23 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Smoke: a relaunch after the import run (import-check) finds the imported favorite, the
   folder tree, the folder the first run closed still closed, and the saved icon of a tab
   that hasn't loaded.
+- Folders and favorites can be changed: "New Folder" (top of Pinned, or "New Folder
+  Inside" a folder, which opens) starts with its title being edited in place;
+  double-click renames a folder; "Delete Folder" deletes an empty folder at once and
+  asks first ("Delete “BC” and its 5 tabs?") when it holds tabs, then closes them (⇧⌘T
+  reopens them). A tab's menu has Add to Favorites and Move to Folder ▸ (every folder,
+  plus New Folder); a tile's menu has Remove from Favorites (back to Pinned), Copy Link
+  and Close Tab.
+- Drag and drop: a tab or folder dropped on a folder row goes inside it (on the row's
+  top edge, before it); between rows it goes before that row; on the favorites grid a
+  tab becomes a favorite, and a tile dragged onto Pinned or Today leaves Favorites.
+  Folders stay in Pinned and can't go into themselves.
+- Archiving (idle tabs, Clear, Archive Tab) now saves the folders in the same
+  transaction (`BrowserStore.archive(_:keepingOpen:folders:profileID:)`): before, a
+  folder made since the last save made the archive fail.
+- Smoke: the session run makes a favorite, a folder with a nested folder and a tab,
+  closes the folder and archives a tab before saving; the relaunch checks the tree, the
+  open states, the favorite, the archive and the ⌘1–9 order.
 
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 

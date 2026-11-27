@@ -555,6 +555,19 @@ public final class BrowserStore {
     /// Today tabs with `open` (the tabs left in the window). Archived tabs keep their URL
     /// and title so they stay searchable. If anything fails, nothing changes.
     public func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], profileID: String) throws {
+        try archive(tabs, keepingOpen: open, folders: nil, profileID: profileID)
+    }
+
+    /// As `archive(_:keepingOpen:profileID:)`, but also replaces the profile's folders with
+    /// `folders` in the same transaction (as `replaceOpenTabs(profileID:with:folders:)`), so
+    /// folders created since the last save never make it fail.
+    public func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], folders: [FolderRecord],
+                        profileID: String) throws {
+        try archive(tabs, keepingOpen: open, folders: .some(folders), profileID: profileID)
+    }
+
+    private func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], folders: [FolderRecord]?,
+                         profileID: String) throws {
         let openIDs = Set(open.map(\.id))
         precondition(Set(tabs.map(\.id)).count == tabs.count, "duplicate tab ids")
         for tab in tabs {
@@ -574,7 +587,11 @@ public final class BrowserStore {
                 )
                 try insert(archived)
             }
-            try replaceOpenTabs(profileID: profileID, with: open)
+            if let folders {
+                try replaceOpenTabs(profileID: profileID, with: open, folders: folders)
+            } else {
+                try replaceOpenTabs(profileID: profileID, with: open)
+            }
         }
     }
 

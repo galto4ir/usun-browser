@@ -4,7 +4,10 @@
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
-#   session  two tabs are saved on quit and restored on the next launch (lazily)
+#   session  tabs are saved on quit and restored on the next launch (lazily): a favorite, a
+#             folder (closed) holding a nested folder and a tab, and a Today tab; a tab archived
+#             right after the folders were made goes to the archive; ⌘1–9 go favorites, Pinned
+#             depth-first (closed folders too), then Today
 #   profiles  a cookie set in profile 1 stays there (not in a new profile 2), survives a
 #             relaunch, and the main window comes back on profile 2 with its tab
 #   devtools  DevTools opens docked right of the page inside the window (as in Chrome: it

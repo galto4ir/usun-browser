@@ -78,6 +78,7 @@ final class SmokeRunner {
                 openedSecondTab = true
                 state.newTab(url: secondPageURL)
             } else if openedSecondTab, title == config.expectedTitle {
+                if let problem = buildSessionTree() { return fail(problem) }
                 finish(ok: true)
             }
         case .profilesWrite:
@@ -564,20 +565,67 @@ final class SmokeRunner {
         }
     }
 
-    /// session-check: the previous run's two tabs must be back in order, the second one
-    /// selected, and the first one not loaded (restored tabs load only when shown).
-    private func restoredSessionProblem() -> String? {
-        let tabs = state.list.all
-        let urls = tabs.map(\.url)
-        guard tabs.count == 2, urls[0].hasSuffix("/smoke.html"), urls[1].hasSuffix("/" + Self.secondPageName) else {
-            return "restored tabs are \(urls)"
+    /// The Pinned tree session-write leaves (smoke.html inside the closed folder).
+    static let sessionTree = "Smoke Folder[Smoke Inner[], smoke.html]"
+
+    /// session-write, once tab-two.html (a Today tab) has loaded: a favorite, a folder
+    /// with a nested folder and the first tab inside, closed, all made through the
+    /// sidebar's own WindowState operations. Then a tab is archived before anything is
+    /// saved, so the archive has to save the new folders too.
+    private func buildSessionTree() -> String? {
+        guard let first = state.list.all.first(where: { $0.url.hasSuffix("/smoke.html") }) else {
+            return "the first tab is missing"
         }
-        guard state.selectedID == tabs[1].id else {
+        guard let favoriteURL = URL(string: config.url.absoluteString + "?favorite"),
+              let favorite = state.newTab(url: favoriteURL, select: false),
+              let extra = state.newTab(select: false) else { return "could not open the extra tabs" }
+        state.addToFavorites(favorite.id)
+        guard let folder = state.newFolder(), let inner = state.newFolder(in: folder) else {
+            return "could not create the folders"
+        }
+        state.renameFolder(folder, to: "Smoke Folder")
+        state.renameFolder(inner, to: "  Smoke Inner ")
+        state.moveTab(first.id, toFolder: folder)
+        state.toggleFolder(folder)
+        state.archiveTab(extra.id)
+        if state.list.contains(id: extra.id) { return "archiving after creating folders failed" }
+        if state.renamingFolderID != nil { return "a folder is still being renamed" }
+        let tree = Self.describe(state.list.pinnedTree)
+        return tree == Self.sessionTree ? nil : "the Pinned tree is \(tree), not \(Self.sessionTree)"
+    }
+
+    /// session-check: the previous run's tabs are back: the favorite, smoke.html inside
+    /// the closed "Smoke Folder" (with the open, empty "Smoke Inner" above it), tab-two.html
+    /// in Today and selected; tabs that aren't shown haven't loaded; ⌘1–9 go favorites,
+    /// Pinned (closed folders too), Today; the archived tab is in the archive.
+    private func restoredSessionProblem() -> String? {
+        let list = state.list
+        let urls = list.all.map(\.url)
+        guard list.favorites.count == 1, list.favorites[0].url.hasSuffix("/smoke.html?favorite") else {
+            return "the restored favorites are \(list.favorites.map(\.url)) (all: \(urls))"
+        }
+        let tree = Self.describe(list.pinnedTree)
+        guard tree == Self.sessionTree else { return "the restored Pinned is \(tree), not \(Self.sessionTree)" }
+        let open = Dictionary(uniqueKeysWithValues: list.folders.map { ($0.title, $0.isOpen) })
+        guard open == ["Smoke Folder": false, "Smoke Inner": true] else {
+            return "the restored folders' open states are \(open)"
+        }
+        guard list.today.count == 1, list.today[0].url.hasSuffix("/" + Self.secondPageName) else {
+            return "the restored Today tabs are \(list.today.map(\.url))"
+        }
+        let tabs = list.all
+        guard tabs.count == 3 else { return "restored tabs are \(urls)" }
+        guard state.selectedID == list.today[0].id else {
             return "the second tab is not selected"
         }
-        guard state.model(tabs[0].id)?.isLoaded == false else {
-            return "the first tab loaded although it was not selected"
+        for tab in tabs.dropLast() where state.model(tab.id)?.isLoaded != false {
+            return "\(tab.url) loaded although it was not selected"
         }
+        let shortcuts = [1, 2, 3, 4, 9].map { list.tab(forShortcut: $0)?.id ?? "none" }
+        let expected = [tabs[0].id, tabs[1].id, tabs[2].id, "none", tabs[2].id]
+        guard shortcuts == expected else { return "⌘1, 2, 3, 4, 9 pick \(shortcuts), not \(expected)" }
+        let archived = (try? session.profiles.store.archivedTabs(profileID: state.profileRecord.id)) ?? []
+        guard archived.count == 1 else { return "the archive holds \(archived.count) tabs, not 1" }
         return nil
     }
 

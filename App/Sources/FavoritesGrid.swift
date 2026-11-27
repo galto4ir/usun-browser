@@ -15,6 +15,15 @@ struct FavoritesGrid: View {
     var icons: [String: NSImage] = [:]
     /// nil in the sliding copy of a sidebar, which takes no clicks.
     var onSelect: ((String) -> Void)?
+    /// The tiles' menu and drag and drop (nil in the sliding copy).
+    var actions: Actions?
+
+    struct Actions {
+        var onRemove: (String) -> Void
+        var onClose: (String) -> Void
+        /// Drops before the tile with this id, or (nil) at the end of the grid.
+        var dropDelegate: (String?) -> TabDropDelegate
+    }
 
     private var columns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 6), count: Theme.favoriteColumns)
@@ -23,11 +32,42 @@ struct FavoritesGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: 6) {
             ForEach(favorites) { record in
-                FavoriteTile(
+                let tile = FavoriteTile(
                     record: record, model: model(record.id), icon: icons[record.id],
                     isSelected: record.id == selectedID, onSelect: onSelect.map { select in { select(record.id) } }
                 )
+                if let actions {
+                    tile
+                        .contextMenu {
+                            Button("Remove from Favorites") { actions.onRemove(record.id) }
+                            Button("Copy Link") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(model(record.id)?.url ?? record.url, forType: .string)
+                            }
+                            Divider()
+                            Button("Close Tab") { actions.onClose(record.id) }
+                        }
+                        // Dragged out of the grid onto Pinned or Today, it leaves Favorites.
+                        .onDrag { NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString) }
+                        .onDrop(of: [.text], delegate: actions.dropDelegate(record.id))
+                } else {
+                    tile
+                }
             }
+        }
+        .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
+    }
+}
+
+/// Drops on the grid outside the tiles go to the end of Favorites.
+private struct GridDrop: ViewModifier {
+    let delegate: TabDropDelegate?
+
+    func body(content: Content) -> some View {
+        if let delegate {
+            content.onDrop(of: [.text], delegate: delegate)
+        } else {
+            content
         }
     }
 }

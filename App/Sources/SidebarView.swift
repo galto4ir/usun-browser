@@ -38,7 +38,14 @@ struct SidebarView: View {
                             favorites: state.list.favorites,
                             selectedID: state.selectedID,
                             model: { state.model($0) },
-                            onSelect: { state.select($0) }
+                            onSelect: { state.select($0) },
+                            actions: FavoritesGrid.Actions(
+                                onRemove: { state.removeFromFavorites($0) },
+                                onClose: { state.closeTab($0) },
+                                dropDelegate: { id in
+                                    TabDropDelegate(state: state, target: id.map { .before($0) } ?? .endOf(.favorite))
+                                }
+                            )
                         )
                         .padding(.bottom, 8)
                     }
@@ -81,11 +88,39 @@ struct SidebarView: View {
         case .tab(let record, let depth):
             row(record, depth: depth)
         case .folder(let folder, let depth):
-            FolderRow(folder: folder, depth: depth) { state.toggleFolder(folder.id) }
-                .transition(rowTransition)
+            FolderRow(folder: folder, depth: depth, isRenaming: state.renamingFolderID == folder.id, actions: FolderRow.Actions(
+                onToggle: { state.toggleFolder(folder.id) },
+                onStartRename: { state.renamingFolderID = folder.id },
+                onFinishRename: { name in
+                    if let name {
+                        state.renameFolder(folder.id, to: name)
+                    } else if state.renamingFolderID == folder.id {
+                        state.renamingFolderID = nil
+                    }
+                },
+                onNewFolderInside: { state.newFolder(in: folder.id) },
+                onDelete: { state.requestDeleteFolder(folder.id) }
+            ))
+            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .folder(folder.id)))
+            .transition(rowTransition)
         case .empty(_, let depth):
             EmptyFolderRow(depth: depth)
                 .transition(rowTransition)
+        }
+    }
+
+    /// Every folder with its depth, depth-first, for the tab menu's "Move to Folder".
+    private var folderChoices: [TabRowView.FolderChoice] {
+        let folders = state.list.folders
+        let parents = Dictionary(uniqueKeysWithValues: folders.map { ($0.id, $0.parentID) })
+        return folders.map { folder in
+            var depth = 0
+            var parent = folder.parentID
+            while let current = parent, depth < folders.count {
+                depth += 1
+                parent = parents[current] ?? nil
+            }
+            return TabRowView.FolderChoice(id: folder.id, title: folder.title.isEmpty ? "Untitled" : folder.title, depth: depth)
         }
     }
 
@@ -98,6 +133,13 @@ struct SidebarView: View {
                 isRenaming: renamingID == record.id,
                 isPinned: record.section == .pinned,
                 selectionPill: reduceMotion ? nil : selectionPill,
+                menu: TabRowView.Menu(
+                    folders: folderChoices,
+                    folderID: record.folderID,
+                    onAddToFavorites: { state.addToFavorites(record.id) },
+                    onMoveToFolder: { state.moveTab(record.id, toFolder: $0) },
+                    onNewFolder: { state.newFolder(moving: record.id) }
+                ),
                 onSelect: { state.select(record.id) },
                 onClose: { state.closeTab(record.id) },
                 onTogglePin: { state.togglePin(record.id) },
@@ -219,12 +261,30 @@ struct AddressPill: View {
 }
 
 private struct TabRowView: View {
+    struct FolderChoice: Identifiable {
+        let id: String
+        let title: String
+        let depth: Int
+    }
+
+    /// The favorites and folder items of the tab's menu.
+    struct Menu {
+        var folders: [FolderChoice]
+        /// The folder the tab is in (nil: none).
+        var folderID: String?
+        var onAddToFavorites: () -> Void
+        var onMoveToFolder: (String) -> Void
+        /// A new folder at the top of Pinned with the tab in it.
+        var onNewFolder: () -> Void
+    }
+
     @ObservedObject var model: TabViewModel
     let isSelected: Bool
     let isRenaming: Bool
     let isPinned: Bool
     /// Shared by the rows, so the selection pill moves between them (nil: it fades).
     let selectionPill: Namespace.ID?
+    let menu: Menu
     let onSelect: () -> Void
     let onClose: () -> Void
     let onTogglePin: () -> Void
@@ -300,6 +360,16 @@ private struct TabRowView: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded(onStartRename))
         .overlay(MiddleClickCatcher(action: onClose))
         .contextMenu {
+            Button("Add to Favorites", action: menu.onAddToFavorites)
+            SwiftUI.Menu("Move to Folder") {
+                ForEach(menu.folders) { choice in
+                    Button(String(repeating: "    ", count: choice.depth) + choice.title) { menu.onMoveToFolder(choice.id) }
+                        .disabled(choice.id == menu.folderID)
+                }
+                if !menu.folders.isEmpty { Divider() }
+                Button("New Folder", action: menu.onNewFolder)
+            }
+            Divider()
             Button(isPinned ? "Unpin Tab" : "Pin Tab", action: onTogglePin)
             Button("Rename…", action: onStartRename)
             Button("Copy Link") {
@@ -309,7 +379,7 @@ private struct TabRowView: View {
             Divider()
             Button("Close Tab", action: onClose)
         }
-        .onDrag { NSItemProvider(object: model.id as NSString) }
+        .onDrag { NSItemProvider(object: SidebarDragItem.tab(model.id).payload as NSString) }
     }
 
     /// Ends renaming once: Enter, Esc (nil) or losing focus, whichever comes first.
@@ -408,15 +478,44 @@ struct NewTabLabel: View {
     }
 }
 
-/// Drops a dragged tab (its id as text): before a tab, at the end of Pinned's top level
-/// or of Today, or at the top of Today ("New Tab").
-private struct TabDropDelegate: DropDelegate {
+/// What a sidebar row drags, as text: a tab's id, or "folder:" and a folder's id.
+enum SidebarDragItem: Equatable {
+    case tab(String)
+    case folder(String)
+
+    static let folderPrefix = "folder:"
+
+    var payload: String {
+        switch self {
+        case .tab(let id): return id
+        case .folder(let id): return Self.folderPrefix + id
+        }
+    }
+
+    init(payload: String) {
+        if payload.hasPrefix(Self.folderPrefix) {
+            self = .folder(String(payload.dropFirst(Self.folderPrefix.count)))
+        } else {
+            self = .tab(payload)
+        }
+    }
+}
+
+/// Drops a dragged tab or folder (SidebarDragItem): before a tab or tile, onto a folder
+/// row (inside it; on the row's top edge, before it), at the end of Pinned's top level,
+/// of Favorites or of Today, or at the top of Today ("New Tab"). Folders only go into
+/// Pinned; the TabList refuses a folder into itself or its subfolders.
+struct TabDropDelegate: DropDelegate {
     enum Target {
         case before(String)
+        case folder(String)
         // Qualified: SwiftUI (macOS 15) has its own TabSection.
         case endOf(UsunCore.TabSection)
         case topOfToday
     }
+
+    /// The top part of a folder row where a drop goes before the folder, not inside it.
+    static let beforeFolderBand: CGFloat = 8
 
     let state: WindowState
     let target: Target
@@ -429,17 +528,29 @@ private struct TabDropDelegate: DropDelegate {
         guard let provider = info.itemProviders(for: [.text]).first,
               provider.canLoadObject(ofClass: NSString.self)
         else { return false }
+        let beforeFolder = info.location.y < Self.beforeFolderBand
         provider.loadObject(ofClass: NSString.self) { object, _ in
-            guard let id = (object as? NSString).map(String.init) else { return }
+            guard let payload = (object as? NSString).map(String.init) else { return }
             DispatchQueue.main.async {
-                switch target {
-                case .before(let targetID): state.moveTab(id, before: targetID)
-                case .endOf(let section): state.moveTab(id, toEndOf: section)
-                case .topOfToday: state.moveTabToTopOfToday(id)
-                }
+                drop(SidebarDragItem(payload: payload), beforeFolder: beforeFolder)
             }
         }
         return true
+    }
+
+    private func drop(_ item: SidebarDragItem, beforeFolder: Bool) {
+        switch (item, target) {
+        case (.tab(let id), .before(let targetID)): state.moveTab(id, before: targetID)
+        case (.tab(let id), .folder(let folderID)):
+            beforeFolder ? state.moveTab(id, beforeFolder: folderID) : state.moveTab(id, toFolder: folderID)
+        case (.tab(let id), .endOf(let section)): state.moveTab(id, toEndOf: section)
+        case (.tab(let id), .topOfToday): state.moveTabToTopOfToday(id)
+        case (.folder(let id), .before(let targetID)): state.moveFolder(id, before: .tab(targetID))
+        case (.folder(let id), .folder(let folderID)):
+            beforeFolder ? state.moveFolder(id, before: .folder(folderID)) : state.moveFolder(id, intoFolder: folderID)
+        case (.folder(let id), .endOf(.pinned)): state.moveFolder(id, intoFolder: nil)
+        case (.folder, .endOf), (.folder, .topOfToday): break  // folders live in Pinned only
+        }
     }
 }
 

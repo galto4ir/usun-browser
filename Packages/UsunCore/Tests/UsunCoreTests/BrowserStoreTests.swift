@@ -246,6 +246,24 @@ final class BrowserStoreTests: XCTestCase {
         XCTAssertEqual(Set(try store.archivedTabs(profileID: "personal").map(\.id)), ["a", "c"])
     }
 
+    func testArchiveSavesFoldersCreatedSinceTheLastSave() throws {
+        let store = try makeStore()
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0), tab("p", .pinned, 0)])
+        // "work" and "sub" exist only in memory so far, and "p" moved into "sub".
+        let work = FolderRecord(id: "work", profileID: "personal", title: "Work", position: 0)
+        let sub = FolderRecord(id: "sub", profileID: "personal", parentID: "work", title: "Sub", position: 0, isOpen: false)
+        var inSub = tab("p", .pinned, 0)
+        inSub.folderID = "sub"
+
+        XCTAssertThrowsError(try store.archive([tab("a", .today, 0)], keepingOpen: [inSub], profileID: "personal"),
+                             "without the folders the store doesn't know \"sub\"")
+        try store.archive([tab("a", .today, 0)], keepingOpen: [inSub], folders: [work, sub], profileID: "personal")
+
+        XCTAssertEqual(try store.openTabs(profileID: "personal"), [inSub])
+        XCTAssertEqual(try store.folders(profileID: "personal"), [work, sub])
+        XCTAssertEqual(try store.archivedTabs(profileID: "personal").map(\.id), ["a"])
+    }
+
     func testArchiveChangesNothingWhenItFails() throws {
         let store = try makeStore()
         try store.insertProfile(ProfileRecord(id: "work", name: "Work", icon: "💼", color: "#000000", position: 1))

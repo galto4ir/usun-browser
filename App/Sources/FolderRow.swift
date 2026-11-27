@@ -36,12 +36,23 @@ enum PinnedRow: Identifiable, Equatable {
 }
 
 /// A Pinned folder: its folder icon (filled while open) and title. A click opens or
-/// closes it (`onToggle`, which saves).
+/// closes it (`onToggle`, which saves); a double-click renames it in place. Its menu has
+/// New Folder Inside, Rename and Delete.
 struct FolderRow: View {
+    struct Actions {
+        var onToggle: () -> Void
+        var onStartRename: () -> Void
+        /// The new title, or nil when renaming was cancelled.
+        var onFinishRename: (String?) -> Void
+        var onNewFolderInside: () -> Void
+        var onDelete: () -> Void
+    }
+
     let folder: FolderRecord
     let depth: Int
+    var isRenaming = false
     /// nil in the sliding copy of a sidebar (SidebarPeek), which takes no clicks.
-    var onToggle: (() -> Void)?
+    var actions: Actions?
 
     @State private var hovering = false
     @Environment(\.themePalette) private var palette
@@ -52,24 +63,39 @@ struct FolderRow: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(palette.secondaryText.color)
                 .frame(width: 16, height: 16)
-            Text(folder.title.isEmpty ? "Untitled" : folder.title)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .foregroundColor(palette.primaryText.color)
+            if isRenaming, let actions {
+                InlineRenameField(initial: folder.title, placeholder: "Folder name", onFinish: actions.onFinishRename)
+            } else {
+                Text(folder.title.isEmpty ? "Untitled" : folder.title)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundColor(palette.primaryText.color)
+            }
             Spacer(minLength: 0)
         }
         .font(Theme.rowFont)
         .padding(.horizontal, 10)
         .frame(height: Theme.tabRowHeight)
         .background {
-            if hovering && onToggle != nil {
+            if hovering && actions != nil {
                 RoundedRectangle(cornerRadius: Theme.rowRadius).fill(palette.hover.color)
             }
         }
         .padding(.leading, PinnedRow.indent(depth))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { onToggle?() }
+        // The double-click first, so a double-click renames without toggling twice.
+        .onTapGesture(count: 2) { if !isRenaming { actions?.onStartRename() } }
+        .onTapGesture { if !isRenaming { actions?.onToggle() } }
+        .contextMenu {
+            if let actions {
+                Button("New Folder Inside", action: actions.onNewFolderInside)
+                Button("Rename…", action: actions.onStartRename)
+                Divider()
+                Button("Delete Folder", action: actions.onDelete)
+            }
+        }
+        .onDrag { NSItemProvider(object: SidebarDragItem.folder(folder.id).payload as NSString) }
         .help(folder.isOpen ? "Close Folder" : "Open Folder")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)

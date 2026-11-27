@@ -187,11 +187,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if let old = boundState, old !== state {
             old.onSelectionChange = nil
             old.onCommandBarRequest = nil
+            old.onConfirmDeleteFolder = nil
         }
         boundState = state
         applyAppearance()
         state.onSelectionChange = { [weak self] model in self?.show(model) }
         state.onCommandBarRequest = { [weak self] mode in self?.showCommandBar(mode) }
+        state.onConfirmDeleteFolder = { [weak self] folder, count, delete in
+            self?.confirmDeleteFolder(folder, tabCount: count, delete: delete)
+        }
         sidebarSink = state.$sidebarVisible.dropFirst().removeDuplicates().sink { [weak self] visible in
             self?.setSidebar(visible: visible)
         }
@@ -527,6 +531,24 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let state = self.state
         alert.beginSheetModal(for: window) { response in
             if response == .alertFirstButtonReturn { state.clearHistory() }
+        }
+    }
+
+    /// A folder that holds tabs: asks on the window before deleting it with its tabs.
+    func confirmDeleteFolder(_ folder: FolderRecord, tabCount: Int, delete: @escaping () -> Void) {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let title = folder.title.isEmpty ? "Untitled" : folder.title
+        alert.messageText = tabCount == 1
+            ? "Delete “\(title)” and its tab?"
+            : "Delete “\(title)” and its \(tabCount) tabs?"
+        alert.informativeText = "The tabs in it close. ⇧⌘T reopens them one by one."
+        let button = alert.addButton(withTitle: "Delete")
+        button.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { delete() }
         }
     }
 
