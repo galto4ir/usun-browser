@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Usun Blocking Loading</title>
+<!-- Two requests to blocked hosts (exact and subdomain), one to an allowed host. The .test
+     hosts never resolve; the app counts only the requests it cancelled. -->
+<img src="http://ads.usun-smoke.test/pixel.png">
+<img src="http://deep.ads.usun-smoke.test/pixel.png">
+<img src="http://cdn.usun-smoke.test/ok.png">
+<script>
+  let pending = document.images.length;
+  for (const image of document.images) {
+    image.onload = image.onerror = () => { if (--pending === 0) document.title = "Usun Blocking Done"; };
+  }
+</script>

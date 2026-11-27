@@ -91,6 +91,10 @@ final class SmokeRunner {
             checkDockStep(tab, title: title)
         case .commandBar:
             checkCommandBarStep(selected, title: title)
+        case .blocking:
+            guard title == config.expectedTitle, let tab = selected.tab else { return }
+            let count = tab.blockedCount
+            count == 2 ? finish(ok: true) : fail("expected 2 blocked requests, counted \(count)")
         case .bench:
             checkBenchStep(selected)
         }
@@ -415,7 +419,7 @@ final class SmokeRunner {
         // A page run opens exactly one tab: popup.html's gesture-less popups must not add
         // any. Nor may DevTools count as a tab.
         let urls = state.list.all.map(\.url)
-        let tabsOK = ![.page, .devtools, .devtoolsDock].contains(config.scenario) || urls.count == 1
+        let tabsOK = ![.page, .devtools, .devtoolsDock, .blocking].contains(config.scenario) || urls.count == 1
         if !tabsOK {
             NSLog("Usun smoke: expected 1 tab, found \(urls.count): \(urls)")
         }
