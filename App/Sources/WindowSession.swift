@@ -8,7 +8,6 @@ import UsunCore
 /// profile's tabs and remembers which profile it shows; extra windows save nothing.
 final class WindowSession: ObservableObject {
     let profiles: ProfileManager
-    let resolver: AddressResolver
     let isSaved: Bool
 
     @Published private(set) var current: WindowState
@@ -22,16 +21,14 @@ final class WindowSession: ObservableObject {
     /// nil if the profile's Chromium context can't be created.
     init?(
         profiles: ProfileManager,
-        resolver: AddressResolver,
         isSaved: Bool,
         profileID: String,
         onWarning: ((String, String) -> Void)? = nil
     ) {
         guard let first = Self.makeState(
-            profileID: profileID, profiles: profiles, resolver: resolver, isSaved: isSaved, onWarning: onWarning
+            profileID: profileID, profiles: profiles, isSaved: isSaved, onWarning: onWarning
         ) else { return nil }
         self.profiles = profiles
-        self.resolver = resolver
         self.isSaved = isSaved
         self.onWarning = onWarning
         current = first
@@ -66,7 +63,7 @@ final class WindowSession: ObservableObject {
             next = existing
         } else {
             guard let made = Self.makeState(
-                profileID: profileID, profiles: profiles, resolver: resolver, isSaved: isSaved, onWarning: onWarning
+                profileID: profileID, profiles: profiles, isSaved: isSaved, onWarning: onWarning
             ) else { return false }
             states[profileID] = made
             next = made
@@ -128,7 +125,6 @@ final class WindowSession: ObservableObject {
     private static func makeState(
         profileID: String,
         profiles: ProfileManager,
-        resolver: AddressResolver,
         isSaved: Bool,
         onWarning: ((String, String) -> Void)?
     ) -> WindowState? {
@@ -136,7 +132,7 @@ final class WindowSession: ObservableObject {
             return nil
         }
         guard isSaved else {
-            return WindowState(profileRecord: record, profile: context, store: nil, resolver: resolver)
+            return WindowState(profileRecord: record, profile: context, store: nil)
         }
         let store = profiles.store
         do {
@@ -144,7 +140,7 @@ final class WindowSession: ObservableObject {
             // Only a preference: a failed read just selects the first tab.
             let selected = (try? store.setting(SettingKey.selectedTab(profileID: profileID))) ?? nil
             return WindowState(
-                profileRecord: record, profile: context, store: store, resolver: resolver,
+                profileRecord: record, profile: context, store: store,
                 restoredTabs: restored, selectedID: selected
             )
         } catch {
@@ -154,7 +150,7 @@ final class WindowSession: ObservableObject {
                 "The saved tabs of “\(record.name)” could not be read; they are left untouched",
                 "Tabs you open in this profile won't be saved.\n\(error)"
             )
-            return WindowState(profileRecord: record, profile: context, store: nil, resolver: resolver)
+            return WindowState(profileRecord: record, profile: context, store: nil)
         }
     }
 }

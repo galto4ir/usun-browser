@@ -1,4 +1,5 @@
 import AppKit
+import UsunCore
 
 /// The menu bar. Shortcuts follow Usun Terminal where they overlap (⌘T, ⌘W, ⌘1–9,
 /// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌘⇧N, ⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
@@ -9,6 +10,16 @@ enum MainMenu {
 
         let app = submenu(in: main, title: "Usun Browser")
         app.addItem(item("About Usun Browser", #selector(AppDelegate.showAbout(_:)), ""))
+        app.addItem(.separator())
+        let search = NSMenu(title: "Search Engine")
+        for (index, engine) in SearchEngine.allCases.enumerated() {
+            let choice = item(engine.displayName, #selector(AppDelegate.usunChooseSearchEngine(_:)), "")
+            choice.tag = index
+            search.addItem(choice)
+        }
+        let searchItem = NSMenuItem(title: "Search Engine", action: nil, keyEquivalent: "")
+        searchItem.submenu = search
+        app.addItem(searchItem)
         app.addItem(.separator())
         app.addItem(item("Hide Usun Browser", #selector(NSApplication.hide(_:)), "h"))
         app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))

@@ -8,7 +8,7 @@ import UsunCore
 final class WindowState: ObservableObject {
     let profileRecord: ProfileRecord
     let profile: UBProfileContext
-    let resolver: AddressResolver
+    var resolver: AddressResolver { SearchSettings.shared.resolver }
     private let store: BrowserStore?
     private let now: () -> Date
 
@@ -43,7 +43,6 @@ final class WindowState: ObservableObject {
         profileRecord: ProfileRecord,
         profile: UBProfileContext,
         store: BrowserStore?,
-        resolver: AddressResolver,
         restoredTabs: [TabRecord] = [],
         selectedID: String? = nil,
         now: @escaping () -> Date = Date.init
@@ -51,7 +50,6 @@ final class WindowState: ObservableObject {
         self.profileRecord = profileRecord
         self.profile = profile
         self.store = store
-        self.resolver = resolver
         self.now = now
         let list = TabList(restoredTabs)
         self.list = list
