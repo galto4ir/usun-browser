@@ -235,27 +235,46 @@ final class SmokeRunner {
     }
 
     /// Why `tab`'s DevTools are not (yet) docked on `side` of the page inside the window,
-    /// loaded and connected, in the tab's profile; nil when they are.
+    /// loaded and connected, in the tab's profile; nil when they are. Docked as in Chrome:
+    /// DevTools fill the tab's area and the page lies above them, exactly in the room they
+    /// left for it (so no empty band shows), with DevTools' panels on `side`.
     private func dockedProblem(_ tab: UBTab, side: DevToolsDock) -> String? {
         guard tab.hasDevTools else { return "DevTools are not open" }
         guard DevToolsDock(tab.devToolsDock) == side else { return "DevTools are not docked \(side)" }
         guard let view = tab.dockedDevToolsView else { return "no docked DevTools view" }
         guard tab.devToolsWindow == nil else { return "a DevTools window is open while docked" }
         guard view.window === window, !view.isHiddenOrHasHiddenAncestor else { return "the DevTools view is not in the window" }
-        guard view.frame.width > 100, view.frame.height > 100 else { return "the DevTools view is \(view.frame.size)" }
-        guard let browser = view.subviews.first, browser.frame.width > 100, browser.frame.height > 100 else {
-            return "the DevTools browser view is missing or empty"
+        guard let area = view.superview, area.bounds.width > 100, area.bounds.height > 100, view.frame == area.bounds else {
+            return "the DevTools view \(view.frame) does not fill the tab's area"
+        }
+        guard let browser = view.subviews.first, browser.frame == view.bounds else {
+            return "the DevTools browser view is missing or does not fill its view"
         }
         let page = tab.view
-        guard page.superview === view.superview, page.frame.width > 100, page.frame.height > 100 else {
-            return "the page is not shown next to DevTools"
+        guard page.superview === area, let pageIndex = area.subviews.firstIndex(of: page),
+              let viewIndex = area.subviews.firstIndex(of: view), pageIndex > viewIndex else {
+            return "the page is not above DevTools"
         }
-        let placed = switch side {
-        case .right: view.frame.minX >= page.frame.maxX
-        case .left: view.frame.maxX <= page.frame.minX
-        case .bottom, .undocked: view.frame.maxY <= page.frame.minY
+        // The room DevTools left for the page (top-left origin), in the area's coordinates.
+        let room = tab.devToolsInspectedPageBounds
+        guard !room.isEmpty else { return "DevTools have not said where the page goes" }
+        let expected = NSRect(x: room.minX, y: area.bounds.height - room.maxY, width: room.width, height: room.height)
+        guard page.frame == expected else {
+            return "the page \(page.frame) is not where DevTools left room for it \(expected)"
         }
-        guard placed else { return "DevTools \(view.frame) are not \(side) of the page \(page.frame)" }
+        guard page.frame.width > 100, page.frame.height > 100, view.frame.contains(page.frame) else {
+            return "the page \(page.frame) is too small or outside DevTools \(view.frame)"
+        }
+        // The page's own browser follows its view (the page's real viewport).
+        guard let pageBrowser = page.subviews.first, pageBrowser.frame == page.bounds else {
+            return "the page's browser view does not fill the page view \(page.bounds)"
+        }
+        let panels = switch side {
+        case .right: view.frame.maxX - page.frame.maxX
+        case .left: page.frame.minX - view.frame.minX
+        case .bottom, .undocked: page.frame.minY - view.frame.minY
+        }
+        guard panels > 100 else { return "DevTools' panels are not \(side) of the page \(page.frame) in \(view.frame)" }
         return commonDevToolsProblem(tab)
     }
 
