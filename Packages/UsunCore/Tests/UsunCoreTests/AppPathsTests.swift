@@ -64,4 +64,46 @@ final class AppPathsTests: XCTestCase {
             XCTAssertFalse(AppPaths.isValidProfileID(id), id)
         }
     }
+
+    func testOnlyFoldersOfDeletedProfilesAreRemoved() {
+        let names = ["Default", "Local State", "personal", "p-1234abcd", "p-deadbeef", "p-0000gone", "Crashpad"]
+        XCTAssertEqual(
+            AppPaths.profileFoldersToRemove(
+                pendingDeletions: ["p-deadbeef"], existingIDs: ["personal"], folderNames: names
+            ),
+            ["p-deadbeef"],
+            "p-1234abcd has no profile row (e.g. the database was reset) but was never deleted: it stays"
+        )
+    }
+
+    func testFoldersWithoutARowAreKeptWhenNothingWasDeleted() {
+        // After BrowserStore.open resets a damaged database only "personal" exists:
+        // the other profiles' folders (logins, cookies) must survive.
+        XCTAssertEqual(
+            AppPaths.profileFoldersToRemove(
+                pendingDeletions: [], existingIDs: ["personal"], folderNames: ["personal", "p-1234abcd", "p-deadbeef"]
+            ),
+            []
+        )
+    }
+
+    func testFoldersOfExistingProfilesAreNeverRemoved() {
+        XCTAssertEqual(
+            AppPaths.profileFoldersToRemove(
+                pendingDeletions: ["personal", "p-deadbeef"], existingIDs: ["personal", "p-deadbeef"],
+                folderNames: ["personal", "p-deadbeef"]
+            ),
+            []
+        )
+    }
+
+    func testOnlyValidProfileFoldersAreRemoved() {
+        XCTAssertEqual(
+            AppPaths.profileFoldersToRemove(
+                pendingDeletions: ["Default", "..", "p-../x", "Profile 1", "p-deadbeef"], existingIDs: [],
+                folderNames: ["Default", "..", "p-../x", "Profile 1", "p-deadbeef"]
+            ),
+            ["p-deadbeef"]
+        )
+    }
 }

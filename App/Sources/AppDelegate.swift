@@ -1,12 +1,11 @@
 import AppKit
+import SwiftUI
 import UsunCore
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let paths: AppPaths
     private let resolver = AddressResolver(searchEngine: .google)
-    private var store: BrowserStore?
-    private var profileRecord: ProfileRecord?
-    private var profile: UBProfileContext?
+    private var profileManager: ProfileManager?
     private var windowControllers: [BrowserWindowController] = []
     private var smokeRunner: SmokeRunner?
 
@@ -44,10 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !UBEngine.isQuitting else { return }
 
         let opened: (store: BrowserStore, backup: URL?)
-        let record: ProfileRecord
+        let profiles: ProfileManager
         do {
             opened = try BrowserStore.open(at: paths.database)
-            record = try opened.store.profilesCreatingDefault()[0]
+            profiles = try ProfileManager(store: opened.store, paths: paths)
         } catch BrowserStoreError.newerVersion {
             showFatalAlert(
                 "Your data was made by a newer version of Usun Browser",
@@ -59,23 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showFatalAlert("Usun Browser could not open its data", detail: "\(paths.database.path)\n\(error)")
             return
         }
-        store = opened.store
-        profileRecord = record
-
-        // Plan 2B switches between several profiles; for now the first one.
-        guard let profile = UBProfileContext(cachePath: paths.profileDirectory(id: record.id).path) else {
-            // Never fall back to an in-memory profile: the user would lose everything they do.
-            showFatalAlert(
-                "Usun Browser could not open your profile",
-                detail: "The profile folder could not be opened:\n\(paths.profileDirectory(id: record.id).path)"
-            )
-            return
-        }
-        self.profile = profile
+        DevToolsSettings.shared.load(from: opened.store)
+        // Folders of profiles deleted last time (Chromium had them open then).
+        profiles.removeDeletedProfileFolders()
+        profileManager = profiles
 
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
-        let startURL = smoke?.scenario == .sessionCheck ? nil : smoke?.url
-        guard let controller = openMainWindow(startURL: startURL) else { return }
+        let restoring = smoke?.scenario == .sessionCheck || smoke?.scenario == .profilesCheck
+        guard let controller = openMainWindow(startURL: restoring ? nil : smoke?.url) else { return }
         NSApp.activate(ignoringOtherApps: true)
 
         if let backup = opened.backup {
@@ -86,47 +76,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         if let smoke {
-            let runner = SmokeRunner(config: smoke, state: controller.state, window: controller.window)
+            let runner = SmokeRunner(config: smoke, session: controller.session, window: controller.window)
             smokeRunner = runner
             runner.start()
         }
     }
 
-    /// Opens the window whose tabs are saved and restored. `startURL` opens as a new tab
-    /// (smoke tests); otherwise an empty session gets one blank tab ready for typing.
-    /// If the saved tabs can't be read, the window opens without saving (so the session
-    /// is never overwritten) and says so.
+    /// Opens the window whose tabs (of every profile) are saved and restored, on the
+    /// profile it showed last. `startURL` opens as a new tab (smoke tests).
     @discardableResult
     private func openMainWindow(startURL: URL? = nil) -> BrowserWindowController? {
-        guard let store, let profileRecord, let profile else { return nil }
-        let restored: [TabRecord]
-        var windowStore: BrowserStore? = store
-        do {
-            restored = try store.openTabs(profileID: profileRecord.id)
-        } catch {
-            NSLog("Usun: could not read the saved tabs: %@", "\(error)")
-            restored = []
-            windowStore = nil
-            showWarning(
-                "Your saved tabs could not be read; they are left untouched",
-                detail: "Tabs you open in this window won't be saved.\n\(error)"
+        guard let profiles = profileManager else { return nil }
+        let id = profiles.lastUsedProfileID
+        guard let session = WindowSession(
+            profiles: profiles, resolver: resolver, isSaved: true, profileID: id,
+            onWarning: { [weak self] message, detail in self?.showWarning(message, detail: detail) }
+        ) else {
+            // Never fall back to an in-memory profile: the user would lose everything they do.
+            showFatalAlert(
+                "Usun Browser could not open your profile",
+                detail: "The profile folder could not be opened:\n\(paths.profileDirectory(id: id).path)"
             )
+            return nil
         }
-        // Only a preference: a failed read just selects the first tab.
-        let selected = windowStore == nil
-            ? nil : (try? store.setting(SettingKey.selectedTab(profileID: profileRecord.id))) ?? nil
-        let state = WindowState(
-            profileRecord: profileRecord, profile: profile, store: windowStore, resolver: resolver,
-            restoredTabs: restored, selectedID: selected
-        )
-        let controller = show(state)
-        state.showInitialTab()
-        if let startURL {
-            state.newTab(url: startURL)
-        } else if state.list.isEmpty {
-            state.newTabForTyping()
-        }
-        if let tab = state.selected?.tab, tab.isClosed {
+        let controller = show(session)
+        session.showFirstProfile(startURL: startURL)
+        if let tab = session.current.selected?.tab, tab.isClosed {
             // CEF could not create the browser: the window would stay blank forever.
             showFatalAlert(
                 "Usun Browser could not open a browser tab",
@@ -134,34 +109,225 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             return nil
         }
-        state.startArchiving()
         return controller
     }
 
     @discardableResult
-    private func show(_ state: WindowState) -> BrowserWindowController {
-        let controller = BrowserWindowController(state: state)
+    private func show(_ session: WindowSession) -> BrowserWindowController {
+        let controller = BrowserWindowController(session: session)
         controller.onClose = { [weak self, weak controller] in
             self?.windowControllers.removeAll { $0 === controller }
+        }
+        controller.onNewProfile = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            self.presentProfileEditor(editing: nil, on: controller)
+        }
+        controller.onEditProfile = { [weak self, weak controller] id in
+            guard let self, let controller, let record = self.profileManager?.profile(id) else { return }
+            self.presentProfileEditor(editing: record, on: controller)
+        }
+        controller.onDeleteProfile = { [weak self, weak controller] id in
+            self?.confirmDeleteProfile(id, in: controller)
         }
         windowControllers.append(controller)
         controller.showWindow(nil)
         return controller
     }
 
+    /// The window the user is working in: the key window, or the window a key sheet
+    /// (the profile editor, an alert) is attached to, else the main window, else the first.
+    private var keyController: BrowserWindowController? {
+        let window = NSApp.keyWindow?.sheetParent ?? NSApp.keyWindow ?? NSApp.mainWindow
+        return (window?.windowController as? BrowserWindowController) ?? windowControllers.first
+    }
+
+    /// ⌥⌘I while a DevTools window is key (no browser window is in the responder chain
+    /// then): closes it, so the shortcut toggles from either window.
+    @objc func usunToggleDevTools(_ sender: Any?) {
+        guard let window = NSApp.keyWindow, window.identifier?.rawValue == UBTab.devToolsWindowIdentifier
+        else { return }
+        window.performClose(sender)
+    }
+
+    /// The tab whose undocked DevTools window is key (no browser window is in the
+    /// responder chain then, so the Developer menu's dock items come here).
+    private var tabOfKeyDevToolsWindow: UBTab? {
+        guard let window = NSApp.keyWindow, window.identifier?.rawValue == UBTab.devToolsWindowIdentifier
+        else { return nil }
+        for controller in windowControllers {
+            for model in controller.session.allModels where model.tab?.devToolsWindow === window {
+                return model.tab
+            }
+        }
+        return nil
+    }
+
+    /// Dock to Right / Bottom / Left from a DevTools window.
+    @objc func usunDockDevTools(_ sender: NSMenuItem) {
+        guard DevToolsDock.allCases.indices.contains(sender.tag) else { return }
+        let dock = DevToolsDock.allCases[sender.tag]
+        DevToolsSettings.shared.choose(dock)
+        tabOfKeyDevToolsWindow?.moveDevTools(to: dock.engineDock)
+    }
+
+    /// ⇧⌘D from a DevTools window: docks it again, on the last side.
+    @objc func usunToggleDevToolsDock(_ sender: Any?) {
+        if let tab = tabOfKeyDevToolsWindow { BrowserWindowController.toggleDock(of: tab) }
+    }
+
     /// ⌘N: brings back the main window (with its saved tabs) if it was closed; otherwise
-    /// opens an extra window with one new tab. Extra windows are not saved.
+    /// opens an extra window on the current profile with one new tab (not saved).
     @objc func usunNewWindow(_ sender: Any?) {
-        guard let profileRecord, let profile, !UBEngine.isQuitting else { return }
-        if !windowControllers.contains(where: { $0.state.isSaved }) {
+        guard let profiles = profileManager, !UBEngine.isQuitting else { return }
+        if !windowControllers.contains(where: { $0.session.isSaved }) {
             openMainWindow()
             return
         }
-        let state = WindowState(profileRecord: profileRecord, profile: profile, store: nil, resolver: resolver)
-        show(state)
-        state.showInitialTab()
-        state.newTabForTyping()
+        let id = keyController?.session.current.profileRecord.id ?? profiles.lastUsedProfileID
+        guard let session = WindowSession(profiles: profiles, resolver: resolver, isSaved: false, profileID: id) else {
+            return
+        }
+        show(session)
+        session.showFirstProfile()
     }
+
+    // MARK: Profiles
+
+    @objc func usunNewProfile(_ sender: Any?) {
+        if let controller = keyController { presentProfileEditor(editing: nil, on: controller) }
+    }
+
+    @objc func usunEditProfile(_ sender: Any?) {
+        guard let controller = keyController,
+              let record = profileManager?.profile(controller.session.current.profileRecord.id) else { return }
+        presentProfileEditor(editing: record, on: controller)
+    }
+
+    @objc func usunDeleteProfile(_ sender: Any?) {
+        guard let controller = keyController else { return }
+        confirmDeleteProfile(controller.session.current.profileRecord.id, in: controller)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(usunNewProfile(_:)), #selector(usunEditProfile(_:)):
+            return keyController?.window?.attachedSheet == nil
+        case #selector(usunDeleteProfile(_:)):
+            return keyController?.window?.attachedSheet == nil && (profileManager?.profiles.count ?? 0) > 1
+        case #selector(usunDockDevTools(_:)):
+            BrowserWindowController.validateDockItem(item, tab: tabOfKeyDevToolsWindow)
+            return true
+        case #selector(usunToggleDevToolsDock(_:)):
+            return tabOfKeyDevToolsWindow != nil
+        case #selector(usunToggleDevTools(_:)):
+            let isDevTools = NSApp.keyWindow?.identifier?.rawValue == UBTab.devToolsWindowIdentifier
+            item.state = isDevTools ? .on : .off
+            return isDevTools
+        default:
+            return true
+        }
+    }
+
+    /// Shows the New / Edit Profile sheet on the controller's window (`record` nil: new).
+    private func presentProfileEditor(editing record: ProfileRecord?, on controller: BrowserWindowController) {
+        guard let profiles = profileManager, let window = controller.window, window.attachedSheet == nil else { return }
+        let suggestion = ProfilePalette.suggestion(existing: profiles.profiles)
+        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.appearance = NSAppearance(named: .darkAqua)
+        let close: () -> Void = { [weak window, weak sheet] in
+            if let window, let sheet { window.endSheet(sheet) }
+        }
+        let editor = ProfileEditorView(
+            title: record == nil ? "New Profile" : "Edit Profile",
+            canDelete: record != nil && profiles.profiles.count > 1,
+            onSave: { [weak self, weak controller] name, icon, color in
+                close()
+                self?.saveProfile(record, name: name, icon: icon, color: color, in: controller)
+            },
+            onCancel: close,
+            onDelete: { [weak self, weak controller] in
+                close()
+                if let record { self?.confirmDeleteProfile(record.id, in: controller) }
+            },
+            name: record?.name ?? "Profile \(profiles.profiles.count + 1)",
+            icon: record?.icon ?? suggestion.icon,
+            color: record?.color ?? suggestion.color
+        )
+        sheet.contentViewController = NSHostingController(rootView: editor)
+        window.beginSheet(sheet)
+    }
+
+    private func saveProfile(
+        _ record: ProfileRecord?, name: String, icon: String, color: String, in controller: BrowserWindowController?
+    ) {
+        guard let profiles = profileManager else { return }
+        do {
+            if var record {
+                record.name = name
+                record.icon = icon
+                record.color = color
+                try profiles.update(record)
+            } else {
+                let created = try profiles.create(name: name, icon: icon, color: color)
+                controller?.switchProfile(to: created.id)
+            }
+        } catch {
+            showWarning("The profile could not be saved", detail: "\(error)")
+        }
+    }
+
+    private func confirmDeleteProfile(_ id: String, in controller: BrowserWindowController?) {
+        guard let profiles = profileManager, let record = profiles.profile(id), profiles.profiles.count > 1 else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete “\(record.name)”?"
+        alert.informativeText = "Its tabs, cookies, logins and other site data will be deleted. This can't be undone."
+        let delete = alert.addButton(withTitle: "Delete")
+        delete.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.deleteProfile(id) }
+        }
+        if let window = controller?.window {
+            alert.beginSheetModal(for: window, completionHandler: finish)
+        } else {
+            finish(alert.runModal())
+        }
+    }
+
+    /// Deletes the profile from the store; only then closes its tabs in every window
+    /// (without saving). If the store refuses, nothing changes. A window that showed it
+    /// and can't show any other profile closes (the main window: a fatal alert, then quit).
+    private func deleteProfile(_ id: String) {
+        guard let profiles = profileManager, profiles.profiles.count > 1 else { return }
+        do {
+            try profiles.delete(id)
+        } catch {
+            showWarning("The profile could not be deleted", detail: "\(error)")
+            return
+        }
+        var stranded: [BrowserWindowController] = []
+        for controller in windowControllers {
+            var stillShowsAProfile = true
+            withAnimation(.easeInOut(duration: 0.25)) {
+                stillShowsAProfile = controller.session.removeProfile(id)
+            }
+            if !stillShowsAProfile { stranded.append(controller) }
+        }
+        if stranded.contains(where: { $0.session.isSaved }) {
+            showFatalAlert(
+                "Usun Browser could not open another profile",
+                detail: "The profile was deleted, but no other profile's folder could be opened:\n"
+                    + paths.profilesDirectory.path
+            )
+            return
+        }
+        for controller in stranded {
+            controller.close()
+        }
+    }
+
+    // MARK: App lifecycle
 
     /// Another launch with the same data folder was handed to this instance: come forward.
     func bringToFront() {
@@ -173,7 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// UBEngine closes the browsers (closing must not change the saved session).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         for controller in windowControllers {
-            controller.state.shutDown()
+            controller.session.shutDown()
         }
         return .terminateNow
     }
@@ -187,8 +353,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.close()
         }
         windowControllers.removeAll()
-        profile = nil
-        store = nil
+        profileManager?.tearDown()
+        profileManager = nil
     }
 
     /// Shows a critical alert, then quits.

@@ -1,7 +1,8 @@
 import AppKit
 
 /// The menu bar. Shortcuts follow Usun Terminal where they overlap (⌘T, ⌘W, ⌘1–9,
-/// ⌘⇧[ / ⌘⇧], ⌃Tab) and browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T).
+/// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌘⇧N, ⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
+/// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T, ⌥⌘I, ⌥⌘U, ⌘⇧D).
 enum MainMenu {
     static func make() -> NSMenu {
         let main = NSMenu()
@@ -45,6 +46,23 @@ enum MainMenu {
         view.addItem(hidden(item("Zoom In", #selector(BrowserWindowController.usunZoomIn(_:)), "+")))
         view.addItem(item("Zoom Out", #selector(BrowserWindowController.usunZoomOut(_:)), "-"))
         view.addItem(item("Actual Size", #selector(BrowserWindowController.usunResetZoom(_:)), "0"))
+        view.addItem(.separator())
+        let developer = NSMenu(title: "Developer")
+        // While a DevTools window is key, AppDelegate's usunToggleDevTools(_:) closes it.
+        developer.addItem(item("Inspect", #selector(BrowserWindowController.usunToggleDevTools(_:)), "i", [.command, .option]))
+        developer.addItem(item("View Source", #selector(BrowserWindowController.usunViewSource(_:)), "u", [.command, .option]))
+        developer.addItem(.separator())
+        // Tags are DevToolsDock.allCases indices. From a DevTools window, AppDelegate's
+        // versions of these act on that window's DevTools.
+        for (index, title) in ["Dock to Right", "Dock to Bottom", "Dock to Left", "Open in Separate Window"].enumerated() {
+            let dock = item(title, #selector(BrowserWindowController.usunDockDevTools(_:)), "")
+            dock.tag = index
+            developer.addItem(dock)
+        }
+        developer.addItem(item("Toggle Dock", #selector(BrowserWindowController.usunToggleDevToolsDock(_:)), "d", [.command, .shift]))
+        let developerItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
+        developerItem.submenu = developer
+        view.addItem(developerItem)
 
         let tab = submenu(in: main, title: "Tab")
         tab.addItem(item("Select Next Tab", #selector(BrowserWindowController.usunNextTab(_:)), "}"))
@@ -55,6 +73,22 @@ enum MainMenu {
             let select = item("Select Tab \(number)", #selector(BrowserWindowController.usunSelectTabNumber(_:)), "\(number)")
             select.tag = number
             tab.addItem(hidden(select))
+        }
+
+        let profile = submenu(in: main, title: "Profile")
+        profile.addItem(item("New Profile…", #selector(AppDelegate.usunNewProfile(_:)), "n", [.command, .shift]))
+        profile.addItem(item("Edit Profile…", #selector(AppDelegate.usunEditProfile(_:)), ","))
+        profile.addItem(item("Delete Profile…", #selector(AppDelegate.usunDeleteProfile(_:)), ""))
+        profile.addItem(.separator())
+        let down = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+        let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+        profile.addItem(item("Next Profile", #selector(BrowserWindowController.usunNextProfile(_:)), down, [.command, .option]))
+        profile.addItem(item("Previous Profile", #selector(BrowserWindowController.usunPreviousProfile(_:)), up, [.command, .option]))
+        for number in 1...9 {
+            let select = item("Switch to Profile \(number)",
+                              #selector(BrowserWindowController.usunSelectProfileNumber(_:)), "\(number)", [.command, .option])
+            select.tag = number
+            profile.addItem(hidden(select))
         }
 
         let window = submenu(in: main, title: "Window")

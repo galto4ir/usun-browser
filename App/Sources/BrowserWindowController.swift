@@ -3,26 +3,51 @@ import Combine
 import SwiftUI
 import UsunCore
 
-/// One browser window: tinted frame, the sidebar on the left and the selected tab's web
-/// view inset on the right (or the "no tabs" / "page crashed" panels).
+/// One browser window: frame tinted in the shown profile's color, the sidebar (tabs and
+/// profile icons) on the left and the selected tab's web view inset on the right (or the
+/// "no tabs" / "page crashed" panels). It shows its session's current profile and
+/// rebinds on every switch.
 final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
-    let state: WindowState
+    let session: WindowSession
+    /// How the sidebar moves between profiles (swipe, click, shortcuts).
+    let slide: ProfileSlide
+    /// The shown profile's tabs (menu actions act on these).
+    var state: WindowState { session.current }
+
     var onClose: (() -> Void)?
+    var onNewProfile: (() -> Void)?
+    var onEditProfile: ((String) -> Void)?
+    var onDeleteProfile: ((String) -> Void)?
 
     private static let autosaveName = "UsunBrowserWindow"
     private let webContainer = NSView()
+    /// The selected tab's page, with its DevTools when they are docked.
+    private let tabContent = TabContentView()
     private let emptyPanel: NSHostingView<EmptyTabsPanel>
     private let crashPanel: NSHostingView<CrashedTabPanel>
+    private let revealEdge = EdgeHoverView()
+    private let sidebarHover = HoverTracker()
+    private var sidebarHost: NSView?
     private var sidebarWidth: NSLayoutConstraint?
     private var webLeading: NSLayoutConstraint?
     private var crashSink: AnyCancellable?
     private var titleSink: AnyCancellable?
+    private var devToolsSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
+    private weak var boundState: WindowState?
+    private var swipeMonitor: Any?
+    private let swipe = SidebarSwipeTracker()
+    private var sidebarRevealedOverPage = false
 
-    init(state: WindowState) {
-        self.state = state
-        emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak state] in state?.newTabForTyping() })
-        crashPanel = NSHostingView(rootView: CrashedTabPanel { [weak state] in state?.selected?.tab?.reload() })
+    init(session: WindowSession) {
+        self.session = session
+        slide = ProfileSlide(session: session)
+        emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak session] in
+            session?.current.newTabForTyping()
+        })
+        crashPanel = NSHostingView(rootView: CrashedTabPanel { [weak session] in
+            session?.current.selected?.tab?.reload()
+        })
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
@@ -42,7 +67,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         window.delegate = self
         window.contentView = makeContent()
 
-        if state.isSaved {
+        if session.isSaved {
             // The main window remembers its size and place.
             window.setFrameAutosaveName(Self.autosaveName)
             if !window.setFrameUsingName(Self.autosaveName) { window.center() }
@@ -53,9 +78,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             window.center()
         }
 
-        state.onSelectionChange = { [weak self] model in self?.show(model) }
-        sidebarSink = state.$sidebarVisible.dropFirst().sink { [weak self] visible in
-            self?.setSidebar(visible: visible)
+        session.onSwitch = { [weak self] state in self?.bind(state) }
+        bind(session.current)
+        swipe.isInSwipeArea = { [weak self] event in self?.isInSwipeArea(event) ?? false }
+        swipe.onBegan = { [weak self] in self?.slide.swipeBegan() }
+        swipe.onChanged = { [weak self] distance in self?.slide.swipeChanged(distance) }
+        swipe.onEnded = { [weak self] velocity in self?.slide.swipeEnded(velocity: velocity) }
+        swipe.onCancelled = { [weak self] in self?.slide.swipeCancelled() }
+        swipeMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            self?.swipe.handle(event) ?? event
         }
     }
 
@@ -66,20 +97,38 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private func makeContent() -> NSView {
         let root = NSView()
-        let background = NSHostingView(rootView: ProfileBackground(accent: Theme.defaultAccent))
-        let sidebar = NSHostingView(rootView: SidebarView(state: state))
+        let background = NSHostingView(rootView: SessionBackground(slide: slide))
+        let sidebar = NSHostingView(rootView: SessionSidebar(
+            slide: slide,
+            onNewProfile: { [weak self] in self?.onNewProfile?() },
+            onEditProfile: { [weak self] id in self?.onEditProfile?(id) },
+            onDeleteProfile: { [weak self] id in self?.onDeleteProfile?(id) }
+        ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
         sidebar.wantsLayer = true
         sidebar.layer?.masksToBounds = true
+        sidebarHost = sidebar
+        sidebarHover.onExit = { [weak self] in self?.hideSidebarOverPage() }
+        sidebar.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: sidebarHover, userInfo: nil
+        ))
+
+        revealEdge.onEnter = { [weak self] in self?.revealSidebarOverPage() }
+        revealEdge.isHidden = true
 
         webContainer.wantsLayer = true
         webContainer.layer?.cornerRadius = 8
         webContainer.layer?.masksToBounds = true
 
-        for view in [background, sidebar, webContainer] {
+        // Order matters: the sidebar sits above the page so it can slide out over it.
+        for view in [background, webContainer, sidebar, revealEdge] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
+        tabContent.frame = webContainer.bounds
+        tabContent.autoresizingMask = [.width, .height]
+        webContainer.addSubview(tabContent)
         for panel in [emptyPanel as NSView, crashPanel] {
             panel.translatesAutoresizingMaskIntoConstraints = false
             panel.isHidden = true
@@ -94,7 +143,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
         let inset = Theme.contentInset
         let width = sidebar.widthAnchor.constraint(equalToConstant: Theme.sidebarWidth)
-        let leading = webContainer.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor)
+        // The page starts after the sidebar; with the sidebar hidden it keeps the inset.
+        let leading = webContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Theme.sidebarWidth)
         sidebarWidth = width
         webLeading = leading
         NSLayoutConstraint.activate([
@@ -108,6 +158,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             width,
 
+            revealEdge.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            revealEdge.topAnchor.constraint(equalTo: root.topAnchor),
+            revealEdge.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            revealEdge.widthAnchor.constraint(equalToConstant: 6),
+
             leading,
             webContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
             webContainer.topAnchor.constraint(equalTo: root.topAnchor, constant: inset),
@@ -116,15 +171,29 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         return root
     }
 
-    /// Puts the selected tab's view in the content area (below the panels).
-    private func show(_ model: TabViewModel?) {
-        for view in webContainer.subviews where view !== emptyPanel && view !== crashPanel {
-            view.removeFromSuperview()
+    /// Shows `state`'s tabs: its selected tab now, and every later selection change.
+    private func bind(_ state: WindowState) {
+        if let old = boundState, old !== state {
+            old.onSelectionChange = nil
         }
-        if let view = model?.tab?.view {
-            view.frame = webContainer.bounds
-            view.autoresizingMask = [.width, .height]
-            webContainer.addSubview(view, positioned: .below, relativeTo: emptyPanel)
+        boundState = state
+        state.onSelectionChange = { [weak self] model in self?.show(model) }
+        sidebarSink = state.$sidebarVisible.dropFirst().removeDuplicates().sink { [weak self] visible in
+            self?.setSidebar(visible: visible)
+        }
+        show(state.selected)
+    }
+
+    /// Puts the selected tab's view in the content area (below the panels), with its
+    /// DevTools if they are docked. Another tab's docked DevTools leave with that tab.
+    private func show(_ model: TabViewModel?) {
+        layOutTab(model)
+        devToolsSink = model?.$devToolsRevision.dropFirst().sink { [weak self, weak model] _ in
+            // After the change is published (the tab has updated its state by then).
+            DispatchQueue.main.async {
+                guard let self, let model, model === self.state.selected else { return }
+                self.layOutTab(model)
+            }
         }
         emptyPanel.isHidden = model != nil
         crashPanel.isHidden = true
@@ -138,12 +207,62 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    private func layOutTab(_ model: TabViewModel?) {
+        let tab = model?.tab
+        tabContent.show(page: tab?.view, devTools: tab?.dockedDevToolsView,
+                        dock: tab.map { DevToolsDock($0.devToolsDock) } ?? .right)
+    }
+
+    // MARK: Sidebar
+
     private func setSidebar(visible: Bool) {
+        sidebarRevealedOverPage = false
+        revealEdge.isHidden = visible
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             sidebarWidth?.animator().constant = visible ? Theme.sidebarWidth : 0
-            webLeading?.animator().constant = visible ? 0 : Theme.contentInset
+            webLeading?.animator().constant = visible ? Theme.sidebarWidth : Theme.contentInset
         }
+    }
+
+    /// The pointer reached the left edge while the sidebar is hidden: slide it out over
+    /// the page (the page doesn't move).
+    private func revealSidebarOverPage() {
+        guard !state.sidebarVisible, !sidebarRevealedOverPage else { return }
+        sidebarRevealedOverPage = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            sidebarWidth?.animator().constant = Theme.sidebarWidth
+        }
+    }
+
+    /// The pointer left the slid-out sidebar: slide it back.
+    private func hideSidebarOverPage() {
+        guard sidebarRevealedOverPage, !state.sidebarVisible else { return }
+        sidebarRevealedOverPage = false
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            sidebarWidth?.animator().constant = 0
+        }
+    }
+
+    // MARK: Profiles
+
+    /// Slides the sidebar to `id`'s tabs and shows them (click, shortcuts, new profile).
+    func switchProfile(to id: String) {
+        slide.show(id)
+    }
+
+    /// A two-finger swipe that begins here switches profile (SidebarSwipeTracker): over
+    /// the visible sidebar, but not over views that scroll sideways themselves (the
+    /// address field, the row of profile icons).
+    private func isInSwipeArea(_ event: NSEvent) -> Bool {
+        guard event.window === window, let sidebarHost, sidebarHost.frame.width > 0 else { return false }
+        let point = sidebarHost.convert(event.locationInWindow, from: nil)
+        guard sidebarHost.bounds.contains(point) else { return false }
+        // SwiftUI frames are measured from the top-left.
+        let swiftUIPoint = CGPoint(x: point.x, y: sidebarHost.isFlipped ? point.y : sidebarHost.bounds.height - point.y)
+        return !slide.swipeExclusions.contains { $0.contains(swiftUIPoint) }
     }
 
     // MARK: Menu actions (reached through the responder chain)
@@ -161,6 +280,51 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunZoomOut(_ sender: Any?) { state.selected?.tab?.zoom(.zoomOut) }
     @objc func usunResetZoom(_ sender: Any?) { state.selected?.tab?.zoom(.resetZoom) }
 
+    /// ⌥⌘I: opens DevTools for the selected tab, or closes them if they are open.
+    @objc func usunToggleDevTools(_ sender: Any?) {
+        guard let tab = state.selected?.tab else { return }
+        if tab.hasDevTools {
+            tab.closeDevTools()
+        } else {
+            tab.showDevTools()
+        }
+    }
+
+    /// View > Developer > Dock to Right / Bottom / Left, Open in Separate Window (the
+    /// item's tag is a DevToolsDock index): moves open DevTools there and opens them there
+    /// from now on.
+    @objc func usunDockDevTools(_ sender: NSMenuItem) {
+        guard DevToolsDock.allCases.indices.contains(sender.tag) else { return }
+        let dock = DevToolsDock.allCases[sender.tag]
+        DevToolsSettings.shared.choose(dock)
+        state.selected?.tab?.moveDevTools(to: dock.engineDock)
+    }
+
+    /// ⇧⌘D: open DevTools go between the last docked side and a separate window.
+    @objc func usunToggleDevToolsDock(_ sender: Any?) {
+        guard let tab = state.selected?.tab, tab.hasDevTools else { return }
+        Self.toggleDock(of: tab)
+    }
+
+    static func toggleDock(of tab: UBTab) {
+        let dock = DevToolsSettings.shared.layout.toggled(from: DevToolsDock(tab.devToolsDock))
+        DevToolsSettings.shared.choose(dock)
+        tab.moveDevTools(to: dock.engineDock)
+    }
+
+    /// The checkmark of a Dock item: where the selected tab's DevTools are, or where they
+    /// would open.
+    static func validateDockItem(_ item: NSMenuItem, tab: UBTab?) {
+        let current = tab.flatMap { $0.hasDevTools ? DevToolsDock($0.devToolsDock) : nil }
+            ?? DevToolsSettings.shared.layout.dock
+        item.state = DevToolsDock.allCases.firstIndex(of: current) == item.tag ? .on : .off
+    }
+
+    /// ⌥⌘U: the selected page's source in a new tab.
+    @objc func usunViewSource(_ sender: Any?) {
+        if let id = state.selectedID { state.viewSource(of: id) }
+    }
+
     @objc func usunSelectTabNumber(_ sender: NSMenuItem) {
         state.selectTab(number: sender.tag)
     }
@@ -172,6 +336,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         } else {
             window?.performClose(sender)
         }
+    }
+
+    @objc func usunNextProfile(_ sender: Any?) {
+        if let id = session.profileID(offset: 1) { switchProfile(to: id) }
+    }
+
+    @objc func usunPreviousProfile(_ sender: Any?) {
+        if let id = session.profileID(offset: -1) { switchProfile(to: id) }
+    }
+
+    @objc func usunSelectProfileNumber(_ sender: NSMenuItem) {
+        let profiles = session.profiles.profiles
+        guard (1...profiles.count).contains(sender.tag) else { return }
+        switchProfile(to: profiles[sender.tag - 1].id)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -189,6 +367,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return tab?.tab?.canZoom(.zoomOut) ?? false
         case #selector(usunResetZoom(_:)):
             return tab?.tab?.canZoom(.resetZoom) ?? false
+        case #selector(usunToggleDevTools(_:)):
+            item.state = tab?.tab?.hasDevTools == true ? .on : .off
+            return tab?.tab.map { !$0.isClosed } ?? false
+        case #selector(usunDockDevTools(_:)):
+            Self.validateDockItem(item, tab: tab?.tab)
+            return true
+        case #selector(usunToggleDevToolsDock(_:)):
+            return tab?.tab?.hasDevTools ?? false
+        case #selector(usunViewSource(_:)):
+            return tab.flatMap { AddressResolver.viewSourceURL(for: $0.url) } != nil
         case #selector(usunReopenClosedTab(_:)):
             return state.canReopenClosedTab
         case #selector(usunNextTab(_:)), #selector(usunPreviousTab(_:)):
@@ -198,6 +386,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case #selector(usunToggleSidebar(_:)):
             item.title = state.sidebarVisible ? "Hide Sidebar" : "Show Sidebar"
             return true
+        case #selector(usunNextProfile(_:)), #selector(usunPreviousProfile(_:)):
+            return session.profiles.profiles.count > 1
+        case #selector(usunSelectProfileNumber(_:)):
+            return item.tag <= session.profiles.profiles.count
         default:
             return true
         }
@@ -206,14 +398,55 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        if let swipeMonitor {
+            NSEvent.removeMonitor(swipeMonitor)
+            self.swipeMonitor = nil
+        }
         // Save first: the browsers closing below must not change the saved tabs.
-        state.shutDown()
-        for model in state.models.values {
+        session.shutDown()
+        for model in session.allModels {
             model.tab?.close()
         }
         // Let AppKit finish closing before the owner drops this controller.
         DispatchQueue.main.async { [weak self] in
             self?.onClose?()
         }
+    }
+}
+
+/// A thin strip at the window's left edge. When the sidebar is hidden, the pointer
+/// touching it slides the sidebar out. It never takes clicks from the page.
+final class EdgeHoverView: NSView {
+    var onEnter: (() -> Void)?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas {
+            removeTrackingArea(area)
+        }
+        addTrackingArea(NSTrackingArea(
+            rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self, userInfo: nil
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onEnter?()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+}
+
+/// Owner of the sidebar's tracking area: tells when the pointer leaves the sidebar.
+final class HoverTracker: NSObject {
+    var onExit: (() -> Void)?
+
+    // Explicit selectors: on a plain NSObject, `@objc func mouseEntered(with:)` would be
+    // `mouseEnteredWith:`, and AppKit's `mouseEntered:` would raise "unrecognized selector".
+    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) {}
+
+    @objc(mouseExited:) func mouseExited(with event: NSEvent) {
+        onExit?()
     }
 }

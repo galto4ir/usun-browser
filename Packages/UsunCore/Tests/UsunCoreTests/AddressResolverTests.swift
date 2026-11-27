@@ -9,6 +9,22 @@ final class AddressResolverTests: XCTestCase {
         return items.first { $0.name == "q" }?.value
     }
 
+    func testViewSourceURLForWebAndFilePages() {
+        XCTAssertEqual(AddressResolver.viewSourceURL(for: "https://example.com/a?b=1")?.absoluteString,
+                       "view-source:https://example.com/a?b=1")
+        XCTAssertEqual(AddressResolver.viewSourceURL(for: "http://localhost:8080/")?.absoluteString,
+                       "view-source:http://localhost:8080/")
+        XCTAssertEqual(AddressResolver.viewSourceURL(for: "file:///tmp/smoke.html")?.absoluteString,
+                       "view-source:file:///tmp/smoke.html")
+    }
+
+    func testNoViewSourceForOtherPages() {
+        for url in ["", "about:blank", "view-source:https://example.com/", "data:text/html,hi",
+                    "chrome://version", "javascript:alert(1)", "not a url"] {
+            XCTAssertNil(AddressResolver.viewSourceURL(for: url), url)
+        }
+    }
+
     func testFullURLIsKept() {
         XCTAssertEqual(resolver.resolve("https://example.com/a?b=1")?.absoluteString, "https://example.com/a?b=1")
     }

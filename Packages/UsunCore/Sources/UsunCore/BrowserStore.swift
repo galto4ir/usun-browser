@@ -5,11 +5,15 @@ public enum BrowserStoreError: Error, Equatable, CustomStringConvertible {
     /// The file was written by a newer Usun Browser (its schema is newer than this one knows).
     /// It is left untouched.
     case newerVersion(found: Int, supported: Int)
+    /// No profile has this id.
+    case noSuchProfile(String)
 
     public var description: String {
         switch self {
         case .newerVersion(let found, let supported):
             return "The data was saved by a newer version of Usun Browser (schema \(found); this version reads up to \(supported))."
+        case .noSuchProfile(let id):
+            return "There is no profile with id \(id)."
         }
     }
 }
@@ -18,7 +22,7 @@ public enum BrowserStoreError: Error, Equatable, CustomStringConvertible {
 /// and small settings. Use it from the main thread.
 public final class BrowserStore {
     public let database: Database
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     public init(database: Database) throws {
         self.database = database
@@ -129,6 +133,10 @@ public final class BrowserStore {
             throw BrowserStoreError.newerVersion(found: version, supported: Self.schemaVersion)
         }
         guard version < Self.schemaVersion else { return }
+        // Note for future migrations: never rebuild `profiles` (CREATE new, copy, DROP,
+        // RENAME) inside this transaction with foreign keys on — DROP TABLE would cascade
+        // and delete every tab. Turn them off before BEGIN (PRAGMA foreign_keys = OFF has
+        // no effect inside a transaction), run PRAGMA foreign_key_check, then turn them on.
         try database.transaction {
             if version < 1 {
                 try database.execute("""
@@ -157,6 +165,13 @@ public final class BrowserStore {
                     );
                     """)
             }
+            if version < 2 {
+                // USUN brand: the first profile becomes Astral Blue, unless the user
+                // already picked a color (only Plan 2A's untouched default amber changes).
+                try database.query(
+                    "UPDATE profiles SET color = '#00c2ff' WHERE id = 'personal' AND color = '#f5a524'"
+                )
+            }
             try database.setUserVersion(Self.schemaVersion)
         }
     }
@@ -174,6 +189,60 @@ public final class BrowserStore {
             [.text(profile.id), .text(profile.name), .text(profile.icon), .text(profile.color),
              .integer(Int64(profile.position))]
         )
+    }
+
+    /// Changes a profile's name, icon, color or position. Always UPDATE, never
+    /// INSERT OR REPLACE: a replace deletes the row first, and ON DELETE CASCADE would
+    /// delete all of the profile's tabs.
+    public func updateProfile(_ profile: ProfileRecord) throws {
+        try database.query(
+            "UPDATE profiles SET name = ?, icon = ?, color = ?, position = ? WHERE id = ?",
+            [.text(profile.name), .text(profile.icon), .text(profile.color),
+             .integer(Int64(profile.position)), .text(profile.id)]
+        )
+        guard database.changes == 1 else { throw BrowserStoreError.noSuchProfile(profile.id) }
+    }
+
+    /// Deletes a profile with its tabs (open and archived, by ON DELETE CASCADE) and its
+    /// settings, and records its id in `pendingProfileDeletions` in the same transaction:
+    /// its Chromium folder is removed at the next launch, and only because of that record
+    /// (`AppPaths.profileFoldersToRemove`). Throws `noSuchProfile`, changing nothing, if
+    /// there is no such profile.
+    public func deleteProfile(id: String) throws {
+        try database.transaction {
+            try database.query("DELETE FROM profiles WHERE id = ?", [.text(id)])
+            guard database.changes == 1 else { throw BrowserStoreError.noSuchProfile(id) }
+            try setSetting(SettingKey.selectedTab(profileID: id), to: nil)
+            if try setting(SettingKey.currentProfile) == id {
+                try setSetting(SettingKey.currentProfile, to: nil)
+            }
+            var pending = try pendingProfileDeletions()
+            if !pending.contains(id) { pending.append(id) }
+            try setPendingProfileDeletions(pending)
+        }
+    }
+
+    /// Ids of deleted profiles whose folders haven't been removed yet, oldest first.
+    /// An unreadable value counts as none (so nothing is removed).
+    public func pendingProfileDeletions() throws -> [String] {
+        guard let value = try setting(SettingKey.pendingProfileDeletions) else { return [] }
+        guard let ids = try? JSONDecoder().decode([String].self, from: Data(value.utf8)) else {
+            NSLog("Usun: ignored an unreadable %@ setting", SettingKey.pendingProfileDeletions)
+            return []
+        }
+        return ids
+    }
+
+    /// Forgets `ids` (their folders are gone) and keeps the other pending deletions.
+    public func clearPendingProfileDeletions(_ ids: Set<String>) throws {
+        try database.transaction {
+            try setPendingProfileDeletions(try pendingProfileDeletions().filter { !ids.contains($0) })
+        }
+    }
+
+    private func setPendingProfileDeletions(_ ids: [String]) throws {
+        let value = ids.isEmpty ? nil : String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+        try setSetting(SettingKey.pendingProfileDeletions, to: value)
     }
 
     /// The profiles, after creating the first one ("Personal") if there are none.

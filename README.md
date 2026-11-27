@@ -6,6 +6,8 @@
 
 **A calm, private browser with your Profiles in a sidebar.**
 
+*We build the tools we wish existed.*
+
 `macOS` · `Swift` · `Chromium (CEF)` · `English / Монгол`
 
 </div>
@@ -16,9 +18,9 @@ Usun Browser is the second app in the **Usun** family, after Usun Terminal. It s
 same design, the same Profiles idea and the same principles: no accounts, no telemetry,
 no AI unless you turn it on, and your data stays on your Mac.
 
-> Status: early development (plan 2A of 7: sidebar tabs). One profile with Pinned and
-> Today tabs that are saved and restored, a sidebar address field that understands URLs
-> and searches, and Usun Terminal's keyboard shortcuts.
+> Status: early development (plan 2B of 7: profiles). Profiles with their own logins and
+> cookies, switched from the sidebar like Usun Terminal's, each with Pinned and Today tabs
+> that are saved and restored.
 
 ## Getting started
 
@@ -35,6 +37,11 @@ The first `make run` downloads pinned, checksum-verified copies of cmake, xcodeg
 builds take seconds. The built app is at
 `build/DerivedData/Build/Products/Debug/Usun Browser.app`.
 
+Builds are signed ad hoc, so macOS asks for Keychain access again after every rebuild.
+To sign with your own certificate instead (macOS then remembers "Always Allow"), create
+an uncommitted `signing.local` with `USUN_SIGN_IDENTITY=<certificate SHA-1>`; list yours
+with `security find-identity -v -p codesigning`.
+
 | Command | What it does |
 |---|---|
 | `make tools` | Download cmake and xcodegen into `vendor/tools` |
@@ -46,6 +53,9 @@ builds take seconds. The built app is at
 
 | | Action | Keys |
 |---|---|---|
+| **Profiles** | New profile | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>N</kbd> |
+| | Edit current profile | <kbd>⌘</kbd><kbd>,</kbd> |
+| | Switch profile | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> · <kbd>⌥</kbd><kbd>⌘</kbd><kbd>↑</kbd>/<kbd>↓</kbd> · two-finger swipe on the sidebar · click an icon |
 | **Tabs** | New tab | <kbd>⌘</kbd><kbd>T</kbd> |
 | | Close tab | <kbd>⌘</kbd><kbd>W</kbd> · middle-click · × on hover |
 | | Reopen closed tab | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd> |
@@ -56,6 +66,9 @@ builds take seconds. The built app is at
 | | Back / Forward | <kbd>⌘</kbd><kbd>[</kbd> / <kbd>⌘</kbd><kbd>]</kbd> |
 | | Reload | <kbd>⌘</kbd><kbd>R</kbd> |
 | | Zoom | <kbd>⌘</kbd><kbd>=</kbd> / <kbd>⌘</kbd><kbd>-</kbd> / <kbd>⌘</kbd><kbd>0</kbd> |
+| | Inspect (DevTools, toggles) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>I</kbd> · right-click › Inspect |
+| | DevTools: docked ↔ separate window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> · View › Developer › Dock to Right / Bottom / Left · DevTools' own ⋮ › Dock side |
+| | View source (new tab) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>U</kbd> |
 | **Windows** | New window | <kbd>⌘</kbd><kbd>N</kbd> |
 | | Close window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>W</kbd> |
 | | Show / hide sidebar | <kbd>⌘</kbd><kbd>S</kbd> |
@@ -74,8 +87,9 @@ Usun Browser.app (Swift)
 ```
 
 - Every web page runs in a **sandboxed** Chromium helper process.
-- Each Profile gets its own isolated storage (cookies, logins, cache) under
-  `~/Library/Application Support/Usun Browser/Profiles/`.
+- Each Profile has its own isolated storage (cookies, logins, cache) under
+  `~/Library/Application Support/Usun Browser/Profiles/`, and an automated test checks that
+  cookies never cross profiles.
 - Chromium's background services that call home are switched off, and the app opens on a
   blank page instead of contacting a website on launch.
 - `docs/superpowers/` holds the design spec and the implementation plans.
@@ -90,6 +104,8 @@ included**. See [TRADEMARKS.md](TRADEMARKS.md).
 <div align="center">
 
 *Named after my daughter, Usun. Built with care, like everything that carries her name.*
+
+Part of the **USUN** family. See the [brand guidelines](docs/brand/usun-brand-guidelines.md).
 
 **Usun Browser** · Made by GaltOchir Davaa · [galto4ir.dev](https://galto4ir.dev)
 

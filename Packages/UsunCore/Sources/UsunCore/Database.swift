@@ -76,6 +76,11 @@ public final class Database {
         sqlite3_close_v2(handle)
     }
 
+    /// How many rows the last INSERT, UPDATE or DELETE changed.
+    public var changes: Int {
+        Int(sqlite3_changes(handle))
+    }
+
     /// Runs one or more statements that take no parameters (schema, pragmas).
     public func execute(_ sql: String) throws {
         var error: UnsafeMutablePointer<CChar>?

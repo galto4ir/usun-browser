@@ -2,6 +2,8 @@
 
 #include "include/cef_browser.h"
 
+class UBDevToolsClient;
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// Callbacks from UBTabClient (CEF's UI thread = the main thread).
@@ -26,6 +28,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)rendererTerminated;
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
 - (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url;
+/// The page's context menu asked for View Source.
+- (void)viewSourceRequested;
+/// From UBDevToolsClient: its browser exists now / has closed.
+- (void)devToolsCreated;
+- (void)devToolsClosed:(UBDevToolsClient*)client;
+/// From UBDevToolsClient: the frontend stored a new dock state (its own Dock side menu).
+- (void)devToolsFrontendChoseDock:(UBDevToolsDock)dock;
 @end
 
 NS_ASSUME_NONNULL_END

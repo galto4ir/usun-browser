@@ -1,4 +1,5 @@
 #import "UBTab+Internal.h"
+#import "UBDevToolsClient.h"
 #import "UBEngine+Internal.h"
 #import "UBProfileContext+Internal.h"
 #import "UBStrings.h"
@@ -65,9 +66,16 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 
 }  // namespace
 
+@interface UBTab () <NSWindowDelegate>
+@end
+
 @implementation UBTab {
   CefRefPtr<UBTabClient> _client;
   CefRefPtr<CefBrowser> _browser;
+  CefRefPtr<UBDevToolsClient> _devTools;  // from the request until OnBeforeClose
+  NSView* _devToolsView;                  // the DevTools browser's parent view
+  NSWindow* _devToolsWindow;              // ours, made the first time DevTools undock
+  UBDevToolsDock _devToolsDock;
   NSString* _pendingURL;
   NSString* _faviconURL;  // icon being shown or downloaded
   BOOL _closing;
@@ -165,6 +173,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   }
   _closing = YES;
   if (_browser) {
+    [self closeDevTools];
     _browser->GetHost()->CloseBrowser(true);
   }
   // Not created yet: browserCreated: closes it as soon as it exists.
@@ -183,6 +192,241 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 - (void)zoom:(UBZoomCommand)command {
   if (_browser) {
     _browser->GetHost()->Zoom(ToCefZoomCommand(command));
+  }
+}
+
+#pragma mark - DevTools
+
+namespace {
+UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
+}  // namespace
+
++ (NSString*)devToolsWindowIdentifier {
+  return @"dev.usun.browser.devtools";
+}
+
++ (UBDevToolsDock)defaultDevToolsDock {
+  return g_default_devtools_dock;
+}
+
++ (void)setDefaultDevToolsDock:(UBDevToolsDock)dock {
+  g_default_devtools_dock = dock;
+}
+
+- (BOOL)hasDevTools {
+  return _devTools && _devTools->IsOpen();
+}
+
+- (BOOL)devToolsSharesProfile {
+  if (!_browser || !self.hasDevTools) {
+    return NO;
+  }
+  CefRefPtr<CefRequestContext> page = _browser->GetHost()->GetRequestContext();
+  CefRefPtr<CefRequestContext> devTools = _devTools->Browser()->GetHost()->GetRequestContext();
+  return page && devTools && !page->GetCachePath().empty() && devTools->IsSharingWith(page);
+}
+
+- (BOOL)devToolsIsConnected {
+  return self.hasDevTools && _devTools->IsConnected();
+}
+
+- (void)chooseDevToolsDockInFrontend:(UBDevToolsDock)dock {
+  if (self.hasDevTools) {
+    _devTools->ChooseDockInFrontend(dock);
+  }
+}
+
+- (NSView*)dockedDevToolsView {
+  return _devTools && _devToolsDock != UBDevToolsDockUndocked ? _devToolsView : nil;
+}
+
+- (NSWindow*)devToolsWindow {
+  return _devTools && _devToolsDock == UBDevToolsDockUndocked ? _devToolsWindow : nil;
+}
+
+- (void)showDevTools {
+  [self openDevToolsInspecting:nil];
+}
+
+- (void)inspectElementAtPoint:(NSPoint)point {
+  [self openDevToolsInspecting:[NSValue valueWithPoint:point]];
+}
+
+- (void)openDevToolsInspecting:(nullable NSValue*)point {
+  if (!_browser || _closing || UBEngine.isQuitting) {
+    return;
+  }
+  if (!_devTools) {
+    _devToolsDock = UBTab.defaultDevToolsDock;
+    _devToolsView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 500, 600)];
+    _devToolsView.autoresizesSubviews = YES;
+    CefRefPtr<UBDevToolsClient> client = new UBDevToolsClient(self, _browser);
+    [UBEngine devToolsDidOpen:client.get()];
+    _devTools = client;
+    // In place before the browser exists, so it is created at its real size.
+    [self placeDevToolsView];
+    if (!client->Create(_devToolsView, _devToolsDock)) {
+      NSLog(@"Usun: could not create a DevTools browser for %@", self.url);
+      client->Abandon();
+      [self forgetDevTools];
+      return;
+    }
+  } else if (_devToolsDock == UBDevToolsDockUndocked) {
+    [_devToolsWindow makeKeyAndOrderFront:nil];
+  }
+  if (point) {
+    CefPoint at;
+    at.Set((int)point.pointValue.x, (int)point.pointValue.y);
+    _devTools->InspectElementAt(at);
+  }
+  _devTools->Focus();
+}
+
+- (void)moveDevToolsTo:(UBDevToolsDock)dock {
+  [self moveDevToolsTo:dock tellFrontend:YES];
+}
+
+- (void)moveDevToolsTo:(UBDevToolsDock)dock tellFrontend:(BOOL)tellFrontend {
+  if (!_devTools || dock == _devToolsDock) {
+    return;
+  }
+  _devToolsDock = dock;
+  [self placeDevToolsView];
+  if (tellFrontend) {
+    _devTools->SetFrontendDock(dock);
+  }
+  _devTools->Focus();
+}
+
+- (void)devToolsFrontendChoseDock:(UBDevToolsDock)dock {
+  if (!_devTools || dock == _devToolsDock) {
+    return;  // also the frontend storing the state it was opened with
+  }
+  [self moveDevToolsTo:dock tellFrontend:NO];
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tab:devToolsDidMoveTo:)]) {
+    [delegate tab:self devToolsDidMoveTo:dock];
+  }
+}
+
+/// Puts the DevTools view where `_devToolsDock` says: in our own window when undocked,
+/// otherwise wherever the delegate lays out `dockedDevToolsView`. The browser moves with
+/// its view, so DevTools keep their state.
+- (void)placeDevToolsView {
+  if (_devToolsDock == UBDevToolsDockUndocked) {
+    NSWindow* window = _devToolsWindow ?: [self makeDevToolsWindow];
+    [_devToolsView removeFromSuperview];
+    _devToolsView.frame = window.contentView.bounds;
+    _devToolsView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [window.contentView addSubview:_devToolsView];
+    [self notifyDevToolsChanged];
+    [window makeKeyAndOrderFront:nil];
+  } else {
+    if (_devToolsWindow) {
+      [_devToolsView removeFromSuperview];
+      [_devToolsWindow orderOut:nil];
+    }
+    [self notifyDevToolsChanged];
+  }
+}
+
+- (void)notifyDevToolsChanged {
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tabDevToolsDidChange:)]) {
+    [delegate tabDevToolsDidChange:self];
+  }
+}
+
+/// The undocked DevTools window, next to the inspected page's window.
+- (NSWindow*)makeDevToolsWindow {
+  NSWindow* window = [[NSWindow alloc]
+      initWithContentRect:NSMakeRect(0, 0, 1000, 700)
+                styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                          NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                  backing:NSBackingStoreBuffered
+                    defer:NO];
+  window.releasedWhenClosed = NO;
+  window.identifier = UBTab.devToolsWindowIdentifier;
+  window.title = self.devToolsTitle;
+  window.minSize = NSMakeSize(400, 300);
+  window.delegate = self;
+  window.tabbingMode = NSWindowTabbingModeDisallowed;
+  NSWindow* pageWindow = _view.window;
+  if (pageWindow) {
+    NSRect frame = window.frame;
+    NSRect page = pageWindow.frame;
+    frame.origin = NSMakePoint(NSMinX(page) + 40, NSMaxY(page) - 40 - NSHeight(frame));
+    NSRect visible = (pageWindow.screen ?: NSScreen.mainScreen).visibleFrame;
+    frame.origin.x = MAX(NSMinX(visible), MIN(frame.origin.x, NSMaxX(visible) - NSWidth(frame)));
+    frame.origin.y = MAX(NSMinY(visible), MIN(frame.origin.y, NSMaxY(visible) - NSHeight(frame)));
+    [window setFrame:frame display:NO];
+  } else {
+    [window center];
+  }
+  _devToolsWindow = window;
+  return window;
+}
+
+/// The red button of the undocked window closes DevTools; the window goes when they have.
+- (BOOL)windowShouldClose:(NSWindow*)sender {
+  [self closeDevTools];
+  return NO;
+}
+
+- (void)closeDevTools {
+  if (!_devTools) {
+    return;
+  }
+  if (_devTools->IsOpen()) {
+    _devTools->Close();  // devToolsClosed: follows
+  } else if (!_devTools->WasCreated()) {
+    // Not created yet: it closes itself as soon as it exists (its tab no longer wants it).
+    _devTools->Abandon();
+    [self forgetDevTools];
+  }
+}
+
+- (NSString*)devToolsTitle {
+  NSString* page = self.title.length > 0 ? self.title : self.url;
+  return [NSString stringWithFormat:@"DevTools \u2014 %@", page];
+}
+
+- (void)devToolsCreated {
+  NSView* browserView = (__bridge NSView*)_devTools->Browser()->GetHost()->GetWindowHandle();
+  browserView.frame = _devToolsView.bounds;
+  browserView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  [self notifyDevToolsChanged];
+}
+
+- (void)devToolsClosed:(UBDevToolsClient*)client {
+  if (_devTools.get() != client) {
+    return;  // an earlier DevTools browser of this tab
+  }
+  [self forgetDevTools];
+}
+
+/// Takes the DevTools view and window away (on the next run-loop turn for the view, as
+/// for a closing tab) and tells the delegate.
+- (void)forgetDevTools {
+  _devTools = nullptr;
+  NSView* view = _devToolsView;
+  _devToolsView = nil;
+  NSWindow* window = _devToolsWindow;
+  _devToolsWindow = nil;
+  window.delegate = nil;
+  [window orderOut:nil];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [view removeFromSuperview];
+    [window close];
+  });
+  [self notifyDevToolsChanged];
+}
+
+/// The DevTools window's title follows the page's title.
+- (void)updateDevToolsTitle {
+  NSString* title = self.devToolsTitle;
+  if (_devToolsWindow && ![_devToolsWindow.title isEqualToString:title]) {
+    _devToolsWindow.title = title;
   }
 }
 
@@ -210,6 +454,16 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 
 - (void)browserClosed {
   _browser = nullptr;
+  if (_devTools) {
+    // DevTools of a closed page have nothing to show. One that was requested but never
+    // created will not be now: stop waiting for it (it closes itself if it appears).
+    if (_devTools->IsOpen()) {
+      _devTools->Close();
+    } else if (!_devTools->WasCreated()) {
+      _devTools->Abandon();
+    }
+    [self forgetDevTools];
+  }
   _client = nullptr;
   _isClosed = YES;
   [UBEngine tabDidClose:self];
@@ -221,12 +475,14 @@ class UBFaviconCallback : public CefDownloadImageCallback {
 
 - (void)releaseEngineObjects {
   _browser = nullptr;
+  _devTools = nullptr;
   _client = nullptr;
   _closing = YES;
   _isClosed = YES;
 }
 
 - (void)stateChanged {
+  [self updateDevToolsTitle];
   [self.delegate tabDidChangeState:self];
 }
 
@@ -248,6 +504,13 @@ class UBFaviconCallback : public CefDownloadImageCallback {
     [delegate tab:self wantsNewTabWithURL:url background:background];
   } else {
     [self loadURL:url];
+  }
+}
+
+- (void)viewSourceRequested {
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tabWantsToViewSource:)]) {
+    [delegate tabWantsToViewSource:self];
   }
 }
 

@@ -1,9 +1,18 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session runs one.
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools
+# runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
 #   session  two tabs are saved on quit and restored on the next launch (lazily)
+#   profiles  a cookie set in profile 1 stays there (not in a new profile 2), survives a
+#             relaunch, and the main window comes back on profile 2 with its tab
+#   devtools  DevTools opens docked right of the page inside the window (nonzero size,
+#             connected, same profile, not a tab), and the app quits with it docked: every
+#             browser closes in time, no helper is left
+#   devtools-dock  DevTools' own Dock side buttons, ⇧⌘D and Open in Separate Window move the
+#             same DevTools (bottom, window, left, window); the app quits with the window open
+# Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -46,23 +55,36 @@ run_app() {
     echo "App did not quit ($name). Log:" >&2
     cat "$log" >&2
     kill "$pid" 2>/dev/null || true
-    pkill -f "$HELPERS" 2>/dev/null || true
+    pkill -f "$HELPERS.*$WORK" 2>/dev/null || true
     exit 1
   fi
+  local status=0
+  wait "$pid" || status=$?
   if [ ! -f "$out" ]; then
     echo "No result written ($name). Log:" >&2
     cat "$log" >&2
     exit 1
   fi
   cat "$out"; echo
+  if [ "$status" -ne 0 ]; then
+    echo "App exited with status $status ($name). Log:" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+  # Quit must not have needed the watchdog: every tab and DevTools browser closed.
+  if grep -q "did not close in time" "$log"; then
+    echo "Some browser did not close on quit ($name). Log:" >&2
+    cat "$log" >&2
+    exit 1
+  fi
 
   # Chromium's code-sign-clone-cleanup helper outlives the browser by design for a
   # moment (it deletes the bundle clone once the browser exits), so allow 5 s.
   for _ in $(seq 1 20); do
-    pgrep -f "$HELPERS" >/dev/null || break
+    pgrep -f "$HELPERS.*$WORK" >/dev/null || break
     sleep 0.25
   done
-  if pgrep -fl "$HELPERS" >&2; then
+  if pgrep -fl "$HELPERS.*$WORK" >&2; then
     echo "Leftover helper processes ($name)" >&2
     exit 1
   fi
@@ -100,5 +122,30 @@ if want session; then
   run_app session-write smoke.html session-write "Usun Tab Two" "$WORK/session" tab-two.html
   [ -f "$WORK/session/app.sqlite" ] || { echo "No app.sqlite after session-write" >&2; exit 1; }
   run_app session-check smoke.html session-check "Usun Tab Two" "$WORK/session" tab-two.html
+fi
+if want profiles; then
+  run_app profiles-write smoke.html profiles-write "Usun Tab Two" "$WORK/profiles" tab-two.html
+  if ! ls -d "$WORK/profiles/Profiles"/p-* >/dev/null 2>&1; then
+    echo "No p-* profile folder after profiles-write" >&2
+    exit 1
+  fi
+  work_folders=$(cd "$WORK/profiles/Profiles" && ls -d p-*)
+  run_app profiles-check smoke.html profiles-check "Usun Tab Two" "$WORK/profiles" tab-two.html
+  # The launch cleanup removes only deleted profiles' folders: a live profile's must stay.
+  for folder in $work_folders; do
+    if [ ! -d "$WORK/profiles/Profiles/$folder" ]; then
+      echo "Profile folder $folder was removed by the relaunch" >&2
+      exit 1
+    fi
+  done
+fi
+if want devtools; then
+  run_app devtools smoke.html devtools "Usun Smoke OK" "$WORK/devtools" smoke.html
+  run_app devtools-dock smoke.html devtools-dock "Usun Smoke OK" "$WORK/devtools-dock" smoke.html
+  # The last choice (Open in Separate Window) is the app's setting now.
+  if ! sqlite3 "$WORK/devtools-dock/app.sqlite" "SELECT value FROM settings WHERE key = 'devTools.dock'" | grep -qx undocked; then
+    echo "The DevTools dock choice was not saved (devtools-dock)" >&2
+    exit 1
+  fi
 fi
 echo "SMOKE PASS"

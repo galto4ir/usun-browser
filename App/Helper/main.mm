@@ -4,6 +4,8 @@
 #include "include/cef_sandbox_mac.h"
 #include "include/wrapper/cef_library_loader.h"
 
+#import "UBRendererApp.h"
+
 int main(int argc, char* argv[]) {
   CefScopedSandboxContext sandbox_context;
   if (!sandbox_context.Initialize(argc, argv)) {
@@ -16,5 +18,7 @@ int main(int argc, char* argv[]) {
   }
 
   CefMainArgs main_args(argc, argv);
-  return CefExecuteProcess(main_args, nullptr, nullptr);
+  // The app only hooks the renderer, for DevTools frontends the app hosts itself.
+  CefRefPtr<CefApp> app = new UBRendererApp();
+  return CefExecuteProcess(main_args, app, nullptr);
 }

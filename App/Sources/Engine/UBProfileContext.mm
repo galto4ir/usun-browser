@@ -1,6 +1,116 @@
 #import "UBProfileContext+Internal.h"
 
+#import "UBCookie.h"
+#import "UBStrings.h"
+
+#include "include/cef_cookie.h"
 #include "include/cef_request_context_handler.h"
+
+namespace {
+
+void OnMain(void (^block)(void)) {
+  dispatch_async(dispatch_get_main_queue(), block);
+}
+
+/// Runs a block (on the main thread) when CEF reports completion, at most once.
+class UBCompletion : public CefCompletionCallback {
+ public:
+  explicit UBCompletion(void (^block)(void)) : block_(block) {}
+  UBCompletion(const UBCompletion&) = delete;
+  UBCompletion& operator=(const UBCompletion&) = delete;
+
+  void OnComplete() override {
+    void (^block)(void) = block_;
+    block_ = nil;
+    if (block) OnMain(block);
+  }
+
+ private:
+  void (^block_)(void);
+  IMPLEMENT_REFCOUNTING(UBCompletion);
+};
+
+class UBSetCookieCallback : public CefSetCookieCallback {
+ public:
+  explicit UBSetCookieCallback(void (^block)(BOOL)) : block_(block) {}
+  UBSetCookieCallback(const UBSetCookieCallback&) = delete;
+  UBSetCookieCallback& operator=(const UBSetCookieCallback&) = delete;
+
+  void OnComplete(bool success) override {
+    void (^block)(BOOL) = block_;
+    block_ = nil;
+    if (block) OnMain(^{ block(success ? YES : NO); });
+  }
+
+ private:
+  void (^block_)(BOOL);
+  IMPLEMENT_REFCOUNTING(UBSetCookieCallback);
+};
+
+UBCookie* ToUBCookie(const CefCookie& cookie) {
+  UBCookie* result = [[UBCookie alloc] initWithName:ToNSString(CefString(&cookie.name))
+                                              value:ToNSString(CefString(&cookie.value))];
+  result.domain = ToNSString(CefString(&cookie.domain));
+  result.path = ToNSString(CefString(&cookie.path));
+  result.secure = cookie.secure != 0;
+  result.httpOnly = cookie.httponly != 0;
+  if (cookie.has_expires) {
+    cef_time_t time;
+    double seconds = 0;
+    if (cef_time_from_basetime(cookie.expires, &time) && cef_time_to_doublet(&time, &seconds)) {
+      result.expires = [NSDate dateWithTimeIntervalSince1970:seconds];
+    }
+  }
+  return result;
+}
+
+CefCookie ToCefCookie(UBCookie* cookie) {
+  CefCookie result;
+  CefString(&result.name) = cookie.name.UTF8String;
+  CefString(&result.value) = cookie.value.UTF8String;
+  CefString(&result.domain) = cookie.domain.UTF8String;
+  CefString(&result.path) = cookie.path.UTF8String;
+  result.secure = cookie.secure ? 1 : 0;
+  result.httponly = cookie.httpOnly ? 1 : 0;
+  if (cookie.expires) {
+    cef_time_t time;
+    cef_basetime_t base;
+    if (cef_time_from_doublet(cookie.expires.timeIntervalSince1970, &time) &&
+        cef_time_to_basetime(&time, &base)) {
+      result.has_expires = 1;
+      result.expires = base;
+    }
+  }
+  return result;
+}
+
+/// Collects cookies; CEF releases the visitor when visiting is over (also when there
+/// were none), and the destructor then hands the list to the main thread.
+class UBCookieVisitor : public CefCookieVisitor {
+ public:
+  explicit UBCookieVisitor(void (^done)(NSArray<UBCookie*>*))
+      : done_(done), cookies_([NSMutableArray array]) {}
+  UBCookieVisitor(const UBCookieVisitor&) = delete;
+  UBCookieVisitor& operator=(const UBCookieVisitor&) = delete;
+
+  ~UBCookieVisitor() override {
+    void (^done)(NSArray<UBCookie*>*) = done_;
+    NSArray<UBCookie*>* result = [cookies_ copy];
+    if (done) OnMain(^{ done(result); });
+  }
+
+  bool Visit(const CefCookie& cookie, int count, int total, bool& deleteCookie) override {
+    [cookies_ addObject:ToUBCookie(cookie)];
+    return true;
+  }
+
+ private:
+  void (^done_)(NSArray<UBCookie*>*);
+  NSMutableArray<UBCookie*>* cookies_;
+  IMPLEMENT_REFCOUNTING(UBCookieVisitor);
+};
+
+}  // namespace
 
 @implementation UBProfileContext {
   CefRefPtr<CefRequestContext> _requestContext;
@@ -27,6 +137,56 @@
 
 - (CefRefPtr<CefRequestContext>)requestContext {
   return _requestContext;
+}
+
+/// Runs `body` on the main thread with the profile's cookie manager once its storage is
+/// ready (or with nullptr if there is none). Called at most once.
+- (void)withCookieManager:(void (^)(CefRefPtr<CefCookieManager> manager))body {
+  __block BOOL called = NO;
+  __block CefRefPtr<CefCookieManager> manager;
+  void (^once)(void) = ^{
+    if (called) return;
+    called = YES;
+    body(manager);
+  };
+  manager = _requestContext->GetCookieManager(new UBCompletion(once));
+  if (!manager) {
+    once();
+  }
+}
+
+- (void)setCookie:(UBCookie*)cookie
+           forURL:(NSString*)url
+       completion:(void (^)(BOOL success))completion {
+  const CefCookie cefCookie = ToCefCookie(cookie);
+  NSString* target = [url copy];
+  [self withCookieManager:^(CefRefPtr<CefCookieManager> manager) {
+    if (!manager ||
+        !manager->SetCookie(target.UTF8String, cefCookie, new UBSetCookieCallback(completion))) {
+      completion(NO);
+    }
+  }];
+}
+
+- (void)cookiesForURL:(NSString*)url
+           completion:(void (^)(NSArray<UBCookie*>* cookies))completion {
+  NSString* target = [url copy];
+  [self withCookieManager:^(CefRefPtr<CefCookieManager> manager) {
+    if (!manager) {
+      completion(@[]);
+      return;
+    }
+    CefRefPtr<UBCookieVisitor> visitor = new UBCookieVisitor(completion);
+    manager->VisitUrlCookies(target.UTF8String, true, visitor);
+  }];
+}
+
+- (void)flushCookiesWithCompletion:(void (^)(void))completion {
+  [self withCookieManager:^(CefRefPtr<CefCookieManager> manager) {
+    if (!manager || !manager->FlushStore(new UBCompletion(completion))) {
+      completion();
+    }
+  }];
 }
 
 @end

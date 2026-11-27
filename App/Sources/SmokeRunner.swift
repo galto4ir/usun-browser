@@ -1,37 +1,52 @@
 import AppKit
-import Combine
 import UsunCore
 
 /// Runs one smoke scenario (see SmokeConfig.Scenario), writes the result, then quits.
+/// It polls every 0.1 s: profile switches replace the WindowState it would observe.
 final class SmokeRunner {
     static let firstPageTitle = "Usun Smoke OK"
     static let secondPageName = "tab-two.html"
+    static let cookieURL = "https://isolation.usun.test/"
+    static let cookieName = "usun_isolation"
 
     private let config: SmokeConfig
-    private let state: WindowState
+    private let session: WindowSession
+    private var state: WindowState { session.current }
     private weak var window: NSWindow?
     private let started = Date()
-    private var cancellable: AnyCancellable?
+    private var timer: Timer?
     private var finished = false
     private var openedSecondTab = false
+    private var startedProfiles = false
+    private var openedDevTools = false
+    /// devtools-dock: the step it is on, and the DevTools view seen first (every move must
+    /// keep the same DevTools browser, never reopen it).
+    private var dockStep = 0
+    private weak var firstDevToolsView: NSView?
+    /// devtools: the tab it inspects first, and the second tab's DevTools.
+    private var firstTabID: String?
+    private weak var secondTab: UBTab?
+    private weak var secondDevToolsView: NSView?
+    /// nil until the cookie check has run: "ok" or what went wrong.
+    private var cookieResult: String?
 
-    init(config: SmokeConfig, state: WindowState, window: NSWindow?) {
+    init(config: SmokeConfig, session: WindowSession, window: NSWindow?) {
         self.config = config
-        self.state = state
+        self.session = session
         self.window = window
     }
 
     func start() {
         if config.scenario == .sessionCheck, let problem = restoredSessionProblem() {
-            NSLog("Usun smoke: %@", problem)
-            finish(ok: false)
-            return
+            return fail(problem)
         }
-        // Check after every change, on the next run-loop turn (objectWillChange fires before it).
-        cancellable = state.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.check() }
+        if config.scenario == .profilesCheck {
+            if let problem = restoredProfilesProblem() { return fail(problem) }
+            checkCookies()
         }
-        DispatchQueue.main.async { [weak self] in self?.check() }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            self?.check()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + config.timeout) { [weak self] in
             self?.finish(ok: false)
         }
@@ -40,18 +55,211 @@ final class SmokeRunner {
     private func check() {
         guard !finished, let selected = state.selected else { return }
         // The live page title, not the record: a restored record already has the saved
-        // title, and session-check must see the page really load.
+        // title, and the check runs must see the page really load.
         let title = selected.tab?.title ?? ""
+        let onFirstProfile = state.profileRecord.id == ProfileRecord.firstProfile.id
         switch config.scenario {
         case .page, .sessionCheck:
             if title == config.expectedTitle { finish(ok: true) }
         case .sessionWrite:
             if !openedSecondTab, title == Self.firstPageTitle {
                 openedSecondTab = true
-                let second = config.url.deletingLastPathComponent().appendingPathComponent(Self.secondPageName)
-                state.newTab(url: second)
+                state.newTab(url: secondPageURL)
             } else if openedSecondTab, title == config.expectedTitle {
                 finish(ok: true)
+            }
+        case .profilesWrite:
+            if !startedProfiles, onFirstProfile, title == Self.firstPageTitle {
+                startedProfiles = true
+                startProfilesWrite()
+            } else if startedProfiles, !onFirstProfile, title == config.expectedTitle, let cookieResult {
+                cookieResult == "ok" ? flushThenFinish() : fail(cookieResult)
+            }
+        case .profilesCheck:
+            if !onFirstProfile, title == config.expectedTitle, let cookieResult {
+                cookieResult == "ok" ? finish(ok: true) : fail(cookieResult)
+            }
+        case .devtools:
+            checkDevToolsStep(selected, title: title)
+        case .devtoolsDock:
+            guard let tab = selected.tab else { return }
+            checkDockStep(tab, title: title)
+        }
+    }
+
+    /// devtools: DevTools open docked right of the page without adding a tab. They leave
+    /// the window with their tab: a second tab shows instead (and gets DevTools of its own),
+    /// and they come back when their tab is selected again. Closing the second tab closes
+    /// its DevTools. The app then quits with the first tab's DevTools docked.
+    private func checkDevToolsStep(_ selected: TabViewModel, title: String) {
+        guard let tab = selected.tab else { return }
+        switch dockStep {
+        case 0:
+            guard title == config.expectedTitle else { return }
+            firstTabID = selected.id
+            tab.showDevTools()
+        case 1:
+            guard dockedProblem(tab, side: .right) == nil else { return }
+            guard state.list.all.count == 1 else { return fail("opening DevTools added a tab") }
+            firstDevToolsView = tab.dockedDevToolsView
+            state.newTab(url: secondPageURL)
+        case 2:
+            guard selected.id != firstTabID, title == "Usun Tab Two" else { return }
+            guard firstDevToolsView?.window == nil else { return fail("DevTools stayed with another tab shown") }
+            secondTab = tab
+            tab.showDevTools()
+        case 3:
+            guard dockedProblem(tab, side: .right) == nil, tab.dockedDevToolsView !== firstDevToolsView else { return }
+            secondDevToolsView = tab.dockedDevToolsView
+            if let firstTabID { state.select(firstTabID) }
+        case 4:
+            guard selected.id == firstTabID, dockedProblem(tab, side: .right) == nil else { return }
+            guard tab.dockedDevToolsView === firstDevToolsView else { return fail("the first tab's DevTools were reopened") }
+            guard secondDevToolsView?.window == nil else { return fail("the second tab's DevTools stayed in the window") }
+            if let id = state.list.all.map(\.id).first(where: { $0 != firstTabID }) { state.closeTab(id) }
+        case 5:
+            // Closing a tab closes its DevTools (the view goes when the browser has closed).
+            guard state.list.all.count == 1, secondTab?.hasDevTools != true, secondDevToolsView?.superview == nil,
+                  dockedProblem(tab, side: .right) == nil else { return }
+            finish(ok: true)  // quits with DevTools docked
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: devtools step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// devtools-dock: docked right, then DevTools' own Dock side picks bottom, ⇧⌘D puts it
+    /// in a separate window, its Dock side docks it left, and the menu's Open in Separate
+    /// Window undocks it again; the app then quits with that window open. Each move must
+    /// be remembered as the app's choice.
+    private func checkDockStep(_ tab: UBTab, title: String) {
+        let remembered = DevToolsSettings.shared.layout.dock
+        // Every move keeps the same DevTools browser (its view), never reopens it.
+        if let first = firstDevToolsView, tab.dockedDevToolsView ?? tab.devToolsWindow?.contentView?.subviews.first !== first {
+            return fail("DevTools were reopened")
+        }
+        switch dockStep {
+        case 0:
+            guard title == config.expectedTitle else { return }
+            tab.showDevTools()
+        case 1:
+            guard dockedProblem(tab, side: .right) == nil else { return }
+            firstDevToolsView = tab.dockedDevToolsView
+            tab.chooseDevToolsDock(inFrontend: .bottom)
+        case 2:
+            guard dockedProblem(tab, side: .bottom) == nil, remembered == .bottom else { return }
+            BrowserWindowController.toggleDock(of: tab)  // ⇧⌘D
+        case 3:
+            guard undockedProblem(tab) == nil, remembered == .undocked else { return }
+            tab.chooseDevToolsDock(inFrontend: .left)
+        case 4:
+            guard dockedProblem(tab, side: .left) == nil, remembered == .left else { return }
+            DevToolsSettings.shared.choose(.undocked)  // Open in Separate Window
+            tab.moveDevTools(to: .undocked)
+        case 5:
+            guard undockedProblem(tab) == nil else { return }
+            finish(ok: true)  // quits with the DevTools window open
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: devtools-dock step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// Why `tab`'s DevTools are not (yet) docked on `side` of the page inside the window,
+    /// loaded and connected, in the tab's profile; nil when they are.
+    private func dockedProblem(_ tab: UBTab, side: DevToolsDock) -> String? {
+        guard tab.hasDevTools else { return "DevTools are not open" }
+        guard DevToolsDock(tab.devToolsDock) == side else { return "DevTools are not docked \(side)" }
+        guard let view = tab.dockedDevToolsView else { return "no docked DevTools view" }
+        guard tab.devToolsWindow == nil else { return "a DevTools window is open while docked" }
+        guard view.window === window, !view.isHiddenOrHasHiddenAncestor else { return "the DevTools view is not in the window" }
+        guard view.frame.width > 100, view.frame.height > 100 else { return "the DevTools view is \(view.frame.size)" }
+        guard let browser = view.subviews.first, browser.frame.width > 100, browser.frame.height > 100 else {
+            return "the DevTools browser view is missing or empty"
+        }
+        let page = tab.view
+        guard page.superview === view.superview, page.frame.width > 100, page.frame.height > 100 else {
+            return "the page is not shown next to DevTools"
+        }
+        let placed = switch side {
+        case .right: view.frame.minX >= page.frame.maxX
+        case .left: view.frame.maxX <= page.frame.minX
+        case .bottom, .undocked: view.frame.maxY <= page.frame.minY
+        }
+        guard placed else { return "DevTools \(view.frame) are not \(side) of the page \(page.frame)" }
+        return commonDevToolsProblem(tab)
+    }
+
+    /// Why `tab`'s DevTools are not (yet) in their own titled window; nil when they are.
+    private func undockedProblem(_ tab: UBTab) -> String? {
+        guard tab.hasDevTools else { return "DevTools are not open" }
+        guard tab.dockedDevToolsView == nil else { return "DevTools are still docked" }
+        guard let devToolsWindow = tab.devToolsWindow, devToolsWindow.isVisible else { return "no DevTools window" }
+        guard devToolsWindow.identifier?.rawValue == UBTab.devToolsWindowIdentifier,
+              devToolsWindow.title == devToolsTitle else { return "the DevTools window is not set up" }
+        guard let content = devToolsWindow.contentView, let view = content.subviews.first,
+              view.frame.width > 100, view.frame.height > 100 else { return "the DevTools window is empty" }
+        return commonDevToolsProblem(tab)
+    }
+
+    private func commonDevToolsProblem(_ tab: UBTab) -> String? {
+        guard tab.devToolsIsConnected else { return "DevTools are not connected to the page" }
+        guard tab.devToolsSharesProfile else { return "DevTools do not use the tab's profile" }
+        return nil
+    }
+
+    private var devToolsTitle: String { "DevTools \u{2014} \(config.expectedTitle)" }
+
+    private var secondPageURL: URL {
+        config.url.deletingLastPathComponent().appendingPathComponent(Self.secondPageName)
+    }
+
+    /// profiles-write: a persistent cookie in profile 1, then profile 2 with tab-two.html.
+    private func startProfilesWrite() {
+        let profiles = session.profiles
+        guard let first = profiles.context(for: ProfileRecord.firstProfile.id) else {
+            return fail("no context for the first profile")
+        }
+        let cookie = UBCookie(name: Self.cookieName, value: "first")
+        cookie.expires = Date().addingTimeInterval(86_400)  // persistent: the check run reads it
+        first.setCookie(cookie, forURL: Self.cookieURL) { [weak self] success in
+            guard let self else { return }
+            guard success else { return self.fail("Chromium refused the test cookie") }
+            do {
+                let second = try profiles.create(name: "Smoke Two", icon: "🪐", color: "#6aa8ff")
+                guard self.session.switchTo(second.id) else {
+                    return self.fail("could not switch to the new profile")
+                }
+                self.state.newTab(url: self.secondPageURL)
+                self.checkCookies()
+            } catch {
+                self.fail("could not create a profile: \(error)")
+            }
+        }
+    }
+
+    /// The cookie must be in profile 1 and not in profile 2.
+    private func checkCookies() {
+        let profiles = session.profiles
+        let ids = profiles.profiles.map(\.id)
+        guard ids.count == 2, ids[0] == ProfileRecord.firstProfile.id,
+              let first = profiles.context(for: ids[0]), let second = profiles.context(for: ids[1])
+        else { return fail("expected 2 profiles, found \(ids)") }
+        first.cookies(forURL: Self.cookieURL) { [weak self] firstCookies in
+            second.cookies(forURL: Self.cookieURL) { secondCookies in
+                guard let self else { return }
+                let firstValue = firstCookies.first { $0.name == Self.cookieName }?.value
+                if firstValue != "first" {
+                    self.cookieResult = "profile 1 lost its cookie (found \(firstValue ?? "none"))"
+                } else if secondCookies.contains(where: { $0.name == Self.cookieName }) {
+                    self.cookieResult = "the cookie leaked into profile 2"
+                } else {
+                    self.cookieResult = "ok"
+                }
             }
         }
     }
@@ -73,23 +281,71 @@ final class SmokeRunner {
         return nil
     }
 
+    /// profiles-check: profile 2 is shown again with tab-two.html selected, and profile 1's
+    /// saved tabs are still just smoke.html.
+    private func restoredProfilesProblem() -> String? {
+        let profiles = session.profiles
+        guard profiles.profiles.count == 2 else {
+            return "expected 2 profiles, found \(profiles.profiles.map(\.id))"
+        }
+        guard state.profileRecord.id != ProfileRecord.firstProfile.id else {
+            return "the main window shows profile 1, not the profile it showed last"
+        }
+        guard state.selected?.url.hasSuffix("/" + Self.secondPageName) == true else {
+            return "profile 2's selected tab is \(state.selected?.url ?? "none")"
+        }
+        let firstTabs = ((try? profiles.store.openTabs(profileID: ProfileRecord.firstProfile.id)) ?? []).map(\.url)
+        guard firstTabs.count == 1, firstTabs[0].hasSuffix("/smoke.html") else {
+            return "profile 1's saved tabs are \(firstTabs)"
+        }
+        return nil
+    }
+
+    /// Writes profile 1's cookies to disk before quitting, so the check run finds them.
+    private func flushThenFinish() {
+        guard let first = session.profiles.context(for: ProfileRecord.firstProfile.id) else {
+            return finish(ok: true)
+        }
+        first.flushCookies { [weak self] in self?.finish(ok: true) }
+    }
+
+    private func fail(_ problem: String) {
+        NSLog("Usun smoke: %@", problem)
+        finish(ok: false)
+    }
+
     private func finish(ok: Bool) {
         guard !finished else { return }
         finished = true
-        // Only this window may be on screen: anything else is a stray popup.
-        let strays = NSApp.windows.filter { $0.isVisible && $0 !== window }
+        timer?.invalidate()
+        // Only this window may be on screen: anything else is a stray popup. The devtools
+        // run's DevTools window is expected (and checked above).
+        let isDevToolsRun = [.devtools, .devtoolsDock].contains(config.scenario)
+        let devToolsWindow = isDevToolsRun ? state.selected?.tab?.devToolsWindow : nil
+        if isDevToolsRun, !ok, let tab = state.selected?.tab {
+            let side = DevToolsDock(tab.devToolsDock)
+            let problem = side.isDocked ? dockedProblem(tab, side: side) : undockedProblem(tab)
+            NSLog("Usun smoke: DevTools (\(side), step \(dockStep)): \(problem ?? "fine")")
+        }
+        let strays = NSApp.windows.filter { $0.isVisible && $0 !== window && $0 !== devToolsWindow }
         if !strays.isEmpty {
             NSLog("Usun smoke: \(strays.count) unexpected window(s) open: \(strays.map { $0.frame })")
         }
-        // A page run opens exactly one tab: popup.html's gesture-less popups must not add any.
+        // A page run opens exactly one tab: popup.html's gesture-less popups must not add
+        // any. Nor may DevTools count as a tab.
         let urls = state.list.all.map(\.url)
-        let tabsOK = config.scenario != .page || urls.count == 1
+        let tabsOK = ![.page, .devtools, .devtoolsDock].contains(config.scenario) || urls.count == 1
         if !tabsOK {
             NSLog("Usun smoke: expected 1 tab, found \(urls.count): \(urls)")
         }
+        // The brand fonts must be bundled and registered (Task 6).
+        let fontsOK = NSFont(name: "Inter", size: 12) != nil && NSFont(name: "Sora", size: 12) != nil
+        if !fontsOK {
+            NSLog("Usun smoke: the Inter and Sora fonts are not available")
+        }
         let result = SmokeConfig.Result(
-            ok: ok && strays.isEmpty && tabsOK,
-            title: state.selected?.record.title ?? "",
+            ok: ok && strays.isEmpty && tabsOK && fontsOK,
+            title: state.selected?.tab?.title ?? state.selected?.record.title ?? "",
             url: state.selected?.url ?? "",
             elapsedMs: Int(Date().timeIntervalSince(started) * 1000)
         )
@@ -98,7 +354,7 @@ final class SmokeRunner {
         } catch {
             NSLog("Usun smoke: could not write result: \(error)")
         }
-        // Not from inside a publisher callback: quit on the next run-loop turn.
+        // Not from inside a callback: quit on the next run-loop turn.
         DispatchQueue.main.async {
             NSApp.terminate(nil)
         }

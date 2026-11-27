@@ -22,6 +22,8 @@ mkdir -p "$FW_DIR"
 # ├── Libraries -> Versions/Current/Libraries
 # ├── Resources -> Versions/Current/Resources
 # └── Versions/{A, Current -> A}
+# The app's own signing identity (ad hoc "-" unless signing.local sets one).
+SIGN="${EXPANDED_CODE_SIGN_IDENTITY:--}"
 FW="$FW_DIR/Chromium Embedded Framework.framework"
 if [ -d "$FW" ] && [ ! -d "$FW/Versions/A" ]; then
   rm -rf "$FW"  # replace an old flat copy
@@ -32,7 +34,7 @@ ln -sfn A "$FW/Versions/Current"
 for item in "Chromium Embedded Framework" Libraries Resources; do
   ln -sfn "Versions/Current/$item" "$FW/$item"
 done
-codesign --force --sign - --timestamp=none "$FW"
+codesign --force --sign "$SIGN" --timestamp=none "$FW"
 
 rm -rf "$FW_DIR"/*Helper*.app
 for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
@@ -49,7 +51,7 @@ for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   plutil -replace CFBundleName -string "$name" "$dst/Contents/Info.plist"
   plutil -replace CFBundleDisplayName -string "$name" "$dst/Contents/Info.plist"
   plutil -replace CFBundleIdentifier -string "$bundle_id" "$dst/Contents/Info.plist"
-  codesign --force --sign - --timestamp=none "$dst"
+  codesign --force --sign "$SIGN" --timestamp=none "$dst"
 done
 # Chromium's third-party license notices, linked from the About window.
 cp "${SRCROOT}/vendor/cef/CREDITS.html" "$APP/Contents/Resources/Chromium Credits.html"

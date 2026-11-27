@@ -75,4 +75,20 @@ public struct AppPaths: Sendable, Equatable {
     public var cefLog: URL {
         root.appendingPathComponent("cef.log")
     }
+
+    /// The folders in `Profiles/` to remove at launch: those of profiles the user deleted
+    /// (`pendingDeletions`, recorded by `BrowserStore.deleteProfile`; Chromium may keep a
+    /// profile's files open until it quits, so they go at the next launch) that have no
+    /// profile row. A folder is never removed just because its profile has no row: after
+    /// the database is reset, every profile but the first has none, and their folders
+    /// still hold the user's logins and cookies.
+    public static func profileFoldersToRemove(
+        pendingDeletions: [String], existingIDs: Set<String>, folderNames: [String]
+    ) -> [String] {
+        let pending = Set(pendingDeletions)
+        return folderNames.filter { name in
+            pending.contains(name) && isValidProfileID(name) && !existingIDs.contains(name)
+        }
+        .sorted()
+    }
 }

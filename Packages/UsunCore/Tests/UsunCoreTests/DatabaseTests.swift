@@ -4,6 +4,17 @@ import XCTest
 final class DatabaseTests: XCTestCase {
     private func memory() throws -> Database { try Database(path: ":memory:") }
 
+    func testChangesCountsRowsTouchedByTheLastStatement() throws {
+        let db = try Database(path: ":memory:")
+        try db.execute("CREATE TABLE t (a INTEGER)")
+        try db.query("INSERT INTO t VALUES (1)")
+        try db.query("INSERT INTO t VALUES (2)")
+        try db.query("UPDATE t SET a = a + 10")
+        XCTAssertEqual(db.changes, 2)
+        try db.query("UPDATE t SET a = 0 WHERE a = 999")
+        XCTAssertEqual(db.changes, 0)
+    }
+
     func testInsertsAndReadsEveryValueType() throws {
         let db = try memory()
         try db.execute("CREATE TABLE t (a INTEGER, b TEXT, c REAL, d TEXT)")

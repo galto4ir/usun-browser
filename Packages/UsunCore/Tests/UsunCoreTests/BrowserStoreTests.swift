@@ -23,8 +23,142 @@ final class BrowserStoreTests: XCTestCase {
         return dir
     }
 
-    func testFreshStoreIsAtSchemaVersion1() throws {
-        XCTAssertEqual(try makeStore().database.userVersion(), 1)
+    func testFreshStoreIsAtSchemaVersion2() throws {
+        XCTAssertEqual(try makeStore().database.userVersion(), 2)
+    }
+
+    private func record(_ id: String, profile: String, _ section: TabSection = .today, _ position: Int = 0) -> TabRecord {
+        let date = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        return TabRecord(id: id, profileID: profile, section: section, position: position,
+                         url: "https://example.com/\(id)", lastActive: date, created: date)
+    }
+
+    private func storeWithTwoProfiles() throws -> BrowserStore {
+        let store = try BrowserStore(database: Database(path: ":memory:"))
+        _ = try store.profilesCreatingDefault()
+        try store.insertProfile(ProfileRecord(id: "p-0000work", name: "Work", icon: "💼", color: "#6aa8ff", position: 1))
+        return store
+    }
+
+    func testUpdateProfileChangesItButKeepsItsTabs() throws {
+        let store = try storeWithTwoProfiles()
+        try store.replaceOpenTabs(profileID: "p-0000work", with: [record("a", profile: "p-0000work")])
+        try store.archive([record("old", profile: "p-0000work")], keepingOpen: [record("a", profile: "p-0000work")],
+                          profileID: "p-0000work")
+
+        try store.updateProfile(ProfileRecord(id: "p-0000work", name: "Job", icon: "🚀", color: "#ff6b6b", position: 1))
+
+        XCTAssertEqual(try store.profiles()[1].name, "Job")
+        XCTAssertEqual(try store.profiles()[1].icon, "🚀")
+        XCTAssertEqual(try store.openTabs(profileID: "p-0000work").map(\.id), ["a"], "UPDATE must not cascade")
+        XCTAssertEqual(try store.archivedTabs(profileID: "p-0000work").map(\.id), ["old"])
+    }
+
+    func testUpdatingAnUnknownProfileThrows() throws {
+        let store = try storeWithTwoProfiles()
+        XCTAssertThrowsError(try store.updateProfile(
+            ProfileRecord(id: "p-nobody00", name: "X", icon: "⚡", color: "#f5a524", position: 9)
+        )) { error in
+            XCTAssertEqual(error as? BrowserStoreError, .noSuchProfile("p-nobody00"))
+        }
+    }
+
+    func testInsertingAnExistingProfileIDThrowsAndKeepsItsTabs() throws {
+        let store = try storeWithTwoProfiles()
+        try store.replaceOpenTabs(profileID: "p-0000work", with: [record("a", profile: "p-0000work")])
+        XCTAssertThrowsError(try store.insertProfile(
+            ProfileRecord(id: "p-0000work", name: "Again", icon: "⚡", color: "#f5a524", position: 2)
+        ))
+        XCTAssertEqual(try store.openTabs(profileID: "p-0000work").map(\.id), ["a"])
+    }
+
+    func testDeleteProfileRemovesItsTabsAndSettingsOnly() throws {
+        let store = try storeWithTwoProfiles()
+        try store.replaceOpenTabs(profileID: "personal", with: [record("mine", profile: "personal")])
+        try store.replaceOpenTabs(profileID: "p-0000work", with: [record("a", profile: "p-0000work")])
+        try store.archive([record("old", profile: "p-0000work")], keepingOpen: [record("a", profile: "p-0000work")],
+                          profileID: "p-0000work")
+        try store.setSetting(SettingKey.selectedTab(profileID: "p-0000work"), to: "a")
+        try store.setSetting(SettingKey.selectedTab(profileID: "personal"), to: "mine")
+        try store.setSetting(SettingKey.currentProfile, to: "p-0000work")
+
+        try store.deleteProfile(id: "p-0000work")
+
+        XCTAssertEqual(try store.profiles().map(\.id), ["personal"])
+        XCTAssertEqual(try store.openTabs(profileID: "p-0000work"), [])
+        XCTAssertEqual(try store.archivedTabs(profileID: "p-0000work"), [])
+        XCTAssertNil(try store.setting(SettingKey.selectedTab(profileID: "p-0000work")))
+        XCTAssertNil(try store.setting(SettingKey.currentProfile))
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["mine"])
+        XCTAssertEqual(try store.setting(SettingKey.selectedTab(profileID: "personal")), "mine")
+    }
+
+    func testDeleteProfileRecordsItForFolderRemoval() throws {
+        let store = try storeWithTwoProfiles()
+        try store.insertProfile(ProfileRecord(id: "p-00000two", name: "Two", icon: "⚡", color: "#f5a524", position: 2))
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+
+        try store.deleteProfile(id: "p-0000work")
+        try store.deleteProfile(id: "p-00000two")
+
+        XCTAssertEqual(try store.pendingProfileDeletions(), ["p-0000work", "p-00000two"])
+    }
+
+    func testDeletingAnUnknownProfileThrowsAndRecordsNothing() throws {
+        let store = try storeWithTwoProfiles()
+        XCTAssertThrowsError(try store.deleteProfile(id: "p-nobody00")) { error in
+            XCTAssertEqual(error as? BrowserStoreError, .noSuchProfile("p-nobody00"))
+        }
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+        XCTAssertEqual(try store.profiles().count, 2)
+    }
+
+    func testAFailedDeleteRecordsNoPendingDeletion() throws {
+        let store = try storeWithTwoProfiles()
+        // Make the settings write fail inside deleteProfile's transaction.
+        try store.database.execute("""
+            CREATE TRIGGER no_tombstones BEFORE INSERT ON settings
+            WHEN NEW.key = '\(SettingKey.pendingProfileDeletions)'
+            BEGIN SELECT RAISE(ABORT, 'refused'); END;
+            """)
+        XCTAssertThrowsError(try store.deleteProfile(id: "p-0000work"))
+        XCTAssertEqual(try store.profiles().map(\.id), ["personal", "p-0000work"], "the delete rolled back")
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+    }
+
+    func testClearingPendingDeletionsKeepsTheOthers() throws {
+        let store = try storeWithTwoProfiles()
+        try store.insertProfile(ProfileRecord(id: "p-00000two", name: "Two", icon: "⚡", color: "#f5a524", position: 2))
+        try store.deleteProfile(id: "p-0000work")
+        try store.deleteProfile(id: "p-00000two")
+
+        try store.clearPendingProfileDeletions(["p-0000work", "p-notthere"])
+        XCTAssertEqual(try store.pendingProfileDeletions(), ["p-00000two"])
+        try store.clearPendingProfileDeletions(["p-00000two"])
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+        XCTAssertNil(try store.setting(SettingKey.pendingProfileDeletions))
+    }
+
+    func testAResetStoreHasNoPendingDeletions() throws {
+        // A reset database knows nothing about deleted profiles, so no folder is removed.
+        let store = try makeStore()
+        XCTAssertEqual(try store.pendingProfileDeletions(), [])
+    }
+
+    func testSchemaV2RecolorsTheDefaultAmberFirstProfileOnly() throws {
+        let db = try Database(path: ":memory:")
+        do {
+            // A Plan 2A database: schema 1, the first profile still in its default amber.
+            let store = try BrowserStore(database: db)
+            _ = try store.profilesCreatingDefault()
+            try store.updateProfile(ProfileRecord(id: "personal", name: "Personal", icon: "⚡", color: "#f5a524", position: 0))
+            try store.insertProfile(ProfileRecord(id: "p-0000work", name: "Work", icon: "💼", color: "#f5a524", position: 1))
+            try db.setUserVersion(1)
+        }
+        let migrated = try BrowserStore(database: db)
+        XCTAssertEqual(try db.userVersion(), 2)
+        XCTAssertEqual(try migrated.profiles().map(\.color), ["#00c2ff", "#f5a524"],
+                       "only the untouched first profile is recolored; other profiles keep their color")
     }
 
     func testDefaultProfileIsCreatedOnlyOnce() throws {

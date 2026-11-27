@@ -1,9 +1,11 @@
 #import "UBEngine+Internal.h"
+#import "UBDevToolsClient.h"
 #import "UBTab+Internal.h"
 
 #include <crt_externs.h>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "include/cef_app.h"
 #include "include/cef_version.h"
@@ -13,6 +15,9 @@ namespace {
 
 std::unique_ptr<CefScopedLibraryLoader> g_library_loader;
 NSMutableSet<UBTab*>* g_open_tabs;  // strong: a tab stays alive until CEF says it closed
+// DevTools browsers are not tabs, but quitting must wait for them too: CefShutdown with a
+// browser still open hangs or crashes.
+std::vector<CefRefPtr<UBDevToolsClient>> g_open_devtools;
 BOOL g_quitting = NO;
 BOOL g_quit_loop_called = NO;
 
@@ -23,6 +28,10 @@ constexpr int64_t kQuitWatchdogSeconds = 3;
 constexpr char kDisabledFeatures[] =
     "MediaRouter,DialMediaRouteProvider,PrivacySandboxAdsAPIs,"
     "OptimizationHints,InterestFeedContentSuggestions";
+
+bool AllBrowsersClosed() {
+  return g_open_tabs.count == 0 && g_open_devtools.empty();
+}
 
 void QuitMessageLoopOnce() {
   if (g_quit_loop_called) {
@@ -149,10 +158,12 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     return;
   }
   g_quitting = YES;
-  if (g_open_tabs.count == 0) {
+  if (AllBrowsersClosed()) {
     QuitMessageLoopOnce();
     return;
   }
+  // Closing a tab closes its DevTools too (UBTab -close); a DevTools browser created
+  // after its tab closed closes itself (UBDevToolsClient::OnAfterCreated).
   for (UBTab* tab in [g_open_tabs allObjects]) {
     [tab close];
   }
@@ -166,8 +177,10 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
                    for (UBTab* tab in g_open_tabs) {
                      [stuck addObject:tab.url];
                    }
-                   NSLog(@"Usun: %lu tab(s) did not close in time, quitting anyway: %@",
-                         (unsigned long)stuck.count, stuck);
+                   NSLog(@"Usun: %lu tab(s) and %lu DevTools browser(s) did not close in "
+                         @"time, quitting anyway: %@",
+                         (unsigned long)stuck.count, (unsigned long)g_open_devtools.size(),
+                         stuck);
                    QuitMessageLoopOnce();
                  });
 }
@@ -183,6 +196,10 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     [tab releaseEngineObjects];
   }
   [g_open_tabs removeAllObjects];
+  for (const auto& client : g_open_devtools) {
+    client->ReleaseEngineObjects();
+  }
+  g_open_devtools.clear();
   CefShutdown();
   g_open_tabs = nil;
   g_library_loader.reset();
@@ -197,7 +214,26 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 
 + (void)tabDidClose:(UBTab*)tab {
   [g_open_tabs removeObject:tab];
-  if (g_quitting && g_open_tabs.count == 0) {
+  if (g_quitting && AllBrowsersClosed()) {
+    QuitMessageLoopOnce();
+  }
+}
+
++ (void)devToolsDidOpen:(UBDevToolsClient*)client {
+  for (const auto& open : g_open_devtools) {
+    if (open.get() == client) {
+      return;  // already registered
+    }
+  }
+  g_open_devtools.emplace_back(client);
+}
+
++ (void)devToolsDidClose:(UBDevToolsClient*)client {
+  // Keep the client alive until it has left the vector: this may be its last reference.
+  CefRefPtr<UBDevToolsClient> keep(client);
+  std::erase_if(g_open_devtools,
+                [client](const CefRefPtr<UBDevToolsClient>& open) { return open.get() == client; });
+  if (g_quitting && AllBrowsersClosed()) {
     QuitMessageLoopOnce();
   }
 }

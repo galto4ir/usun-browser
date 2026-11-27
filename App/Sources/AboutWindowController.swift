@@ -78,7 +78,7 @@ private struct AboutView: View {
                     .frame(width: 84, height: 84)
 
                 Text("Usun Browser")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(Theme.display(14, .bold))
                     .foregroundColor(foreground)
                     .padding(.top, 14)
                     .padding(.bottom, 10)
@@ -95,7 +95,7 @@ private struct AboutView: View {
                 line(linked([("galto4ir.dev", URL(string: "https://galto4ir.dev"))]))
 
                 Text("Named after my daughter, Usun.")
-                    .font(.system(size: 11.5).italic())
+                    .font(Theme.ui(11.5).italic())
                     .foregroundColor(secondary)
                     .opacity(0.6)
                     .padding(.top, 10)
@@ -132,7 +132,7 @@ private struct AboutView: View {
 
     private func line(_ text: AttributedString) -> some View {
         Text(text)
-            .font(.system(size: 13))
+            .font(Theme.ui(13))
             .foregroundColor(secondary)
             .multilineTextAlignment(.center)
             .lineSpacing(4)

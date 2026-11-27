@@ -5,8 +5,11 @@
 #include "include/cef_parser.h"
 
 namespace {
-/// Only web pages (and a blank page) may be opened from a popup request.
-bool IsAllowedPopupURL(const CefString& url) {
+/// The context menu's "Inspect" item (user ids must be in MENU_ID_USER_FIRST…LAST).
+constexpr int kCommandInspect = MENU_ID_USER_FIRST;
+}  // namespace
+
+bool UBIsAllowedPopupURL(const CefString& url) {
   if (url == "about:blank") {
     return true;
   }
@@ -17,13 +20,12 @@ bool IsAllowedPopupURL(const CefString& url) {
   const std::string scheme = CefString(&parts.scheme).ToString();  // lower case
   return scheme == "http" || scheme == "https";
 }
-}  // namespace
 
 bool UBTabClient::RequestNewTab(CefRefPtr<CefBrowser> browser,
                                 const CefString& target_url,
                                 WindowOpenDisposition target_disposition,
                                 bool user_gesture) {
-  if (!user_gesture || target_url.empty() || !IsAllowedPopupURL(target_url) ||
+  if (!user_gesture || target_url.empty() || !UBIsAllowedPopupURL(target_url) ||
       !IsOwnBrowser(browser)) {
     return false;
   }
@@ -35,6 +37,51 @@ bool UBTabClient::RequestNewTab(CefRefPtr<CefBrowser> browser,
     [tab popupRequestedWithURL:url background:background];
   });
   return true;
+}
+
+void UBTabClient::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
+                                      CefRefPtr<CefFrame> frame,
+                                      CefRefPtr<CefContextMenuParams> params,
+                                      CefRefPtr<CefMenuModel> model) {
+  if (!IsOwnBrowser(browser)) {
+    return;
+  }
+  // Keep Chromium's own items; Inspect goes last, as in Chrome.
+  if (model->GetCount() > 0) {
+    model->AddSeparator();
+  }
+  model->AddItem(kCommandInspect, "Inspect");
+}
+
+bool UBTabClient::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
+                                       CefRefPtr<CefFrame> frame,
+                                       CefRefPtr<CefContextMenuParams> params,
+                                       int command_id,
+                                       EventFlags event_flags) {
+  if (!IsOwnBrowser(browser)) {
+    return false;
+  }
+  UBTab* tab = tab_;
+  switch (command_id) {
+    case kCommandInspect: {
+      // The click point, in the browser view's coordinates (what DOM.getNodeForLocation expects).
+      const NSPoint point = NSMakePoint(params->GetXCoord(), params->GetYCoord());
+      dispatch_async(dispatch_get_main_queue(), ^{
+        [tab inspectElementAtPoint:point];
+      });
+      return true;
+    }
+    case MENU_ID_VIEW_SOURCE: {
+      // Chromium's own View Source opens a popup, which the popup rule cancels: open
+      // it as a new tab instead, the same way as View > Developer > View Source.
+      dispatch_async(dispatch_get_main_queue(), ^{
+        [tab viewSourceRequested];
+      });
+      return true;
+    }
+    default:
+      return false;
+  }
 }
 
 bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
