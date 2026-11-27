@@ -59,6 +59,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         DevToolsSettings.shared.load(from: opened.store)
         SearchSettings.shared.load(from: opened.store)
+        do {
+            try opened.store.history.prune(before: Date().addingTimeInterval(-HistoryStore.retention))
+        } catch {
+            NSLog("Usun: could not prune the history: %@", "\(error)")
+        }
         // Folders of profiles deleted last time (Chromium had them open then).
         profiles.removeDeletedProfileFolders()
         profileManager = profiles

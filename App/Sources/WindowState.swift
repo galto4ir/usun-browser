@@ -8,6 +8,9 @@ import UsunCore
 final class WindowState: ObservableObject {
     let profileRecord: ProfileRecord
     let profile: UBProfileContext
+    /// The profile's history and bookmarks (every window has them, extra windows too).
+    let history: HistoryStore?
+    let bookmarks: BookmarkStore?
     var resolver: AddressResolver { SearchSettings.shared.resolver }
     private let store: BrowserStore?
     private let now: () -> Date
@@ -43,6 +46,8 @@ final class WindowState: ObservableObject {
         profileRecord: ProfileRecord,
         profile: UBProfileContext,
         store: BrowserStore?,
+        history: HistoryStore? = nil,
+        bookmarks: BookmarkStore? = nil,
         restoredTabs: [TabRecord] = [],
         selectedID: String? = nil,
         now: @escaping () -> Date = Date.init
@@ -50,6 +55,8 @@ final class WindowState: ObservableObject {
         self.profileRecord = profileRecord
         self.profile = profile
         self.store = store
+        self.history = history
+        self.bookmarks = bookmarks
         self.now = now
         let list = TabList(restoredTabs)
         self.list = list
@@ -216,6 +223,39 @@ final class WindowState: ObservableObject {
         models[id]?.update { $0.customTitle = trimmed.isEmpty ? nil : trimmed }
     }
 
+    // MARK: History and bookmarks
+
+    /// Whether the tab's page is bookmarked in this profile.
+    func isBookmarked(_ id: String) -> Bool {
+        guard let bookmarks, let url = models[id]?.url else { return false }
+        return (try? bookmarks.isBookmarked(profileID: profileRecord.id, url: url)) ?? false
+    }
+
+    /// ⇧⌘B: bookmarks the tab's page, or removes its bookmark (web and file pages only).
+    func toggleBookmark(_ id: String) {
+        guard let bookmarks, let model = models[id], HistoryStore.isRecorded(model.url) else { return }
+        do {
+            if try bookmarks.isBookmarked(profileID: profileRecord.id, url: model.url) {
+                try bookmarks.remove(profileID: profileRecord.id, url: model.url)
+            } else {
+                try bookmarks.add(BookmarkRecord(
+                    profileID: profileRecord.id, url: model.url, title: model.displayTitle, created: now()
+                ))
+            }
+        } catch {
+            NSLog("Usun: could not change the bookmark: %@", "\(error)")
+        }
+    }
+
+    /// History › Clear History… (after the window asked): forgets this profile's history.
+    func clearHistory() {
+        do {
+            try history?.clear(profileID: profileRecord.id)
+        } catch {
+            NSLog("Usun: could not clear the history: %@", "\(error)")
+        }
+    }
+
     // MARK: Saving and archiving
 
     /// Writes the tabs and selection now (on quit, on window close, or 1 s after a change).
@@ -336,6 +376,25 @@ final class WindowState: ObservableObject {
         }
         model.onWantsViewSource = { [weak self] model in
             self?.viewSource(of: model.id)
+        }
+        model.onPageChange = { [weak self] model, isNewPage in
+            self?.recordHistory(model, isNewPage: isNewPage)
+        }
+    }
+
+    /// A tab showed a page: a new page is a visit (its title isn't known yet: CEF still
+    /// reports the previous page's for a moment); once the page has loaded, its title.
+    private func recordHistory(_ model: TabViewModel, isNewPage: Bool) {
+        guard let history, !isShuttingDown, let tab = model.tab else { return }
+        do {
+            if isNewPage {
+                try history.recordVisit(profileID: profileRecord.id, url: tab.url, title: "", at: now())
+            }
+            if !tab.isLoading {
+                try history.updateTitle(profileID: profileRecord.id, url: tab.url, title: tab.title)
+            }
+        } catch {
+            NSLog("Usun: could not save history: %@", "\(error)")
         }
     }
 

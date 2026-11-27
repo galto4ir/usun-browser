@@ -3,7 +3,7 @@ import UsunCore
 
 /// The menu bar. Shortcuts follow Usun Terminal where they overlap (⌘T, ⌘W, ⌘1–9,
 /// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌘⇧N, ⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
-/// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T, ⌥⌘I, ⌥⌘U, ⌘⇧D).
+/// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T, ⌥⌘I, ⌥⌘U, ⌘⇧D, ⇧⌘B).
 enum MainMenu {
     static func make() -> NSMenu {
         let main = NSMenu()
@@ -74,6 +74,12 @@ enum MainMenu {
         let developerItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
         developerItem.submenu = developer
         view.addItem(developerItem)
+
+        let history = submenu(in: main, title: "History")
+        history.addItem(item("Clear History…", #selector(BrowserWindowController.usunClearHistory(_:)), ""))
+
+        let bookmarks = submenu(in: main, title: "Bookmarks")
+        bookmarks.addItem(item("Bookmark This Page", #selector(BrowserWindowController.usunToggleBookmark(_:)), "b", [.command, .shift]))
 
         let tab = submenu(in: main, title: "Tab")
         tab.addItem(item("Select Next Tab", #selector(BrowserWindowController.usunNextTab(_:)), "}"))

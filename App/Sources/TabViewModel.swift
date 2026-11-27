@@ -23,6 +23,11 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     var onWantsNewTab: ((TabViewModel, URL, Bool) -> Void)?
     /// The page's context menu asked for View Source.
     var onWantsViewSource: ((TabViewModel) -> Void)?
+    /// The tab's state changed: the Bool is true when it shows a different page from the
+    /// last one reported (a visit, for the history).
+    var onPageChange: ((TabViewModel, Bool) -> Void)?
+    /// The last page reported as a visit.
+    private var visitedURL = ""
 
     init(record: TabRecord) {
         id = record.id
@@ -70,6 +75,9 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         if canGoForward != tab.canGoForward { canGoForward = tab.canGoForward }
         if favicon !== tab.favicon { favicon = tab.favicon }
         if isCrashed != tab.isCrashed { isCrashed = tab.isCrashed }
+        let isNewPage = !tab.url.isEmpty && tab.url != visitedURL
+        if isNewPage { visitedURL = tab.url }
+        onPageChange?(self, isNewPage)
     }
 
     func tabDidClose(_ tab: UBTab) {

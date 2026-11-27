@@ -132,7 +132,8 @@ final class WindowSession: ObservableObject {
             return nil
         }
         guard isSaved else {
-            return WindowState(profileRecord: record, profile: context, store: nil)
+            return WindowState(profileRecord: record, profile: context, store: nil,
+                               history: profiles.store.history, bookmarks: profiles.store.bookmarks)
         }
         let store = profiles.store
         do {
@@ -141,6 +142,7 @@ final class WindowSession: ObservableObject {
             let selected = (try? store.setting(SettingKey.selectedTab(profileID: profileID))) ?? nil
             return WindowState(
                 profileRecord: record, profile: context, store: store,
+                history: profiles.store.history, bookmarks: profiles.store.bookmarks,
                 restoredTabs: restored, selectedID: selected
             )
         } catch {
@@ -150,7 +152,8 @@ final class WindowSession: ObservableObject {
                 "The saved tabs of “\(record.name)” could not be read; they are left untouched",
                 "Tabs you open in this profile won't be saved.\n\(error)"
             )
-            return WindowState(profileRecord: record, profile: context, store: nil)
+            return WindowState(profileRecord: record, profile: context, store: nil,
+                               history: profiles.store.history, bookmarks: profiles.store.bookmarks)
         }
     }
 }

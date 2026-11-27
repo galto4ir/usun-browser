@@ -325,6 +325,32 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if let id = state.selectedID { state.viewSource(of: id) }
     }
 
+    /// ⇧⌘B: bookmarks the selected page, or removes its bookmark.
+    @objc func usunToggleBookmark(_ sender: Any?) {
+        if let id = state.selectedID { state.toggleBookmark(id) }
+    }
+
+    /// History › Clear History…: asks, then forgets the shown profile's history.
+    @objc func usunClearHistory(_ sender: Any?) {
+        confirmClearHistory()
+    }
+
+    func confirmClearHistory() {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Clear the history of “\(session.currentProfile.name)”?"
+        alert.informativeText = "The pages you visited in this profile will no longer be suggested. "
+            + "Open and archived tabs, bookmarks and site data stay."
+        let clear = alert.addButton(withTitle: "Clear History")
+        clear.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        let state = self.state
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { state.clearHistory() }
+        }
+    }
+
     @objc func usunSelectTabNumber(_ sender: NSMenuItem) {
         state.selectTab(number: sender.tag)
     }
@@ -390,6 +416,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return session.profiles.profiles.count > 1
         case #selector(usunSelectProfileNumber(_:)):
             return item.tag <= session.profiles.profiles.count
+        case #selector(usunToggleBookmark(_:)):
+            item.title = state.selectedID.map(state.isBookmarked) == true ? "Remove Bookmark" : "Bookmark This Page"
+            return tab.map { HistoryStore.isRecorded($0.url) } ?? false
+        case #selector(usunClearHistory(_:)):
+            return window?.attachedSheet == nil
         default:
             return true
         }
