@@ -17,8 +17,6 @@ final class WindowState: ObservableObject {
 
     @Published private(set) var list: TabList
     @Published private(set) var selectedID: String?
-    /// Incremented to ask the sidebar to focus the address field (⌘T, ⌘L).
-    @Published private(set) var addressFocusRequest = 0
     @Published var sidebarVisible = true
 
     private(set) var models: [String: TabViewModel] = [:]
@@ -115,16 +113,18 @@ final class WindowState: ObservableObject {
         return newTab(url: url, after: id)
     }
 
-    /// ⌘T: a blank tab with the address field focused.
-    func newTabForTyping() {
-        guard newTab() != nil else { return }
-        focusAddressField()
+    /// The window opens its command bar (⌘T, ⌘L, a click on the address, a new profile).
+    var onCommandBarRequest: ((CommandBarMode) -> Void)?
+
+    func requestCommandBar(_ mode: CommandBarMode) {
+        guard !isShuttingDown else { return }
+        onCommandBarRequest?(mode)
     }
 
-    /// Focuses the address field, showing the sidebar if it is hidden.
-    func focusAddressField() {
-        sidebarVisible = true
-        addressFocusRequest += 1
+    /// A profile with no tabs: one blank tab, with the command bar open on it.
+    func newTabForTyping() {
+        guard newTab() != nil else { return }
+        requestCommandBar(.editCurrent)
     }
 
     func select(_ id: String) {
@@ -176,6 +176,35 @@ final class WindowState: ObservableObject {
         list.add(record)
         select(model.id)
         scheduleSave()
+    }
+
+    /// The command bar's Archive Tab: archives the tab now (as idle archiving does).
+    func archiveTab(_ id: String) {
+        guard !isShuttingDown, list.contains(id: id) else { return }
+        archive([id])
+    }
+
+    /// An archived tab chosen in the command bar: a new Today tab with its URL and names,
+    /// selected. The main window takes it out of the archive and saves at once; an extra
+    /// window (nothing saved) leaves the archive as it is.
+    func reopenArchived(_ record: TabRecord) {
+        guard !isShuttingDown, record.profileID == profileRecord.id else { return }
+        if let store {
+            do {
+                try store.removeArchivedTab(id: record.id, profileID: profileRecord.id)
+            } catch {
+                NSLog("Usun: could not take a tab out of the archive: %@", "\(error)")
+                return
+            }
+        }
+        var reopened = record
+        reopened.id = TabRecord.newID()
+        reopened.lastActive = now()
+        let model = TabViewModel(record: reopened)
+        register(model)
+        list.add(reopened)
+        select(model.id)
+        saveNow()
     }
 
     func selectTab(number: Int) {

@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UsunCore
 
-/// A profile's sidebar inside the panel: its title row, the address field, Pinned and
+/// A profile's sidebar inside the panel: its title row, the address pill, Pinned and
 /// Today tabs, New Tab.
 struct SidebarView: View {
     @ObservedObject var state: WindowState
@@ -10,8 +10,6 @@ struct SidebarView: View {
     let profile: ProfileRecord
     let onEditProfile: () -> Void
 
-    @State private var address = ""
-    @FocusState private var addressFocused: Bool
     @State private var renamingID: String?
     @Namespace private var selectionPill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,23 +28,7 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 10) {
             ProfileTitleRow(profile: profile, onEdit: onEditProfile)
 
-            TextField("Search or enter address", text: $address)
-                .textFieldStyle(.plain)
-                .font(Theme.ui(13))
-                .foregroundColor(Theme.foreground)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.white.opacity(addressFocused ? 0.10 : 0.06))
-                )
-                .focused($addressFocused)
-                .excludedFromProfileSwipe()  // it scrolls its text sideways
-                .onSubmit(submitAddress)
-                .onExitCommand {
-                    syncAddress()
-                    addressFocused = false
-                }
+            AddressPill(url: selected?.url ?? "") { state.requestCommandBar(.editCurrent) }
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 2) {
@@ -58,7 +40,7 @@ struct SidebarView: View {
                     ForEach(state.list.today) { record in
                         row(record)
                     }
-                    NewTabRow { state.newTabForTyping() }
+                    NewTabRow { state.requestCommandBar(.newTab) }
                         .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: nil, section: .today))
                 }
                 // The selection pill glides to the new row; rows open, close and move.
@@ -70,18 +52,6 @@ struct SidebarView: View {
         .padding(.top, 10)
         .padding(.bottom, 4)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear {
-            syncAddress()
-            if state.selected?.url == "about:blank" { addressFocused = true }
-        }
-        .onChange(of: state.selectedID) { syncAddress() }
-        .onChange(of: selected?.url) {
-            if !addressFocused { syncAddress() }
-        }
-        .onChange(of: addressFocused) {
-            if !addressFocused { syncAddress() }
-        }
-        .onChange(of: state.addressFocusRequest) { addressFocused = true }
     }
 
     @ViewBuilder
@@ -105,24 +75,6 @@ struct SidebarView: View {
             .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: record.id, section: record.section))
             .transition(rowTransition)
         }
-    }
-
-    /// Shows the selected tab's address (blank for a new tab, so the placeholder shows).
-    private func syncAddress() {
-        let url = selected?.url ?? ""
-        address = url == "about:blank" ? "" : url
-    }
-
-    private func submitAddress() {
-        guard let url = state.resolver.resolve(address) else { return }
-        if let tab = selected?.tab, !tab.isClosed {
-            tab.loadURL(url.absoluteString)
-        } else {
-            state.newTab(url: url)
-        }
-        addressFocused = false
-        // After SwiftUI has let go of the text field, hand the keyboard to the page.
-        DispatchQueue.main.async { state.selected?.tab?.focusPage() }
     }
 }
 
@@ -214,6 +166,40 @@ struct ProfileTitleRow: View {
             .onHover { hovering = $0 }
         }
         .padding(.horizontal, 6)
+    }
+}
+
+/// The selected tab's address as people read it (no https://, no www.), or the
+/// placeholder for a new tab. Clicking it opens the command bar to edit it (⌘L), as in Arc.
+struct AddressPill: View {
+    let url: String
+    let onEdit: () -> Void
+
+    @State private var hovering = false
+
+    private var isBlank: Bool { url.isEmpty || url == "about:blank" }
+
+    var body: some View {
+        Button(action: onEdit) {
+            HStack(spacing: 0) {
+                Text(isBlank ? "Search or enter address" : CommandBarRanker.displayURL(url))
+                    .font(Theme.ui(13))
+                    .foregroundColor(isBlank ? Theme.muted : Theme.foreground)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.white.opacity(hovering ? 0.10 : 0.06))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isBlank ? "Search or enter address (⌘L)" : "\(url) (⌘L to edit)")
+        .onHover { hovering = $0 }
     }
 }
 
