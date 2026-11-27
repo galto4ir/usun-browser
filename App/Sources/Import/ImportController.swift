@@ -117,6 +117,8 @@ final class ImportController {
         progress: @escaping (String) -> Void, completion: @escaping (ImportSummary) -> Void
     ) {
         let root = applicationSupport
+        // Copies left by an import that was killed (only one import runs at a time).
+        ImportFiles.removeStaleCopies()
         DispatchQueue.global(qos: .userInitiated).async {
             // 1. The cookie keys: one Keychain question per browser, asked here so the
             // window keeps drawing while macOS shows its prompt.

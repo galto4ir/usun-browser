@@ -121,3 +121,23 @@ final class ImportFilesTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["Profile", "RealCookies"])
     }
 }
+
+extension ImportFilesTests {
+    // MARK: Stale copies
+
+    func testRemoveStaleCopiesDeletesOnlyImportFolders() throws {
+        let files = FileManager.default
+        let stale = folder.appendingPathComponent("usun-import-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: stale, withIntermediateDirectories: true)
+        try Data("copy".utf8).write(to: stale.appendingPathComponent("Cookies"))
+        let other = folder.appendingPathComponent("someone-else", isDirectory: true)
+        try files.createDirectory(at: other, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: folder.appendingPathComponent("usun-import-notes.txt"))
+
+        ImportFiles.removeStaleCopies(in: folder)
+
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: folder.path).sorted(), ["someone-else", "usun-import-notes.txt"])
+        // A temporary folder that doesn't exist is fine.
+        ImportFiles.removeStaleCopies(in: folder.appendingPathComponent("missing"))
+    }
+}

@@ -66,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } catch {
             NSLog("Usun: could not prune the history: %@", "\(error)")
         }
+        // Copies of another browser's files left by an import that was killed.
+        ImportFiles.removeStaleCopies()
         // Folders of profiles deleted last time (Chromium had them open then).
         profiles.removeDeletedProfileFolders()
         profileManager = profiles

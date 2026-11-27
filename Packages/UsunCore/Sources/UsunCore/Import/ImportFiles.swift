@@ -37,6 +37,21 @@ public enum ImportFiles {
         return try body(copy)
     }
 
+    /// Deletes the "usun-import-*" folders of copies left in `temporaryDirectory` (by an
+    /// import that was killed before it could clean up). Called at launch and before each
+    /// import; nothing else in the folder is touched, and errors are ignored.
+    public static func removeStaleCopies(in temporaryDirectory: URL = FileManager.default.temporaryDirectory) {
+        let files = FileManager.default
+        guard let names = try? files.contentsOfDirectory(atPath: temporaryDirectory.path) else { return }
+        for name in names where name.hasPrefix(copyFolderPrefix) {
+            let item = temporaryDirectory.appendingPathComponent(name)
+            guard (try? files.attributesOfItem(atPath: item.path)[.type] as? FileAttributeType) == .typeDirectory else {
+                continue
+            }
+            try? files.removeItem(at: item)
+        }
+    }
+
     /// Copies the plain file `source` to `copy` and checks that the copy is a plain file
     /// too (were `source` swapped for a link meanwhile, the copy would be that link).
     private static func copyRegularFile(at source: URL, to copy: URL) throws {
