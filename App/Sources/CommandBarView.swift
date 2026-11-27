@@ -8,13 +8,15 @@ struct CommandBarView: View {
     @ObservedObject var model: CommandBarModel
     @FocusState private var focused: Bool
 
-    static let width: CGFloat = 640
-    static let fieldHeight: CGFloat = 52
-    static let rowHeight: CGFloat = 40
+    static let width: CGFloat = 720
+    static let fieldHeight: CGFloat = 60
+    static let rowHeight: CGFloat = 46
     static let rowSpacing: CGFloat = 2
     static let listPadding: CGFloat = 6
     static let visibleRows = 8
-    static let radius: CGFloat = 14
+    static let radius: CGFloat = 16
+    /// The bar is placed so that a list this long sits in the middle of the window.
+    static let centeredRows = 5
 
     static func listHeight(rows: Int) -> CGFloat {
         let shown = CGFloat(min(rows, visibleRows))
@@ -32,9 +34,9 @@ struct CommandBarView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(Theme.muted)
-                TextField("Search or enter address", text: $model.query)
+                TextField("Search or Enter URL…", text: $model.query)
                     .textFieldStyle(.plain)
-                    .font(Theme.ui(17))
+                    .font(Theme.ui(20))
                     .foregroundColor(Theme.foreground)
                     .focused($focused)
                     .onSubmit { model.chooseSelected() }
@@ -89,10 +91,12 @@ private struct CommandBarRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            icon.frame(width: 18, height: 18)
+            icon
+                .frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.08)))
             VStack(alignment: .leading, spacing: 1) {
                 Text(label.title)
-                    .font(Theme.ui(13, .medium))
+                    .font(Theme.ui(14, .medium))
                     .foregroundColor(Theme.foreground)
                     .lineLimit(1)
                 if !label.subtitle.isEmpty {
@@ -106,15 +110,26 @@ private struct CommandBarRow: View {
             Spacer(minLength: 8)
             if !label.badge.isEmpty {
                 Text(label.badge)
-                    .font(Theme.ui(11, .medium))
-                    .foregroundColor(Theme.muted)
+                    .font(Theme.ui(12, .medium))
+                    .foregroundColor(isSelected ? Theme.foreground : Theme.muted)
+                if label.badge == "Switch to Tab" {
+                    // The arrow chip of a row that jumps to an open tab.
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(isSelected ? Theme.background : Theme.muted)
+                        .frame(width: 24, height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isSelected ? Color.white : Color.white.opacity(0.08))
+                        )
+                }
             }
         }
         .padding(.horizontal, 10)
         .frame(height: CommandBarView.rowHeight)
         .background(
             RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
-                .fill(isSelected ? Theme.selectionFill : Color.clear)
+                .fill(isSelected ? Theme.cosmicViolet.opacity(0.30) : Color.clear)
         )
         .contentShape(Rectangle())
     }
