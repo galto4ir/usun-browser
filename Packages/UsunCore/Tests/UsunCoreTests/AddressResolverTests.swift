@@ -198,9 +198,17 @@ final class AddressResolverTests: XCTestCase {
         XCTAssertEqual(resolver.resolve("a:p@ss@example.com")?.host, "example.com")
     }
 
-    func testCredentialsWithoutAValidHostAreASearch() {
-        XCTAssertEqual(searchQuery(resolver.resolve("user:pass@node.js")), "user:pass@node.js")
-        XCTAssertEqual(searchQuery(resolver.resolve("user:pass@")), "user:pass@")
+    func testCredentialsWithoutAValidHostAreNeverSearched() {
+        // A password must never reach a search engine: no URL at all.
+        XCTAssertNil(resolver.resolve("user:pass@node.js"))
+        XCTAssertNil(resolver.resolve("user:pass@"))
+        XCTAssertNil(resolver.resolve("admin:hunter2@nowhere"))
+        XCTAssertNil(resolver.resolve("https://user:pw@"))
+        XCTAssertNil(resolver.resolve("http://admin:pw@ /x"))
+        XCTAssertFalse(resolver.isAddress("user:pass@node.js"))
+        // Ordinary text with a colon and an @ further on is still a search.
+        XCTAssertEqual(searchQuery(resolver.resolve("time: 10 @ home")), "time: 10 @ home")
+        XCTAssertEqual(searchQuery(resolver.resolve("user@example.com")), "user@example.com")
     }
 
     func testIsAddress() {

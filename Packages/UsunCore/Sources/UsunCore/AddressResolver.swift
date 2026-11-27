@@ -32,7 +32,22 @@ public struct AddressResolver: Sendable {
     public func resolve(_ raw: String) -> URL? {
         let input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return nil }
-        return Self.address(input) ?? searchEngine.searchURL(for: input)
+        if let url = Self.address(input) { return url }
+        // "user:password@something" that isn't a valid address: never send it to a search
+        // engine, where the password would leave the Mac.
+        return Self.looksLikeCredentials(input) ? nil : searchEngine.searchURL(for: input)
+    }
+
+    /// Input whose host part (after any "scheme://", before the first "/") starts with
+    /// "name:secret@" (no spaces in name:secret).
+    static func looksLikeCredentials(_ input: String) -> Bool {
+        let afterScheme = input.range(of: "://").map { input[$0.upperBound...] } ?? input[...]
+        let head = afterScheme.prefix { $0 != "/" }
+        guard let at = head.lastIndex(of: "@") else { return false }
+        let userinfo = head[..<at]
+        guard !userinfo.contains(where: \.isWhitespace) else { return false }
+        guard let colon = userinfo.firstIndex(of: ":") else { return false }
+        return colon != userinfo.startIndex
     }
 
     /// True when `raw` loads as an address rather than a web search.
