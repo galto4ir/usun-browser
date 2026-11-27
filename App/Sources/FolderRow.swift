@@ -2,8 +2,9 @@ import SwiftUI
 import UsunCore
 
 /// One row of the Pinned section as the sidebar shows it: the tree flattened, with each
-/// row's depth. The children of a closed folder are left out; an open folder with
-/// nothing in it gets an "Empty" line.
+/// row's depth. The children of a closed folder are left out, except the selected tab
+/// (at any depth inside it), which stays at its own depth so it never disappears; an open
+/// folder with nothing in it gets an "Empty" line.
 enum PinnedRow: Identifiable, Equatable {
     case tab(TabRecord, depth: Int)
     case folder(FolderRecord, depth: Int)
@@ -17,18 +18,40 @@ enum PinnedRow: Identifiable, Equatable {
         }
     }
 
-    /// The rows of `nodes` (TabList.pinnedTree), depth-first.
-    static func rows(_ nodes: [PinnedNode], depth: Int = 0) -> [PinnedRow] {
+    /// The rows of `nodes` (TabList.pinnedTree), depth-first. `selectedID`: the selected
+    /// tab, shown even inside a closed folder.
+    static func rows(_ nodes: [PinnedNode], selectedID: String? = nil, depth: Int = 0) -> [PinnedRow] {
         nodes.flatMap { node -> [PinnedRow] in
             switch node {
             case .tab(let tab):
                 return [.tab(tab, depth: depth)]
             case .folder(let folder, let children):
-                guard folder.isOpen else { return [.folder(folder, depth: depth)] }
-                let inside = children.isEmpty ? [.empty(folderID: folder.id, depth: depth + 1)] : rows(children, depth: depth + 1)
+                guard folder.isOpen else {
+                    return [.folder(folder, depth: depth)] + selectedRow(children, selectedID, depth: depth + 1)
+                }
+                let inside = children.isEmpty
+                    ? [.empty(folderID: folder.id, depth: depth + 1)]
+                    : rows(children, selectedID: selectedID, depth: depth + 1)
                 return [.folder(folder, depth: depth)] + inside
             }
         }
+    }
+
+    /// The row of the tab `id` if it is somewhere in `nodes` (a closed folder's children).
+    private static func selectedRow(_ nodes: [PinnedNode], _ id: String?, depth: Int) -> [PinnedRow] {
+        guard let id else { return [] }
+        for node in nodes {
+            switch node {
+            case .tab(let tab) where tab.id == id:
+                return [.tab(tab, depth: depth)]
+            case .folder(_, let children):
+                let row = selectedRow(children, id, depth: depth + 1)
+                if !row.isEmpty { return row }
+            case .tab:
+                continue
+            }
+        }
+        return []
     }
 
     /// How far a row at `depth` is indented.

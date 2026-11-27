@@ -37,7 +37,7 @@ struct SidebarPeek: View {
                         .padding(.bottom, 8)
                 }
                 ProfileLabelRow(profile: snapshot.profile)
-                ForEach(PinnedRow.rows(snapshot.pinnedTree)) { pinned in
+                ForEach(PinnedRow.rows(snapshot.pinnedTree, selectedID: snapshot.selectedID)) { pinned in
                     switch pinned {
                     case .tab(let record, let depth): row(record).padding(.leading, PinnedRow.indent(depth))
                     case .folder(let folder, let depth): FolderRow(folder: folder, depth: depth)

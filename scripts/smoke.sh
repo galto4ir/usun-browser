@@ -6,8 +6,9 @@
 #   popup    popup.html's popups are cancelled and don't take over the tab
 #   session  tabs are saved on quit and restored on the next launch (lazily): a favorite, a
 #             folder (closed) holding a nested folder and a tab, and a Today tab; a tab archived
-#             right after the folders were made goes to the archive; ⌘1–9 go favorites, Pinned
-#             depth-first (closed folders too), then Today
+#             right after the folders were made goes to the archive; the selected tab stays in
+#             the sidebar inside a closed folder; ⌘1–9 go favorites, Pinned depth-first (closed
+#             folders too), then Today
 #   profiles  a cookie set in profile 1 stays there (not in a new profile 2), survives a
 #             relaunch, and the main window comes back on profile 2 with its tab; there the
 #             theme editor's model makes it dark (the window follows at once, the store only

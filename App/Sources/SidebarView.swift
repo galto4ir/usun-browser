@@ -26,7 +26,7 @@ struct SidebarView: View {
     }
 
     var body: some View {
-        let pinnedRows = PinnedRow.rows(state.list.pinnedTree)
+        let pinnedRows = PinnedRow.rows(state.list.pinnedTree, selectedID: state.selectedID)
         VStack(alignment: .leading, spacing: 10) {
             AddressPill(url: selected?.url ?? "", blockedCount: selected?.blockedCount ?? 0) { state.requestCommandBar(.editCurrent) }
 

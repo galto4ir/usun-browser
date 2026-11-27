@@ -93,6 +93,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   saved site icons (the icons of the window's open tabs are saved again), and at launch,
   after old history is pruned, icons of sites in neither the history nor an open tab are
   removed.
+- The selected tab never disappears into a closed folder: it stays in the sidebar under
+  the folder, at its own depth (only that tab), until the folder is opened.
 
 **Tests**
 - Smoke: the profiles run makes its second Profile light and checks the window's

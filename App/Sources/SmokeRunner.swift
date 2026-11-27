@@ -590,11 +590,35 @@ final class SmokeRunner {
         state.renameFolder(inner, to: "  Smoke Inner ")
         state.moveTab(first.id, toFolder: folder)
         state.toggleFolder(folder)
+        if let problem = selectedTabInClosedFolderProblem(first.id, folder: folder) { return problem }
         state.archiveTab(extra.id)
         if state.list.contains(id: extra.id) { return "archiving after creating folders failed" }
         if state.renamingFolderID != nil { return "a folder is still being renamed" }
         let tree = Self.describe(state.list.pinnedTree)
         return tree == Self.sessionTree ? nil : "the Pinned tree is \(tree), not \(Self.sessionTree)"
+    }
+
+    /// session-write: the selected tab never disappears into a closed folder. With
+    /// `tabID` (inside the closed `folder`) selected, the sidebar's rows hold the folder
+    /// and that one tab under it, nothing else of the folder; opened, the folder shows its
+    /// rows as usual (the tab once). The folder is closed again and the Today tab selected.
+    private func selectedTabInClosedFolderProblem(_ tabID: String, folder: String) -> String? {
+        guard let today = state.selectedID else { return "no tab is selected" }
+        let ids = { PinnedRow.rows(self.state.list.pinnedTree, selectedID: self.state.selectedID).map(\.id) }
+        let closedWithout = ids()
+        guard !closedWithout.contains("tab:" + tabID) else { return "a closed folder shows a tab that isn't selected" }
+        state.select(tabID)
+        let closed = ids()
+        guard closed == closedWithout.flatMap({ $0 == "folder:" + folder ? [$0, "tab:" + tabID] : [$0] }) else {
+            return "with the tab in the closed folder selected, the rows are \(closed)"
+        }
+        state.toggleFolder(folder)
+        let open = ids()
+        guard open == PinnedRow.rows(state.list.pinnedTree).map(\.id), open.filter({ $0 == "tab:" + tabID }).count == 1
+        else { return "the opened folder's rows are \(open)" }
+        state.toggleFolder(folder)
+        state.select(today)
+        return state.selectedID == today ? nil : "could not select the Today tab again"
     }
 
     /// session-check: the previous run's tabs are back: the favorite, smoke.html inside
