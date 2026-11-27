@@ -84,6 +84,8 @@ final class SmokeRunner {
         case .devtoolsDock:
             guard let tab = selected.tab else { return }
             checkDockStep(tab, title: title)
+        case .commandBar:
+            checkCommandBarStep(selected, title: title)
         }
     }
 
@@ -166,6 +168,53 @@ final class SmokeRunner {
             return
         }
         NSLog("Usun smoke: devtools-dock step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// command-bar: smoke.html, then tab-two.html in the same tab; both visits reach the
+    /// history with their titles. ⌘T's bar finds smoke.html (no longer open) as history
+    /// for "smoke"; choosing it opens it in a new tab and closes the bar.
+    private func checkCommandBarStep(_ selected: TabViewModel, title: String) {
+        guard let controller = window?.windowController as? BrowserWindowController else {
+            return fail("no browser window controller")
+        }
+        let history = session.profiles.store.history
+        let profileID = state.profileRecord.id
+        switch dockStep {
+        case 0:
+            // Only once it has loaded: its title reaches the history at the end of the load
+            // (smoke.html sets it while loading), and leaving earlier would never save it.
+            guard title == config.expectedTitle, !selected.isLoading else { return }
+            firstTabID = selected.id
+            selected.tab?.loadURL(secondPageURL.absoluteString)
+        case 1:
+            guard title == "Usun Tab Two", !selected.isLoading else { return }
+            // The titles arrive after the visits: wait for both.
+            let first = try? history.entry(profileID: profileID, url: config.url.absoluteString)
+            let second = try? history.entry(profileID: profileID, url: secondPageURL.absoluteString)
+            guard first?.title == config.expectedTitle, second?.title == "Usun Tab Two" else { return }
+            controller.showCommandBar(.newTab)
+            controller.commandBar?.model.query = "smoke"
+        case 2:
+            guard let bar = controller.commandBar else { return fail("the command bar closed by itself") }
+            guard bar.isKey else { return }
+            let index = bar.model.items.firstIndex {
+                if case .history(let entry) = $0 { return entry.url == config.url.absoluteString }
+                return false
+            }
+            guard let index else {
+                return fail("“smoke” did not find smoke.html in the history: \(bar.model.items.map(\.id))")
+            }
+            bar.model.choose(at: index)
+        case 3:
+            guard state.list.all.count == 2, selected.id != firstTabID, title == config.expectedTitle else { return }
+            guard controller.commandBar == nil else { return fail("the command bar stayed open") }
+            finish(ok: true)
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: command-bar step \(dockStep) done")
         dockStep += 1
     }
 
