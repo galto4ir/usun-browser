@@ -40,6 +40,8 @@ final class SmokeRunner {
     private var importedProfileID: String?
     /// profiles-check: the Profile menu's checks have started.
     private var startedProfileMenu = false
+    /// session-write: the folder deletion asked for during a sheet has started.
+    private var startedFolderDeletion = false
 
     init(config: SmokeConfig, session: WindowSession, window: NSWindow?) {
         self.config = config
@@ -79,9 +81,10 @@ final class SmokeRunner {
             if !openedSecondTab, title == Self.firstPageTitle {
                 openedSecondTab = true
                 state.newTab(url: secondPageURL)
-            } else if openedSecondTab, title == config.expectedTitle {
+            } else if openedSecondTab, title == config.expectedTitle, !startedFolderDeletion {
                 if let problem = buildSessionTree() { return fail(problem) }
-                finish(ok: true)
+                startedFolderDeletion = true
+                checkFolderDeletionDuringASheet()
             }
         case .profilesWrite:
             if !startedProfiles, onFirstProfile, title == Self.firstPageTitle {
@@ -612,6 +615,40 @@ final class SmokeRunner {
         if state.renamingFolderID != nil { return "a folder is still being renamed" }
         let tree = Self.describe(state.list.pinnedTree)
         return tree == Self.sessionTree ? nil : "the Pinned tree is \(tree), not \(Self.sessionTree)"
+    }
+
+    /// session-write: a folder deletion asked for while a sheet is on the window is never
+    /// dropped: nothing is asked or deleted during the sheet, and once it ends the
+    /// confirmation appears; agreeing deletes the folder and its tab. Then the run finishes.
+    private func checkFolderDeletionDuringASheet() {
+        guard let window, let doomed = state.newFolder(), let tab = state.newTab(select: false) else {
+            return fail("could not make the folder to delete")
+        }
+        state.renameFolder(doomed, to: "Doomed")
+        state.moveTab(tab.id, toFolder: doomed)
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80), styleMask: [.titled],
+                             backing: .buffered, defer: false)
+        window.beginSheet(sheet)
+        state.requestDeleteFolder(doomed)
+        guard window.attachedSheet === sheet, state.list.folder(id: doomed) != nil else {
+            return fail("a folder deletion during a sheet asked or deleted at once")
+        }
+        window.endSheet(sheet)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak window] in
+            guard let self, let window else { return }
+            guard let alert = window.attachedSheet, alert !== sheet else {
+                return self.fail("the folder deletion asked for during a sheet was dropped")
+            }
+            window.endSheet(alert, returnCode: .alertFirstButtonReturn)
+            DispatchQueue.main.async {
+                guard self.state.list.folder(id: doomed) == nil, !self.state.list.contains(id: tab.id) else {
+                    return self.fail("agreeing to the queued confirmation did not delete the folder")
+                }
+                let tree = Self.describe(self.state.list.pinnedTree)
+                guard tree == Self.sessionTree else { return self.fail("after the deletion the Pinned tree is \(tree)") }
+                self.finish(ok: true)
+            }
+        }
     }
 
     /// session-write: the selected tab never disappears into a closed folder. With

@@ -43,6 +43,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
     private(set) var commandBar: CommandBarController?
+    /// A folder deletion asked for while a sheet was attached: it asks once the sheet ends.
+    private var pendingFolderConfirmation: NSObjectProtocol?
 
     init(session: WindowSession) {
         self.session = session
@@ -552,9 +554,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
-    /// A folder that holds tabs: asks on the window before deleting it with its tabs.
+    /// A folder that holds tabs: asks on the window before deleting it with its tabs. With
+    /// a sheet already on the window, it asks once that sheet ends (the latest request only).
     func confirmDeleteFolder(_ folder: FolderRecord, tabCount: Int, delete: @escaping () -> Void) {
-        guard let window, window.attachedSheet == nil else { return }
+        guard let window else { return }
+        if window.attachedSheet != nil {
+            cancelPendingFolderConfirmation()
+            pendingFolderConfirmation = NotificationCenter.default.addObserver(
+                forName: NSWindow.didEndSheetNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.cancelPendingFolderConfirmation()
+                // Once the ending sheet has gone; if another is there by then, it waits again.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.state.isShuttingDown else { return }
+                    self.confirmDeleteFolder(folder, tabCount: tabCount, delete: delete)
+                }
+            }
+            return
+        }
         let alert = NSAlert()
         alert.alertStyle = .warning
         let title = folder.title.isEmpty ? "Untitled" : folder.title
@@ -568,6 +586,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         alert.beginSheetModal(for: window) { response in
             if response == .alertFirstButtonReturn { delete() }
         }
+    }
+
+    private func cancelPendingFolderConfirmation() {
+        if let pendingFolderConfirmation { NotificationCenter.default.removeObserver(pendingFolderConfirmation) }
+        pendingFolderConfirmation = nil
     }
 
     @objc func usunSelectTabNumber(_ sender: NSMenuItem) {
@@ -657,6 +680,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     func windowWillClose(_ notification: Notification) {
         commandBar?.close()
         profileMenu.commitOpenThemeEditor()
+        cancelPendingFolderConfirmation()
         if let swipeMonitor {
             NSEvent.removeMonitor(swipeMonitor)
             self.swipeMonitor = nil

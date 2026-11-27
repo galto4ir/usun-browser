@@ -111,6 +111,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   deleted Profile (possible only from writes made with foreign keys off) are deleted
   during the upgrade, with one log line per table giving the count, and the upgrade goes
   on. Only if references are still broken afterwards is it undone.
+- "Delete Folder" on a folder with tabs is never silently ignored: if a sheet is on the
+  window at that moment, the confirmation appears as soon as the sheet ends.
 
 **Tests**
 - Smoke: the profiles run makes its second Profile light and checks the window's
