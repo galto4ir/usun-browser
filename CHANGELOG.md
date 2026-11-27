@@ -81,6 +81,22 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Smoke: the session run makes a favorite, a folder with a nested folder and a tab,
   closes the folder and archives a tab before saving; the relaunch checks the tree, the
   open states, the favorite, the archive and the ⌘1–9 order.
+- The Profile menu, as in Arc: Change Profile Icon…, Rename Profile…, Edit Theme Color…,
+  New Folder, Edit Profile… and Delete Profile…, on the label row ("…" and right-click),
+  on the sidebar's empty area and on each Profile icon at the bottom. Rename edits the
+  name in place on the label row (also by double-clicking it); from another Profile's
+  icon the window switches to that Profile first.
+- The icon picker popover: Emoji | Icon and a trash button (back to the name's first
+  letter in a circle); the Icon tab is a grid of the 64 symbols, 8 to a row, white, the
+  chosen one in a lighter square; the Emoji tab has the palette's emoji, a field and
+  "More…" for the system emoji picker. A choice is saved at once.
+- The theme editor popover: the palette's colours and a colour well, Light | Dark, and
+  Intensity and Grain sliders. The sidebar and window follow as you change them; the
+  theme is saved when the popover closes. The Edit Profile sheet has the same Light | Dark
+  and sliders, and keeps a symbol or letter icon (shown first in its icon grid).
+- Smoke: the profiles relaunch changes Profile 2's theme through the theme editor's
+  model and checks that the window turns dark at once, that the store changes only on
+  close, and that the menu's icon and rename actions are saved.
 
 ### Plan 5A: import from Arc, Chrome, Brave and Edge (2026-11-27)
 

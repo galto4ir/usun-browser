@@ -38,6 +38,8 @@ final class SmokeRunner {
     /// has passed.
     private var importController: ImportController?
     private var importedProfileID: String?
+    /// profiles-check: the Profile menu's checks have started.
+    private var startedProfileMenu = false
 
     init(config: SmokeConfig, session: WindowSession, window: NSWindow?) {
         self.config = config
@@ -89,8 +91,9 @@ final class SmokeRunner {
                 cookieResult == "ok" ? flushThenFinish() : fail(cookieResult)
             }
         case .profilesCheck:
-            if !onFirstProfile, title == config.expectedTitle, let cookieResult {
-                cookieResult == "ok" ? finish(ok: true) : fail(cookieResult)
+            if !onFirstProfile, title == config.expectedTitle, let cookieResult, !startedProfileMenu {
+                startedProfileMenu = true
+                cookieResult == "ok" ? checkProfileMenu() : fail(cookieResult)
             }
         case .devtools:
             checkDevToolsStep(selected, title: title)
@@ -651,6 +654,48 @@ final class SmokeRunner {
             return "profile 1's saved tabs are \(firstTabs)"
         }
         return nil
+    }
+
+    /// profiles-check, on the light profile 2: the theme editor's model (what its popover
+    /// changes) makes it dark with another colour, intensity and grain. The window follows
+    /// at once while the store still has the old theme; closing the editor (`commit`)
+    /// saves it. Then the Profile menu's icon and rename actions save too.
+    private func checkProfileMenu() {
+        let profiles = session.profiles
+        let id = state.profileRecord.id
+        let editor = ThemeEditorModel(profiles: profiles, profileID: id)
+        editor.color = "#8b5cf6"
+        editor.appearance = .dark
+        editor.intensity = 0.3
+        editor.grain = 0.1
+        guard let edited = editor.edited, edited.palette.hasLightText else {
+            return fail("the edited theme has no light text, so the check would prove nothing")
+        }
+        let saved = { (try? profiles.store.profiles())?.first { $0.id == id } }
+        guard saved()?.appearance == .light else { return fail("the theme was saved before the editor closed") }
+        guard session.currentProfile.appearance == .dark else { return fail("the edited theme isn't shown") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            if let problem = self.appearanceProblem(expected: .darkAqua) { return self.fail("while editing: " + problem) }
+            do {
+                try editor.commit()
+            } catch {
+                return self.fail("the theme could not be saved: \(error)")
+            }
+            guard let record = saved(), record.theme == ProfileTheme(appearance: .dark, intensity: 0.3, grain: 0.1),
+                  record.color == "#8b5cf6" else {
+                return self.fail("the saved theme is \(String(describing: saved()))")
+            }
+            let menu = ProfileMenuModel(session: self.session)
+            menu.setIcon(id, .symbol("star.fill"))
+            menu.startRename(id)
+            menu.finishRename(id, name: "  Smoke Renamed ")
+            guard let renamed = saved(), renamed.icon == "symbol:star.fill", renamed.name == "Smoke Renamed",
+                  menu.renamingProfileID == nil else {
+                return self.fail("after the icon and rename actions the profile is \(String(describing: saved()))")
+            }
+            self.finish(ok: true)
+        }
     }
 
     /// Whether the window's appearance is `expected` (it follows the shown profile's theme).

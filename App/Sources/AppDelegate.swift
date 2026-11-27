@@ -311,9 +311,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let editor = ProfileEditorView(
             title: record == nil ? "New Profile" : "Edit Profile",
             canDelete: record != nil && profiles.profiles.count > 1,
-            onSave: { [weak self, weak controller] name, icon, color in
+            onSave: { [weak self, weak controller] name, icon, color, theme in
                 close()
-                self?.saveProfile(record, name: name, icon: icon, color: color, in: controller)
+                self?.saveProfile(record, name: name, icon: icon, color: color, theme: theme, in: controller)
             },
             onCancel: close,
             onDelete: { [weak self, weak controller] in
@@ -322,14 +322,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             },
             name: record?.name ?? "Profile \(profiles.profiles.count + 1)",
             icon: record?.icon ?? suggestion.icon,
-            color: record?.color ?? suggestion.color
+            color: record?.color ?? suggestion.color,
+            theme: record?.theme ?? .newProfile
         )
         sheet.contentViewController = NSHostingController(rootView: editor)
         window.beginSheet(sheet)
     }
 
     private func saveProfile(
-        _ record: ProfileRecord?, name: String, icon: String, color: String, in controller: BrowserWindowController?
+        _ record: ProfileRecord?, name: String, icon: String, color: String, theme: ProfileTheme,
+        in controller: BrowserWindowController?
     ) {
         guard let profiles = profileManager else { return }
         do {
@@ -337,9 +339,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 record.name = name
                 record.icon = icon
                 record.color = color
+                record.theme = theme
                 try profiles.update(record)
             } else {
-                let created = try profiles.create(name: name, icon: icon, color: color)
+                let created = try profiles.create(name: name, icon: icon, color: color, theme: theme)
                 controller?.switchProfile(to: created.id)
             }
         } catch {

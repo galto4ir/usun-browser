@@ -73,6 +73,13 @@ final class ProfileManager: ObservableObject {
         return record
     }
 
+    /// Shows `record` (a theme being edited) everywhere without saving it; `update` saves
+    /// it, `reload` drops it.
+    func preview(_ record: ProfileRecord) {
+        guard let index = profiles.firstIndex(where: { $0.id == record.id }), profiles[index] != record else { return }
+        profiles[index] = record
+    }
+
     func update(_ record: ProfileRecord) throws {
         try store.updateProfile(record)
         if let index = profiles.firstIndex(where: { $0.id == record.id }) {

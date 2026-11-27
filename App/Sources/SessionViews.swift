@@ -21,9 +21,8 @@ struct SessionBackground: View {
 /// of the two for the bars that don't slide.
 struct SessionSidebar: View {
     @ObservedObject var slide: ProfileSlide
+    let profileMenu: ProfileMenuModel
     let onNewProfile: () -> Void
-    let onEditProfile: (String) -> Void
-    let onDeleteProfile: (String) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -57,9 +56,7 @@ struct SessionSidebar: View {
                     SidebarView(
                         state: session.current,
                         profile: session.currentProfile,
-                        canDeleteProfile: session.profiles.profiles.count > 1,
-                        onEditProfile: { onEditProfile(session.current.profileRecord.id) },
-                        onDeleteProfile: { onDeleteProfile(session.current.profileRecord.id) }
+                        profileMenu: profileMenu
                     )
                     .environment(\.themePalette, session.currentProfile.palette)
                     .id(session.current.profileRecord.id)
@@ -72,10 +69,9 @@ struct SessionSidebar: View {
             ProfileBar(
                 profiles: session.profiles,
                 currentID: session.current.profileRecord.id,
+                menu: profileMenu,
                 onSelect: { slide.show($0) },
-                onNew: onNewProfile,
-                onEdit: onEditProfile,
-                onDelete: onDeleteProfile
+                onNew: onNewProfile
             )
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
@@ -115,14 +111,13 @@ private struct SidebarBackdrop: View {
 }
 
 /// Profile icons at the bottom of the sidebar: small and dim, the shown one bright in a pill.
-/// Click to switch, right-click to edit or delete, + for a new profile.
+/// Click to switch, right-click for the Profile menu, + for a new profile.
 struct ProfileBar: View {
     @ObservedObject var profiles: ProfileManager
     let currentID: String
+    let menu: ProfileMenuModel
     let onSelect: (String) -> Void
     let onNew: () -> Void
-    let onEdit: (String) -> Void
-    let onDelete: (String) -> Void
 
     @State private var hoveringNew = false
     @Environment(\.themePalette) private var palette
@@ -136,10 +131,8 @@ struct ProfileBar: View {
                             profile: profile,
                             number: index + 1,
                             isCurrent: profile.id == currentID,
-                            canDelete: profiles.profiles.count > 1,
-                            onSelect: { onSelect(profile.id) },
-                            onEdit: { onEdit(profile.id) },
-                            onDelete: { onDelete(profile.id) }
+                            menu: menu,
+                            onSelect: { onSelect(profile.id) }
                         )
                     }
                 }
@@ -169,10 +162,8 @@ private struct ProfileButton: View {
     let profile: ProfileRecord
     let number: Int
     let isCurrent: Bool
-    let canDelete: Bool
+    @ObservedObject var menu: ProfileMenuModel
     let onSelect: () -> Void
-    let onEdit: () -> Void
-    let onDelete: () -> Void
 
     @State private var hovering = false
     @Environment(\.themePalette) private var palette
@@ -192,9 +183,9 @@ private struct ProfileButton: View {
         .onHover { hovering = $0 }
         .help(number <= 9 ? "\(profile.name) (⌥⌘\(number))" : profile.name)
         .contextMenu {
-            Button("Edit Profile…", action: onEdit)
-            Button("Delete Profile…", action: onDelete).disabled(!canDelete)
+            ProfileMenuItems(model: menu, profileID: profile.id, anchor: .profileBar)
         }
+        .profilePopovers(menu, profileID: profile.id, at: .profileBar)
     }
 }
 

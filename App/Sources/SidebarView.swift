@@ -8,9 +8,8 @@ struct SidebarView: View {
     @ObservedObject var state: WindowState
     /// The shown profile (its current name, icon and theme).
     let profile: ProfileRecord
-    let canDeleteProfile: Bool
-    let onEditProfile: () -> Void
-    let onDeleteProfile: () -> Void
+    /// The Profile menu (label row, empty area) and its popovers.
+    let profileMenu: ProfileMenuModel
 
     @State private var renamingID: String?
     @Namespace private var selectionPill
@@ -31,55 +30,68 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 10) {
             AddressPill(url: selected?.url ?? "", blockedCount: selected?.blockedCount ?? 0) { state.requestCommandBar(.editCurrent) }
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 2) {
-                    if !state.list.favorites.isEmpty {
-                        FavoritesGrid(
-                            favorites: state.list.favorites,
-                            selectedID: state.selectedID,
-                            model: { state.model($0) },
-                            onSelect: { state.select($0) },
-                            actions: FavoritesGrid.Actions(
-                                onRemove: { state.removeFromFavorites($0) },
-                                onClose: { state.closeTab($0) },
-                                dropDelegate: { id in
-                                    TabDropDelegate(state: state, target: id.map { .before($0) } ?? .endOf(.favorite))
-                                }
+            GeometryReader { viewport in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 2) {
+                        if !state.list.favorites.isEmpty {
+                            FavoritesGrid(
+                                favorites: state.list.favorites,
+                                selectedID: state.selectedID,
+                                model: { state.model($0) },
+                                onSelect: { state.select($0) },
+                                actions: FavoritesGrid.Actions(
+                                    onRemove: { state.removeFromFavorites($0) },
+                                    onClose: { state.closeTab($0) },
+                                    dropDelegate: { id in
+                                        TabDropDelegate(state: state, target: id.map { .before($0) } ?? .endOf(.favorite))
+                                    }
+                                )
                             )
-                        )
-                        .padding(.bottom, 8)
+                            .padding(.bottom, 8)
+                        }
+                        ProfileLabelRow(profile: profile, menu: profileMenu)
+                        ForEach(pinnedRows) { row in
+                            pinnedRow(row)
+                        }
+                        TodayDivider(showsClear: !state.list.today.isEmpty) { state.clearToday() }
+                            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .endOf(.pinned)))
+                        NewTabRow { state.requestCommandBar(.newTab) }
+                            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .topOfToday))
+                        ForEach(state.list.today) { record in
+                            row(record, depth: 0)
+                        }
+                        // Below the last Today tab: dropping here moves a tab to the end of Today.
+                        Color.clear
+                            .frame(height: 40)
+                            .contentShape(Rectangle())
+                            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .endOf(.today)))
+                            .contextMenu { profileMenuItems }
                     }
-                    ProfileLabelRow(profile: profile, actions: ProfileLabelRow.Actions(
-                        canDelete: canDeleteProfile, onEdit: onEditProfile, onDelete: onDeleteProfile
-                    ))
-                    ForEach(pinnedRows) { row in
-                        pinnedRow(row)
+                    // The selection pill glides to the new row; rows open, close and move.
+                    .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: state.selectedID)
+                    .animation(
+                        reduceMotion ? Theme.crossFade : Theme.spring,
+                        value: state.list.favorites.map(\.id) + pinnedRows.map(\.id) + state.list.today.map(\.id)
+                    )
+                    // The sidebar's empty area (around and below the rows) has the Profile menu.
+                    .frame(minHeight: viewport.size.height, alignment: .top)
+                    .background {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .contextMenu { profileMenuItems }
                     }
-                    TodayDivider(showsClear: !state.list.today.isEmpty) { state.clearToday() }
-                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .endOf(.pinned)))
-                    NewTabRow { state.requestCommandBar(.newTab) }
-                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .topOfToday))
-                    ForEach(state.list.today) { record in
-                        row(record, depth: 0)
-                    }
-                    // Below the last Today tab: dropping here moves a tab to the end of Today.
-                    Color.clear
-                        .frame(height: 40)
-                        .contentShape(Rectangle())
-                        .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .endOf(.today)))
                 }
-                // The selection pill glides to the new row; rows open, close and move.
-                .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: state.selectedID)
-                .animation(
-                    reduceMotion ? Theme.crossFade : Theme.spring,
-                    value: state.list.favorites.map(\.id) + pinnedRows.map(\.id) + state.list.today.map(\.id)
-                )
             }
         }
         .padding(.horizontal, 8)
         .padding(.top, 10)
         .padding(.bottom, 4)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// The Profile menu, for right-clicks on the sidebar's empty area.
+    private var profileMenuItems: some View {
+        ProfileMenuItems(model: profileMenu, profileID: profile.id, anchor: .labelRow)
     }
 
     @ViewBuilder

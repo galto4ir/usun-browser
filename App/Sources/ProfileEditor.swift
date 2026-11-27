@@ -1,16 +1,48 @@
 import SwiftUI
 import UsunCore
 
-/// The New / Edit Profile sheet: name, emoji icon, color, and Delete for an existing one.
+/// The New / Edit Profile sheet: name, icon (an emoji, or the profile's symbol or letter
+/// as it is), color, the theme (Light | Dark, Intensity, Grain, as in the theme editor),
+/// and Delete for an existing one.
 struct ProfileEditorView: View {
     let title: String
     let canDelete: Bool
-    let onSave: (_ name: String, _ icon: String, _ color: String) -> Void
+    let onSave: (_ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void
     let onCancel: () -> Void
     let onDelete: () -> Void
     @State var name: String
     @State var icon: String
     @State var color: String
+    @State var appearance: ThemeAppearance
+    @State var intensity: Double
+    @State var grain: Double
+
+    /// The icon it opened with when that isn't one of the emoji (a symbol or the letter):
+    /// shown first, so it can be kept.
+    private var otherIcon: String? {
+        ProfilePalette.icons.contains(initialIcon) ? nil : initialIcon
+    }
+    private let initialIcon: String
+
+    init(
+        title: String, canDelete: Bool,
+        onSave: @escaping (_ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void,
+        onCancel: @escaping () -> Void, onDelete: @escaping () -> Void,
+        name: String, icon: String, color: String, theme: ProfileTheme
+    ) {
+        self.title = title
+        self.canDelete = canDelete
+        self.onSave = onSave
+        self.onCancel = onCancel
+        self.onDelete = onDelete
+        _name = State(initialValue: name)
+        _icon = State(initialValue: icon)
+        _color = State(initialValue: color)
+        _appearance = State(initialValue: theme.appearance)
+        _intensity = State(initialValue: theme.intensity)
+        _grain = State(initialValue: theme.grain)
+        initialIcon = icon
+    }
 
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,12 +62,15 @@ struct ProfileEditorView: View {
                 .font(Theme.ui(12, .medium))
                 .foregroundColor(Theme.muted)
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 6), count: 8), alignment: .leading, spacing: 6) {
-                ForEach(ProfilePalette.icons, id: \.self) { candidate in
+                ForEach((otherIcon.map { [$0] } ?? []) + ProfilePalette.icons, id: \.self) { candidate in
                     Button {
                         icon = candidate
                     } label: {
-                        Text(candidate)
-                            .font(.system(size: 17))
+                        ProfileIconView(
+                            profile: ProfileRecord(id: "", name: name, icon: candidate, color: color, position: 0),
+                            size: 17
+                        )
+                            .environment(\.themePalette, ThemePalette.fallback)
                             .frame(width: 32, height: 32)
                             .background(
                                 RoundedRectangle(cornerRadius: 7)
@@ -71,6 +106,17 @@ struct ProfileEditorView: View {
                 }
             }
 
+            Text("Theme")
+                .font(Theme.ui(12, .medium))
+                .foregroundColor(Theme.muted)
+            Picker("", selection: $appearance) {
+                Text("Light").tag(ThemeAppearance.light)
+                Text("Dark").tag(ThemeAppearance.dark)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            ThemeSliders(intensity: $intensity, grain: $grain)
+
             HStack {
                 if canDelete {
                     Button("Delete Profile…", role: .destructive, action: onDelete)
@@ -81,7 +127,9 @@ struct ProfileEditorView: View {
                     .font(Theme.ui(13))
                     .keyboardShortcut(.cancelAction)
                 // Brand primary button (signature gradient).
-                Button("Save") { onSave(trimmedName, icon, color) }
+                Button("Save") {
+                    onSave(trimmedName, icon, color, ProfileTheme(appearance: appearance, intensity: intensity, grain: grain))
+                }
                     .buttonStyle(UsunButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(trimmedName.isEmpty)

@@ -12,6 +12,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     let session: WindowSession
     /// How the sidebar moves between profiles (swipe, click, shortcuts).
     let slide: ProfileSlide
+    /// The Profile menu, its popovers and the profile name edited in place.
+    let profileMenu: ProfileMenuModel
     /// The shown profile's tabs (menu actions act on these).
     var state: WindowState { session.current }
 
@@ -45,6 +47,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     init(session: WindowSession) {
         self.session = session
         slide = ProfileSlide(session: session)
+        profileMenu = ProfileMenuModel(session: session)
         emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak session] in
             session?.current.requestCommandBar(.newTab)
         })
@@ -106,11 +109,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func makeContent() -> NSView {
         let root = NSView()
         let background = NSHostingView(rootView: SessionBackground(slide: slide))
+        profileMenu.onEdit = { [weak self] id in self?.onEditProfile?(id) }
+        profileMenu.onDelete = { [weak self] id in self?.onDeleteProfile?(id) }
+        profileMenu.onError = { [weak self] message, detail in self?.showProblem(message, detail: detail) }
         let sidebar = NSHostingView(rootView: SessionSidebar(
             slide: slide,
-            onNewProfile: { [weak self] in self?.onNewProfile?() },
-            onEditProfile: { [weak self] id in self?.onEditProfile?(id) },
-            onDeleteProfile: { [weak self] id in self?.onDeleteProfile?(id) }
+            profileMenu: profileMenu,
+            onNewProfile: { [weak self] in self?.onNewProfile?() }
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
         sidebar.wantsLayer = true
@@ -531,6 +536,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let state = self.state
         alert.beginSheetModal(for: window) { response in
             if response == .alertFirstButtonReturn { state.clearHistory() }
+        }
+    }
+
+    /// Something the user changed couldn't be saved: an alert on the window.
+    func showProblem(_ message: String, detail: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = message
+        alert.informativeText = detail
+        if let window, window.attachedSheet == nil {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
         }
     }
 

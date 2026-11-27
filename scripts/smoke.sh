@@ -9,7 +9,9 @@
 #             right after the folders were made goes to the archive; ⌘1–9 go favorites, Pinned
 #             depth-first (closed folders too), then Today
 #   profiles  a cookie set in profile 1 stays there (not in a new profile 2), survives a
-#             relaunch, and the main window comes back on profile 2 with its tab
+#             relaunch, and the main window comes back on profile 2 with its tab; there the
+#             theme editor's model makes it dark (the window follows at once, the store only
+#             when the editor closes), and the Profile menu's icon and rename actions save
 #   devtools  DevTools opens docked right of the page inside the window (as in Chrome: it
 #             fills the tab's area and the page lies above it, exactly in the room DevTools
 #             left for it; connected, same profile, not a tab), and the app quits with it
