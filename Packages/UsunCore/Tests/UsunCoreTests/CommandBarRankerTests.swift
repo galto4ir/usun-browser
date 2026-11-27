@@ -115,6 +115,20 @@ final class CommandBarRankerTests: XCTestCase {
         XCTAssertEqual(ids(ranker.results(for: "side", in: sources, now: now)).first, "command:toggle-sidebar")
         XCTAssertEqual(ids(ranker.results(for: "ofile", in: sources, now: now)), ["search:https://www.google.com/search?q=ofile"],
                        "the middle of a word doesn't find a command")
+        XCTAssertEqual(ids(ranker.results(for: "crea", in: sources, now: now)), ["search:https://www.google.com/search?q=crea"],
+                       "a keyword only matches whole")
+        XCTAssertEqual(ids(ranker.results(for: "n", in: sources, now: now)), ["search:https://www.google.com/search?q=n"],
+                       "one character never shows commands")
+        XCTAssertEqual(ids(ranker.results(for: "ne", in: sources, now: now)).first, "command:new-profile")
+    }
+
+    func testCommandsComeAfterThisProfilesTabsAndBeforeOtherProfiles() {
+        var sources = CommandBarSources()
+        sources.currentProfileTabs = [tab("t", "Close encounters", "https://film.example/")]
+        sources.otherProfileTabs = [tab("o", "Close shave", "https://shave.example/", profile: "p-0000work")]
+        sources.commands = [CommandBarCommand(id: "archive-tab", title: "Archive Tab", keywords: ["close"])]
+        XCTAssertEqual(ids(ranker.results(for: "close", in: sources, now: now)).dropLast(),
+                       ["tab:t", "command:archive-tab", "tab:o"])
     }
 
     func testDisplayURL() {

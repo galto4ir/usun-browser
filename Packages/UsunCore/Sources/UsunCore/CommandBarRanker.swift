@@ -62,9 +62,11 @@ public enum CommandBarItem: Equatable, Sendable, Identifiable {
 }
 
 /// Orders what the command bar shows for a query (spec §6.4). For a non-empty query:
-/// "Go to" (if it is an address), matching commands, this profile's open tabs, other
+/// "Go to" (if it is an address), this profile's open tabs, matching commands, other
 /// profiles' open tabs, archived tabs, bookmarks, history, then "Search" (if it is not
-/// an address). Every word must match a title or address; within a group the better
+/// an address). Commands come after this profile's tabs so that typing a command's word
+/// and Return ("close") picks a matching tab rather than running it; a query shorter than
+/// 2 characters shows no commands. Every word must match a title or address; within a group the better
 /// match (and the more recent or frequent use) comes first. A URL already shown as an
 /// open tab isn't repeated lower down. An empty query shows this profile's open tabs.
 public struct CommandBarRanker: Sendable {
@@ -116,13 +118,15 @@ public struct CommandBarRanker: Sendable {
             Self.score(words, title: entry.title, url: entry.url)
                 .map { $0 + min(entry.visitCount, 20) + Self.recency(entry.lastVisit, now: now) }
         }, url: \.url, limit: limits.history)
-        let commands = sources.commands.filter { Self.matches(words, $0) }.prefix(limits.commands)
+        let commands = input.count < 2 ? []
+            : sources.commands.filter { Self.matches(words, $0) }.prefix(limits.commands)
 
         let address = resolver.isAddress(input) ? resolver.resolve(input) : nil
         var items: [CommandBarItem] = []
         if let address { items.append(.go(address)) }
+        items += current.map(CommandBarItem.openTab)
         items += commands.map(CommandBarItem.command)
-        items += current.map(CommandBarItem.openTab) + others.map(CommandBarItem.openTab)
+        items += others.map(CommandBarItem.openTab)
         items += archived.map(CommandBarItem.archivedTab)
         items += bookmarks.map(CommandBarItem.bookmark)
         items += history.map(CommandBarItem.history)
@@ -193,11 +197,14 @@ public struct CommandBarRanker: Sendable {
             .map { $0.item }
     }
 
-    /// A command matches when every word starts a word of its title or keywords.
+    /// A command matches when every word starts a word of its title or is a whole
+    /// keyword ("side" finds Hide Sidebar by its title, "crea" doesn't find "create").
     static func matches(_ words: [String], _ command: CommandBarCommand) -> Bool {
-        let names = ([command.title] + command.keywords).flatMap {
-            SearchText.fold($0).split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        let names = { (text: String) in SearchText.fold(text).split(whereSeparator: { !$0.isLetter && !$0.isNumber }) }
+        let titleWords = names(command.title)
+        let keywords = command.keywords.flatMap(names)
+        return words.allSatisfy { word in
+            titleWords.contains { $0.hasPrefix(word) } || keywords.contains { $0 == word }
         }
-        return words.allSatisfy { word in names.contains { $0.hasPrefix(word) } }
     }
 }
