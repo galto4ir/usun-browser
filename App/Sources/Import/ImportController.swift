@@ -167,12 +167,10 @@ final class ImportController {
         DispatchQueue.global(qos: .userInitiated).async {
             // 1. The cookie keys: one Keychain question per browser, asked here so the
             // window keeps drawing while macOS shows its prompt.
-            var keys: [ImportSource: Data] = [:]
+            var keys: [ImportSource: CookieKey] = [:]
             if options.cookies {
                 for source in Self.sources(of: choices) {
-                    if let password = Self.safeStoragePassword(for: source) {
-                        keys[source] = ChromiumCookieCrypto.key(fromSafeStoragePassword: password)
-                    }
+                    keys[source] = Self.cookieKey(for: source)
                 }
             }
             // 2. Read everything, from copies.
@@ -252,7 +250,7 @@ final class ImportController {
     /// Before a browser's first item is read it must still not be running (the user may
     /// have opened it after clicking Import): if it is, none of its items is read.
     private static func read(
-        _ choices: [ImportChoice], options: ImportOptions, keys: [ImportSource: Data], root: URL,
+        _ choices: [ImportChoice], options: ImportOptions, keys: [ImportSource: CookieKey], root: URL,
         isStopped: () -> Bool, progress: (String) -> Void
     ) -> [Reading] {
         var folders: [String: FolderData] = [:]
@@ -295,7 +293,7 @@ final class ImportController {
     }
 
     private static func read(
-        _ folder: URL, of choice: ImportChoice, options: ImportOptions, key: Data?, progress: (String) -> Void
+        _ folder: URL, of choice: ImportChoice, options: ImportOptions, key: CookieKey?, progress: (String) -> Void
     ) -> FolderData {
         var data = FolderData()
         let now = Date()
@@ -320,7 +318,8 @@ final class ImportController {
             }
         }
         if options.cookies {
-            if let key {
+            switch key {
+            case .key(let key)?:
                 progress("\(choice.title): reading cookies…")
                 do {
                     let read = try ChromiumData.cookies(profileFolder: folder, key: key, now: now)
@@ -334,7 +333,13 @@ final class ImportController {
                 } catch {
                     data.problems.append("Cookies could not be read: \(describe(error))")
                 }
-            } else {
+            case .notFound?:
+                data.problems.append(
+                    "Cookies were not imported: no “\(choice.source.keychainService)” key was found in the Keychain."
+                )
+            case .failed(let status)?:
+                data.problems.append("Cookies were not imported: the Keychain could not be read (error \(status)).")
+            case .denied?, nil:
                 data.problems.append(
                     "Cookies were not imported: Keychain access to “\(choice.source.keychainService)” was not allowed."
                 )
@@ -485,13 +490,24 @@ final class ImportController {
 
     // MARK: Helpers
 
-    /// The browser's "Safe Storage" password (its cookie key is made from it), or nil if
-    /// there is none or the user said no. macOS shows its own prompt. In a smoke run: the
-    /// fixture's password from the environment, and the Keychain is never asked.
-    private static func safeStoragePassword(for source: ImportSource) -> String? {
+    /// A browser's cookie key, or why there is none.
+    private enum CookieKey {
+        case key(Data)
+        /// The Keychain has no Safe Storage item for the browser.
+        case notFound
+        /// The user said no (or cancelled) when macOS asked.
+        case denied
+        /// Any other Keychain error.
+        case failed(OSStatus)
+    }
+
+    /// The key made from the browser's "Safe Storage" password, or why there is none.
+    /// macOS shows its own prompt. In a smoke run: the fixture's password from the
+    /// environment (none counts as denied), and the Keychain is never asked.
+    private static func cookieKey(for source: ImportSource) -> CookieKey {
         if SmokeRunner.isConfigured {
             let password = ProcessInfo.processInfo.environment["USUN_SMOKE_IMPORT_PASSWORD"] ?? ""
-            return password.isEmpty ? nil : password
+            return password.isEmpty ? .denied : .key(ChromiumCookieCrypto.key(fromSafeStoragePassword: password))
         }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -501,10 +517,19 @@ final class ImportController {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data, let password = String(data: data, encoding: .utf8), !password.isEmpty
-        else { return nil }
-        return password
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        switch status {
+        case errSecSuccess:
+            guard let data = item as? Data, let password = String(data: data, encoding: .utf8), !password.isEmpty
+            else { return .failed(errSecDecode) }
+            return .key(ChromiumCookieCrypto.key(fromSafeStoragePassword: password))
+        case errSecItemNotFound:
+            return .notFound
+        case errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed:
+            return .denied
+        default:
+            return .failed(status)
+        }
     }
 
     /// The chosen browsers, each once, in the order they first appear.
