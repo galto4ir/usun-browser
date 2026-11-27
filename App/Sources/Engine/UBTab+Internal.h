@@ -37,8 +37,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)devToolsFrontendChoseDock:(UBDevToolsDock)dock;
 /// The browser's CEF identifier (0 before the browser exists).
 - (int)browserIdentifier;
-/// From UBEngine: the content blocker cancelled one of this page's requests.
-- (void)requestWasBlocked;
+/// From UBEngine: the content blocker cancelled one of this browser's requests, decided
+/// for the site `siteKey`. Ignored if that is not the current address's site (a request
+/// of the previous page that arrives after the address changed).
+- (void)requestWasBlocked:(NSString*)siteKey;
 @end
 
 NS_ASSUME_NONNULL_END

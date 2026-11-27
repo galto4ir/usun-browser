@@ -238,10 +238,10 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
   }
 }
 
-+ (void)requestBlockedForBrowserID:(int)browserID {
++ (void)requestBlockedForBrowserID:(int)browserID siteKey:(NSString*)siteKey {
   for (UBTab* tab in g_open_tabs) {
     if (tab.browserIdentifier == browserID) {
-      [tab requestWasBlocked];
+      [tab requestWasBlocked:siteKey];
       return;
     }
   }

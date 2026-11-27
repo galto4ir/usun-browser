@@ -118,8 +118,8 @@ class UBCookieVisitor : public CefCookieVisitor {
 };
 
 /// Cancels ad and tracker requests (UBBlocker) for every browser of the profile, and for
-/// its service workers. Runs on the IO thread. Main-frame navigations and downloads are
-/// never blocked.
+/// its service workers. Runs on the IO thread. Main-frame navigations (and their
+/// navigation-preload requests) and downloads are never blocked.
 class UBContentBlockingHandler : public CefRequestContextHandler {
  public:
   UBContentBlockingHandler() = default;
@@ -134,7 +134,9 @@ class UBContentBlockingHandler : public CefRequestContextHandler {
       bool is_download,
       const CefString& request_initiator,
       bool& disable_default_handling) override {
-    if (is_download || request->GetResourceType() == RT_MAIN_FRAME) {
+    const cef_resource_type_t resource_type = request->GetResourceType();
+    if (is_download || resource_type == RT_MAIN_FRAME ||
+        resource_type == RT_NAVIGATION_PRELOAD_MAIN_FRAME) {
       return nullptr;
     }
     CefURLParts parts;
@@ -148,16 +150,27 @@ class UBContentBlockingHandler : public CefRequestContextHandler {
     std::string host = CefString(&parts.host).ToString();
     std::transform(host.begin(), host.end(), host.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    CefRefPtr<CefFrame> top = browser ? browser->GetMainFrame() : nullptr;
-    const std::string site = top ? top->GetURL().ToString() : request_initiator.ToString();
-    const uint32_t type = UBBlocker::TypeOf(request->GetResourceType(), scheme);
-    if (!UBBlocker::Shared().ShouldBlock(host, UBBlocker::SiteKey(site), type)) {
+    // The top page's site. For the main frame's own requests that is the requesting
+    // document's origin: it is current even before the new page's commit reaches the UI
+    // thread (where GetMainFrame()->GetURL() would still name the previous page).
+    std::string site;
+    if (frame && frame->IsMain()) {
+      site = request_initiator.ToString();
+    } else if (CefRefPtr<CefFrame> top = browser ? browser->GetMainFrame() : nullptr) {
+      site = top->GetURL().ToString();
+    } else {
+      site = request_initiator.ToString();
+    }
+    const std::string site_key = UBBlocker::SiteKey(site);
+    const uint32_t type = UBBlocker::TypeOf(resource_type, scheme);
+    if (!UBBlocker::Shared().ShouldBlock(host, site_key, type)) {
       return nullptr;
     }
     disable_default_handling = true;  // no handler: the request is cancelled
     if (browser) {
       const int browser_id = browser->GetIdentifier();
-      OnMain(^{ [UBEngine requestBlockedForBrowserID:browser_id]; });
+      NSString* key = ToNSString(CefString(site_key));
+      OnMain(^{ [UBEngine requestBlockedForBrowserID:browser_id siteKey:key]; });
     }
     return nullptr;
   }
