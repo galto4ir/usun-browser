@@ -13,7 +13,8 @@
 #   devtools-dock  DevTools' own Dock side buttons, ⇧⌘D and Open in Separate Window move the
 #             same DevTools (bottom, window, left, window); the app quits with the window open
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab
-#   blocking  requests to listed hosts (and their subdomains) are cancelled and counted; others are not
+#   blocking  requests to listed hosts (and their subdomains) are cancelled and counted, within
+#             their rule's request types and except @@ hosts; others are not
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 set -euo pipefail
@@ -161,7 +162,7 @@ if want command-bar; then
   fi
 fi
 if want blocking; then
-  USUN_SMOKE_BLOCK_HOSTS=ads.usun-smoke.test \
+  USUN_SMOKE_BLOCK_HOSTS='ads.usun-smoke.test;ping.usun-smoke.test $ping;img.usun-smoke.test $image;@@ok.ads.usun-smoke.test' \
     run_app blocking blocking.html blocking "Usun Blocking Done" "$WORK/blocking" blocking.html
 fi
 echo "SMOKE PASS"

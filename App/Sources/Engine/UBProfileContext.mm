@@ -144,6 +144,7 @@ class UBContentBlockingHandler : public CefRequestContextHandler {
       return nullptr;
     }
     const std::string scheme = CefString(&parts.scheme).ToString();
+    // CEF 158 doesn't call this for WebSocket handshakes (ws, wss): see blocking.html.
     if (scheme != "http" && scheme != "https" && scheme != "ws" && scheme != "wss") {
       return nullptr;
     }

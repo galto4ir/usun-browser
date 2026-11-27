@@ -94,7 +94,7 @@ final class SmokeRunner {
         case .blocking:
             guard title == config.expectedTitle, let tab = selected.tab else { return }
             let count = tab.blockedCount
-            count == 2 ? finish(ok: true) : fail("expected 2 blocked requests, counted \(count)")
+            count == 3 ? finish(ok: true) : fail("expected 3 blocked requests, counted \(count)")
         case .bench:
             checkBenchStep(selected)
         }
