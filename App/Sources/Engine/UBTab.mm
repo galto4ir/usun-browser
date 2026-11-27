@@ -77,6 +77,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   NSView* _devToolsView;                  // the DevTools browser's parent view
   NSWindow* _devToolsWindow;              // ours, made the first time DevTools undock
   UBDevToolsDock _devToolsDock;
+  NSRect _devToolsInspectedPageBounds;  // NSZeroRect: the frontend has not said yet
   NSString* _pendingURL;
   NSString* _faviconURL;  // icon being shown or downloaded
   NSInteger _blockedCount;  // requests blocked since the address last changed
@@ -243,6 +244,20 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   return _devTools && _devToolsDock != UBDevToolsDockUndocked ? _devToolsView : nil;
 }
 
+- (NSRect)devToolsInspectedPageBounds {
+  return self.dockedDevToolsView ? _devToolsInspectedPageBounds : NSZeroRect;
+}
+
+- (void)devToolsInspectedPageBoundsChanged:(NSRect)bounds {
+  // An undocked frontend fills its window; what it sent on its way there is out of date.
+  if (!_devTools || _devToolsDock == UBDevToolsDockUndocked ||
+      NSEqualRects(bounds, _devToolsInspectedPageBounds)) {
+    return;
+  }
+  _devToolsInspectedPageBounds = bounds;
+  [self notifyDevToolsChanged];
+}
+
 - (NSWindow*)devToolsWindow {
   return _devTools && _devToolsDock == UBDevToolsDockUndocked ? _devToolsWindow : nil;
 }
@@ -294,6 +309,9 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
     return;
   }
   _devToolsDock = dock;
+  if (dock == UBDevToolsDockUndocked) {
+    _devToolsInspectedPageBounds = NSZeroRect;  // the next docked layout sends new ones
+  }
   [self placeDevToolsView];
   if (tellFrontend) {
     _devTools->SetFrontendDock(dock);
@@ -412,6 +430,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 /// for a closing tab) and tells the delegate.
 - (void)forgetDevTools {
   _devTools = nullptr;
+  _devToolsInspectedPageBounds = NSZeroRect;
   NSView* view = _devToolsView;
   _devToolsView = nil;
   NSWindow* window = _devToolsWindow;

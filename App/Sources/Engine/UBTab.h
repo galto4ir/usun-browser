@@ -40,8 +40,8 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// The page's renderer process ended unexpectedly (crash, killed, out of memory).
 /// `isCrashed` stays YES until the next reload or navigation (loadURL, back, forward).
 - (void)tabRendererDidCrash:(UBTab*)tab;
-/// DevTools were requested, opened, moved or closed: lay out `dockedDevToolsView` (or
-/// remove it when it is nil). The view must be placed in the tab's window while the tab
+/// DevTools were requested, opened, moved, resized inside (`devToolsInspectedPageBounds`)
+/// or closed: lay out `dockedDevToolsView` and the page (or remove it when it is nil). The view must be placed in the tab's window while the tab
 /// is shown, and taken out with the tab's view when it is not.
 - (void)tabDevToolsDidChange:(UBTab*)tab;
 /// The user moved DevTools from inside DevTools (its "Dock side" buttons or its own
@@ -111,10 +111,16 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 @property(nonatomic, readonly) BOOL hasDevTools;
 /// Where this tab's DevTools are (meaningful while they are requested or open).
 @property(nonatomic, readonly) UBDevToolsDock devToolsDock;
-/// The view to put next to the page while DevTools are docked (from the request until
+/// The view to put under the page while DevTools are docked (from the request until
 /// they close or undock); nil otherwise. It holds the DevTools browser and fills whatever
-/// frame it gets.
+/// frame it gets. Docked DevTools cover the whole tab area, as in Chrome: give this view
+/// all of it, and put the page above it at `devToolsInspectedPageBounds`.
 @property(nonatomic, readonly, nullable) NSView* dockedDevToolsView;
+/// Where docked DevTools left room for the page, in `dockedDevToolsView`'s coordinates
+/// with a top-left origin (DevTools' own panels and splitter take the rest). NSZeroRect
+/// until DevTools have said so, and after they close or undock: the page then keeps the
+/// whole area. tabDevToolsDidChange: follows every change.
+@property(nonatomic, readonly) NSRect devToolsInspectedPageBounds;
 /// This tab's undocked DevTools window while it is shown.
 @property(nonatomic, readonly, nullable) NSWindow* devToolsWindow;
 /// YES while DevTools is open and stores its data in this tab's profile (the same

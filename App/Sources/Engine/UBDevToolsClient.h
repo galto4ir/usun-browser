@@ -25,6 +25,9 @@
 ///    Chromium's devtools_compatibility.js, and forwards every embedder call here;
 ///  - protocol messages go to the inspected page with SendDevToolsMessage, and replies
 ///    and events come back through a CefDevToolsMessageObserver;
+///  - a docked frontend covers the whole tab area and leaves room for the page; it says
+///    where with `setInspectedPageBounds`, and the tab passes that on
+///    (`devToolsInspectedPageBounds`), so the page is laid out over it there;
 ///  - the frontend's settings are kept in the profile's own `devtools.preferences`, as
 ///    Chromium does. When the frontend's "Dock side" buttons (or its ⇧⌘D) store
 ///    `currentDockState`, the tab moves DevTools there.
