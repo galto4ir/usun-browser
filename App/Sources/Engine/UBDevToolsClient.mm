@@ -36,6 +36,19 @@ std::string ToJSON(CefRefPtr<CefValue> value) {
   return CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString();
 }
 
+/// A number of an embedder message's dictionary (JSON writes whole numbers as integers);
+/// 0 if it is missing.
+double Number(CefRefPtr<CefDictionaryValue> values, const char* key) {
+  switch (values->GetType(key)) {
+    case VTYPE_INT:
+      return values->GetInt(key);
+    case VTYPE_DOUBLE:
+      return values->GetDouble(key);
+    default:
+      return 0;
+  }
+}
+
 /// The id of a protocol reply ({"id":123,...}), read without parsing the whole message
 /// (some are megabytes); 0 for events.
 int MessageID(const char* message, size_t size) {
@@ -329,6 +342,17 @@ void UBDevToolsClient::HandleEmbedderMessage(const std::string& json) {
   } else if (method == "getHostConfig") {
     result = CefValue::Create();
     result->SetDictionary(CefDictionaryValue::Create());
+  } else if (method == "setInspectedPageBounds") {
+    // [{x, y, width, height}]: where a docked frontend left room for the page, in its own
+    // view (top-left origin). The tab's delegate puts the page there, over DevTools.
+    if (params->GetSize() > 0 && params->GetType(0) == VTYPE_DICTIONARY) {
+      CefRefPtr<CefDictionaryValue> bounds = params->GetDictionary(0);
+      const NSRect rect = NSMakeRect(Number(bounds, "x"), Number(bounds, "y"),
+                                     Number(bounds, "width"), Number(bounds, "height"));
+      dispatch_async(dispatch_get_main_queue(), ^{
+        [tab devToolsInspectedPageBoundsChanged:rect];
+      });
+    }
   } else if (method == "setIsDocked") {
     // Answered (the frontend waits for it); where DevTools goes follows currentDockState.
   } else if (method == "closeWindow") {

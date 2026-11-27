@@ -27,7 +27,8 @@ final class CommandBarPanel: NSPanel {
 }
 
 /// Shows one command bar over a browser window: a child window (it moves with the
-/// window), 640 pt wide, centered, its top a fifth of the way down, as tall as its rows.
+/// window), 720 pt wide, in the middle of the window (a list of five results is centered;
+/// the top stays put as the list grows), as tall as its rows.
 /// It closes on Esc, after a choice, when it loses focus, or when the owner calls close().
 final class CommandBarController: NSObject, NSWindowDelegate {
     let model: CommandBarModel
@@ -90,7 +91,10 @@ final class CommandBarController: NSObject, NSWindowDelegate {
         guard let parent, !isClosed else { return }
         let height = CommandBarView.height(rows: rows ?? model.items.count)
         let frame = parent.frame
-        let top = frame.maxY - max(60, frame.height * 0.2)
+        // Centered: a list of `centeredRows` results sits in the middle of the window. The
+        // top stays put while the list grows and shrinks below it.
+        let centered = CommandBarView.height(rows: CommandBarView.centeredRows)
+        let top = min(frame.maxY - 40, frame.midY + centered / 2)
         panel.setFrame(NSRect(x: frame.midX - CommandBarView.width / 2, y: top - height,
                               width: CommandBarView.width, height: height), display: true)
         panel.invalidateShadow()

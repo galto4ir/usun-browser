@@ -215,7 +215,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func layOutTab(_ model: TabViewModel?) {
         let tab = model?.tab
         tabContent.show(page: tab?.view, devTools: tab?.dockedDevToolsView,
-                        dock: tab.map { DevToolsDock($0.devToolsDock) } ?? .right)
+                        inspectedPageBounds: tab?.devToolsInspectedPageBounds ?? .zero)
     }
 
     // MARK: Sidebar
