@@ -45,6 +45,26 @@ final class ChromiumCookieCryptoTests: XCTestCase {
         XCTAssertNil(ChromiumCookieCrypto.decrypt(encrypted, key: key + key, hostKey: "a.example", databaseVersion: 24))
     }
 
+    func testAWrongKeyWithBadPaddingGivesNilWithoutTheHostHash() {
+        // Keys found by trying "wrong-0"…"wrong-3999": with CommonCrypto checking the
+        // padding, each of these gave a (garbage) value for "abc123" at version 23.
+        let encrypted = ChromiumCookieCrypto.encrypt("abc123", key: key, hostKey: "a.example", databaseVersion: 23)
+        for password in ["wrong-223", "wrong-360", "wrong-431", "wrong-607", "wrong-1147", "wrong-1392", "wrong-1676"] {
+            let other = ChromiumCookieCrypto.key(fromSafeStoragePassword: password)
+            XCTAssertNil(ChromiumCookieCrypto.decrypt(encrypted, key: other, hostKey: "a.example", databaseVersion: 23), password)
+        }
+    }
+
+    func testPaddingIsCheckedInFull() {
+        XCTAssertEqual(ChromiumCookieCrypto.unpadded(Data([0x61, 0x62, 0x02, 0x02])), Data([0x61, 0x62]))
+        XCTAssertEqual(ChromiumCookieCrypto.unpadded(Data(repeating: 16, count: 16)), Data())
+        XCTAssertNil(ChromiumCookieCrypto.unpadded(Data([0x61, 0x01, 0x02])), "not all padding bytes are n")
+        XCTAssertNil(ChromiumCookieCrypto.unpadded(Data([0x61, 0x00])), "0 is not a padding")
+        XCTAssertNil(ChromiumCookieCrypto.unpadded(Data(repeating: 17, count: 17)), "more than a block")
+        XCTAssertNil(ChromiumCookieCrypto.unpadded(Data([0x03, 0x03])), "longer than the data")
+        XCTAssertNil(ChromiumCookieCrypto.unpadded(Data()))
+    }
+
     func testAWrongHostGivesNilWhenTheHashIsThere() {
         let encrypted = ChromiumCookieCrypto.encrypt("abc123", key: key, hostKey: "a.example", databaseVersion: 24)
         XCTAssertNil(ChromiumCookieCrypto.decrypt(encrypted, key: key, hostKey: "b.example", databaseVersion: 24))
