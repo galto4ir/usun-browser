@@ -15,10 +15,18 @@ for url in "${SOURCES[@]}"; do
   head -1 "$TMP/$(basename "$url")" | grep -q '^\[Adblock Plus' || { echo "Not a filter list: $url" >&2; exit 1; }
 done
 
-HOSTS="$(cat "$TMP"/*.txt | tr -d '\r' \
-  | grep -E '^\|\|[A-Za-z0-9.-]+\^(\$third-party)?$' \
-  | sed -E 's/^\|\|([^^]+)\^.*$/\1/' | tr 'A-Z' 'a-z' \
-  | grep -E '^[a-z0-9-]+(\.[a-z0-9-]+)+$' | sort -u)"
+# Host rules with no options, or options that only name request types (and
+# third-party): ||host^ / ||host^$third-party / ||google-analytics.com^$script,xmlhttprequest.
+# Rules limited to some sites ($domain=), negated types (~script), popups, whole-document
+# rules and redirects are left out: the engine blocks a listed host for every page and
+# every sub-resource type.
+TYPES='(third-party|script|image|stylesheet|xmlhttprequest|subdocument|ping|media|font|websocket|other|object)'
+HOSTS="$( { cat "$TMP"/*.txt | tr -d '\r' \
+  | grep -E "^\\|\\|[A-Za-z0-9.-]+\\^(\\\$$TYPES(,$TYPES)*)?\$" \
+  | sed -E 's/^\|\|([^^]+)\^.*$/\1/'
+  # Ours (MIT): giant ad hosts that EasyList blocks only by path (see the file).
+  grep -vE '^(#|$)' "$ROOT/App/Resources/Blocklist/extra-hosts.txt"
+} | tr 'A-Z' 'a-z' | grep -E '^[a-z0-9-]+(\.[a-z0-9-]+)+$' | sort -u)"
 COUNT="$(printf '%s\n' "$HOSTS" | wc -l | tr -d ' ')"
 [ "$COUNT" -gt 5000 ] || { echo "Only $COUNT hosts: refusing" >&2; exit 1; }
 

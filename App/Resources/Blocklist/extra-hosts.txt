@@ -1,0 +1,7 @@
+# Ad and tracker hosts that EasyList blocks only by path or for some sites, but that serve
+# nothing but ads and tracking on every site. Part of Usun Browser (MIT). Merged into
+# blocklist.txt by scripts/update-blocklist.sh. Main-frame visits are never blocked.
+doubleclick.net
+googlesyndication.com
+googleadservices.com
+adservice.google.com
