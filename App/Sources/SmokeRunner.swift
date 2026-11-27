@@ -34,6 +34,10 @@ final class SmokeRunner {
     private weak var secondDevToolsView: NSView?
     /// nil until the cookie check has run: "ok" or what went wrong.
     private var cookieResult: String?
+    /// import: the controller while it runs, then the new profile's id once every check
+    /// has passed.
+    private var importController: ImportController?
+    private var importedProfileID: String?
 
     init(config: SmokeConfig, session: WindowSession, window: NSWindow?) {
         self.config = config
@@ -97,6 +101,8 @@ final class SmokeRunner {
             count == 3 ? finish(ok: true) : fail("expected 3 blocked requests, counted \(count)")
         case .bench:
             checkBenchStep(selected)
+        case .importBrowser:
+            checkImportStep(selected, title: title, onFirstProfile: onFirstProfile)
         }
     }
 
@@ -316,6 +322,116 @@ final class SmokeRunner {
               tabs.allSatisfy({ $0.tab.map { !$0.isLoading && !$0.title.isEmpty } ?? false })
         else { return }
         finish(ok: true)
+    }
+
+    static let importCookieURL = "https://import.usun.test/"
+    static let importCookieName = "usun_import"
+
+    /// import: once the first page has loaded, everything in the fixture folder is
+    /// imported (ImportController, as the sheet does) and checked; then the window
+    /// switches to the new profile and its pinned tab must load.
+    private func checkImportStep(_ selected: TabViewModel, title: String, onFirstProfile: Bool) {
+        switch dockStep {
+        case 0:
+            guard onFirstProfile, title == Self.firstPageTitle else { return }
+            let controller = ImportController(profiles: session.profiles)
+            let choices = controller.choices()
+            guard choices.count == 1, controller.runningBrowsers(for: choices).isEmpty else {
+                return fail("expected 1 thing to import, found \(choices.map(\.id))")
+            }
+            importController = controller
+            controller.run(
+                choices, options: ImportOptions(),
+                progress: { NSLog("Usun smoke: import: %@", $0) },
+                completion: { [weak self] summary in self?.checkImport(summary) }
+            )
+        case 1:
+            // The import and its checks are done: show the new profile's pinned tab.
+            guard let id = importedProfileID else { return }
+            guard session.switchTo(id) else { return fail("could not switch to the imported profile") }
+            guard let pinned = state.list.pinned.first else { return fail("the imported profile shows no pinned tab") }
+            state.select(pinned.id)
+        case 2:
+            guard !onFirstProfile, selected.id == state.list.pinned.first?.id, title == config.expectedTitle else { return }
+            finish(ok: true)
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: import step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// Everything the fixture holds must have arrived in one new profile, and its cookie
+    /// (decrypted) in that profile only. Every problem is reported, not just the first.
+    private func checkImport(_ summary: ImportSummary) {
+        importController = nil
+        let profiles = session.profiles
+        let store = profiles.store
+        var problems: [String] = []
+        guard summary.profiles.count == 1, let imported = summary.profiles.first, !imported.profileID.isEmpty,
+              let record = profiles.profile(imported.profileID)
+        else { return fail("the import did not create one profile: \(summary.profiles.map(\.problems))") }
+        let id = record.id
+
+        if record.name != "Smoke Space" || record.icon != "🧪" || record.color != "#00c2ff" {
+            problems.append("the new profile is \(record.name) \(record.icon) \(record.color)")
+        }
+        let tabs = (try? store.openTabs(profileID: id)) ?? []
+        if tabs.count != 2 || tabs[0].section != .pinned || !tabs[0].url.hasSuffix("/smoke.html")
+            || tabs[1].section != .today || !tabs[1].url.hasSuffix("/" + Self.secondPageName) {
+            problems.append("its saved tabs are \(tabs.map { "\($0.section) \($0.url)" })")
+        }
+        let bookmarks = ((try? store.bookmarks.all(profileID: id)) ?? []).map(\.url)
+        if bookmarks != ["https://import.usun.test/bookmark"] {
+            problems.append("its bookmarks are \(bookmarks)")
+        }
+        let found = ((try? store.history.search(profileID: id, query: "Import History", limit: 5)) ?? []).map(\.url)
+        if found != ["https://import.usun.test/history"] {
+            problems.append("searching its history for “Import History” found \(found)")
+        }
+        if imported.tabs != 2 || imported.bookmarks != 1 || imported.history != 1
+            || imported.cookiesFound != 1 || imported.cookiesImported != 1 {
+            problems.append(
+                "the summary counts \(imported.tabs) tabs, \(imported.bookmarks) bookmarks, \(imported.history) history "
+                    + "entries, \(imported.cookiesImported) of \(imported.cookiesFound) cookies"
+            )
+        }
+        if imported.savedPasswords != 2 {
+            problems.append("the summary counts \(imported.savedPasswords) saved passwords, not 2")
+        }
+        if !imported.problems.isEmpty {
+            problems.append("the summary lists problems: \(imported.problems)")
+        }
+
+        guard let first = profiles.context(for: ProfileRecord.firstProfile.id), let new = profiles.context(for: id) else {
+            return fail((problems + ["no context for the first or the imported profile"]).joined(separator: "; "))
+        }
+        new.cookies(forURL: Self.importCookieURL) { [weak self] newCookies in
+            first.cookies(forURL: Self.importCookieURL) { firstCookies in
+                guard let self else { return }
+                // The value is never logged, as for real cookies.
+                if let cookie = newCookies.first(where: { $0.name == Self.importCookieName }) {
+                    if cookie.value != "imported" {
+                        problems.append("the imported cookie has another value")
+                    }
+                    if cookie.domain != ".import.usun.test" || !cookie.secure || cookie.httpOnly
+                        || cookie.sameSite != .lax || cookie.expires == nil {
+                        problems.append("the imported cookie lost its domain, Secure, SameSite or expiry")
+                    }
+                } else {
+                    problems.append("the cookie is not in the imported profile")
+                }
+                if firstCookies.contains(where: { $0.name == Self.importCookieName }) {
+                    problems.append("the cookie leaked into the first profile")
+                }
+                if problems.isEmpty {
+                    self.importedProfileID = id
+                } else {
+                    self.fail(problems.joined(separator: "; "))
+                }
+            }
+        }
     }
 
     private var secondPageURL: URL {

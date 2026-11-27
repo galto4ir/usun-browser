@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
@@ -16,8 +16,14 @@
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab
 #   blocking  requests to listed hosts (and their subdomains) are cancelled and counted, within
 #             their rule's request types and except @@ hosts; others are not
+#   import   a fake Arc install (scripts/make-import-fixture.py; never the real browsers or the
+#             Keychain) becomes a new profile: its Space's name, emoji and colour, its tabs,
+#             bookmark, history entry and decrypted cookie (in that profile only); the fake
+#             install's files are left exactly as they were
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
+# SMOKE_IMPORT_PASSWORD gives the "import" run another Safe Storage password than the one
+# its fixture was made with, to prove the cookie check can fail.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/DerivedData/Build/Products/${CONFIG:-Debug}/Usun Browser.app"
@@ -165,5 +171,28 @@ fi
 if want blocking; then
   USUN_SMOKE_BLOCK_HOSTS='ads.usun-smoke.test;ping.usun-smoke.test $ping;img.usun-smoke.test $image;@@ok.ads.usun-smoke.test' \
     run_app blocking blocking.html blocking "Usun Blocking Done" "$WORK/blocking" blocking.html
+fi
+if want import; then
+  import_src="$WORK/import-src"
+  import_password="usun-smoke-safe-storage"
+  python3 -I "$ROOT/scripts/make-import-fixture.py" "$import_src" "$import_password" \
+    "file://$ROOT/tests/Fixtures/smoke.html" "file://$ROOT/tests/Fixtures/tab-two.html"
+  import_cookies="$import_src/Arc/User Data/Default/Cookies"
+  cp "$import_cookies" "$WORK/import-cookies-before"
+  # Every file of the fake install, with its checksum.
+  import_listing() { (cd "$import_src" && find . -type f -exec shasum -a 256 {} + | sort -k 2); }
+  import_listing >"$WORK/import-files-before"
+  USUN_SMOKE_IMPORT_ROOT="$import_src" \
+  USUN_SMOKE_IMPORT_PASSWORD="${SMOKE_IMPORT_PASSWORD:-$import_password}" \
+    run_app import smoke.html import "Usun Smoke OK" "$WORK/import" smoke.html
+  # The importer reads copies: the source must be untouched (no change, no new file).
+  if ! cmp -s "$import_cookies" "$WORK/import-cookies-before"; then
+    echo "The import changed the source's Cookies file (import)" >&2
+    exit 1
+  fi
+  if ! import_listing | diff - "$WORK/import-files-before" >&2; then
+    echo "The import changed the source's files (import)" >&2
+    exit 1
+  fi
 fi
 echo "SMOKE PASS"
