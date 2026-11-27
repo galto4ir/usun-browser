@@ -1,0 +1,115 @@
+import Foundation
+
+/// One page a profile visited: its latest title, how often and when it was last visited.
+public struct HistoryEntry: Equatable, Sendable, Identifiable {
+    public var id: Int64
+    public var profileID: String
+    public var url: String
+    public var title: String
+    public var visitCount: Int
+    public var lastVisit: Date
+
+    public init(id: Int64, profileID: String, url: String, title: String, visitCount: Int, lastVisit: Date) {
+        self.id = id
+        self.profileID = profileID
+        self.url = url
+        self.title = title
+        self.visitCount = visitCount
+        self.lastVisit = lastVisit
+    }
+}
+
+/// Each profile's browsing history in `app.sqlite`, searchable by any part of a title or
+/// URL (FTS5 trigram index `history_fts`, kept in step by triggers). Use it from the main
+/// thread, like `BrowserStore` (it shares its database).
+public final class HistoryStore {
+    private let database: Database
+
+    /// History older than this is pruned at launch.
+    public static let retention: TimeInterval = 365 * 24 * 3600
+
+    init(database: Database) {
+        self.database = database
+    }
+
+    /// Pages worth remembering (in the history, as bookmarks): http, https and file. Never
+    /// about:, data:, view-source: or Chromium's own pages.
+    public static func isRecorded(_ url: String) -> Bool {
+        guard let scheme = URL(string: url)?.scheme?.lowercased() else { return false }
+        return ["http", "https", "file"].contains(scheme)
+    }
+
+    /// A visit to `url` at `date`: adds it, or counts one more visit. A non-empty `title`
+    /// replaces the saved one; an empty one keeps it.
+    public func recordVisit(profileID: String, url: String, title: String, at date: Date) throws {
+        guard Self.isRecorded(url) else { return }
+        try database.query("""
+            INSERT INTO history (profile_id, url, title, visit_count, last_visit) VALUES (?, ?, ?, 1, ?)
+            ON CONFLICT(profile_id, url) DO UPDATE SET
+              visit_count = visit_count + 1,
+              last_visit = excluded.last_visit,
+              title = CASE WHEN excluded.title = '' THEN title ELSE excluded.title END
+            """, [.text(profileID), .text(url), .text(title), .real(date.timeIntervalSinceReferenceDate)])
+    }
+
+    /// The page's title, once it has one (pages get their title after the visit starts).
+    public func updateTitle(profileID: String, url: String, title: String) throws {
+        guard !title.isEmpty else { return }
+        try database.query(
+            "UPDATE history SET title = ? WHERE profile_id = ? AND url = ? AND title != ?",
+            [.text(title), .text(profileID), .text(url), .text(title)]
+        )
+    }
+
+    public func entry(profileID: String, url: String) throws -> HistoryEntry? {
+        BrowserStore.decode(try database.query(
+            "SELECT * FROM history WHERE profile_id = ? AND url = ?", [.text(profileID), .text(url)]
+        ), Self.entry).first
+    }
+
+    /// The profile's entries containing every word of `query` in their title or URL (any
+    /// case), most recently visited first. Words of 3+ characters use the index; shorter
+    /// ones are matched with LIKE.
+    public func search(profileID: String, query: String, limit: Int) throws -> [HistoryEntry] {
+        let words = SearchText.words(query)
+        guard !words.isEmpty, limit > 0 else { return [] }
+        let indexed = words.filter(SearchText.isIndexable)
+        let filter = SearchText.likeFilter(words.filter { !SearchText.isIndexable($0) }, title: "h.title", url: "h.url")
+        let rows: [Row]
+        if indexed.isEmpty {
+            rows = try database.query(
+                "SELECT h.* FROM history h WHERE h.profile_id = ?\(filter.sql) ORDER BY h.last_visit DESC, h.id DESC LIMIT ?",
+                [.text(profileID)] + filter.arguments + [.integer(Int64(limit))]
+            )
+        } else {
+            rows = try database.query("""
+                SELECT h.* FROM history_fts JOIN history h ON h.id = history_fts.rowid
+                WHERE history_fts MATCH ? AND h.profile_id = ?\(filter.sql)
+                ORDER BY h.last_visit DESC, h.id DESC LIMIT ?
+                """, [.text(SearchText.ftsQuery(indexed)), .text(profileID)] + filter.arguments
+                    + [.integer(Int64(limit))])
+        }
+        return BrowserStore.decode(rows, Self.entry)
+    }
+
+    /// Forgets the profile's whole history (History › Clear History…).
+    public func clear(profileID: String) throws {
+        try database.query("DELETE FROM history WHERE profile_id = ?", [.text(profileID)])
+    }
+
+    /// Forgets every profile's visits before `date` (at launch: `retention`).
+    public func prune(before date: Date) throws {
+        try database.query("DELETE FROM history WHERE last_visit < ?", [.real(date.timeIntervalSinceReferenceDate)])
+    }
+
+    static func entry(_ row: Row) throws -> HistoryEntry {
+        guard let id = row.integer("id") else { throw BrowserStore.UnreadableRow(description: "id is not an integer") }
+        return HistoryEntry(
+            id: id, profileID: try BrowserStore.text(row, "profile_id"), url: try BrowserStore.text(row, "url"),
+            title: try BrowserStore.text(row, "title"), visitCount: try BrowserStore.integer(row, "visit_count"),
+            lastVisit: try BrowserStore.date(row, "last_visit")
+        )
+    }
+}
+
+public final class BookmarkStore { init(database: Database) {} }

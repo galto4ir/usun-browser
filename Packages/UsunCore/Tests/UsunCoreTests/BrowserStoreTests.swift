@@ -23,8 +23,8 @@ final class BrowserStoreTests: XCTestCase {
         return dir
     }
 
-    func testFreshStoreIsAtSchemaVersion2() throws {
-        XCTAssertEqual(try makeStore().database.userVersion(), 2)
+    func testFreshStoreIsAtSchemaVersion3() throws {
+        XCTAssertEqual(try makeStore().database.userVersion(), 3)
     }
 
     private func record(_ id: String, profile: String, _ section: TabSection = .today, _ position: Int = 0) -> TabRecord {
@@ -156,9 +156,29 @@ final class BrowserStoreTests: XCTestCase {
             try db.setUserVersion(1)
         }
         let migrated = try BrowserStore(database: db)
-        XCTAssertEqual(try db.userVersion(), 2)
+        XCTAssertEqual(try db.userVersion(), BrowserStore.schemaVersion)
         XCTAssertEqual(try migrated.profiles().map(\.color), ["#00c2ff", "#f5a524"],
                        "only the untouched first profile is recolored; other profiles keep their color")
+    }
+
+    func testSchemaV3AddsHistoryAndBookmarksToAV2StoreKeepingItsTabs() throws {
+        let db = try Database(path: ":memory:")
+        do {
+            // A Plan 2B database: schema 2, with a tab and none of the v3 tables.
+            let store = try BrowserStore(database: db)
+            _ = try store.profilesCreatingDefault()
+            try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0)])
+            try db.execute("""
+                DROP TRIGGER history_ai; DROP TRIGGER history_ad; DROP TRIGGER history_au;
+                DROP TABLE history_fts; DROP TABLE history; DROP TABLE bookmarks;
+                """)
+            try db.setUserVersion(2)
+        }
+        let migrated = try BrowserStore(database: db)
+        XCTAssertEqual(try db.userVersion(), 3)
+        XCTAssertEqual(try migrated.openTabs(profileID: "personal").map(\.id), ["a"])
+        try migrated.history.recordVisit(profileID: "personal", url: "https://a.com/", title: "Alpha", at: t0)
+        XCTAssertEqual(try migrated.history.search(profileID: "personal", query: "alpha", limit: 5).count, 1)
     }
 
     func testDefaultProfileIsCreatedOnlyOnce() throws {
