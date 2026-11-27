@@ -19,16 +19,23 @@ public enum ChromiumData {
 
     // MARK: Local State and Bookmarks (JSON)
 
+    /// Whether `name` can be a profile folder inside the browser's data folder: not
+    /// empty, not "." or "..", and without "/" or ":" (it must not lead anywhere else).
+    public static func isValidProfileDirectory(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains(":")
+    }
+
     /// The browser's profiles from its `Local State` file (`profile.info_cache`), sorted
     /// by folder with `Default` first. If it lists none, the single profile `Default`.
+    /// A folder name that isn't valid (`isValidProfileDirectory`) is skipped.
     public static func profiles(localState: Data) -> [BrowserProfile] {
         let root = (try? JSONSerialization.jsonObject(with: localState)) as? [String: Any]
         let cache = (root?["profile"] as? [String: Any])?["info_cache"] as? [String: Any] ?? [:]
-        let profiles = cache.map { directory, info in
+        guard !cache.isEmpty else { return [BrowserProfile(directory: "Default", name: "Default")] }
+        let profiles = cache.filter { isValidProfileDirectory($0.key) }.map { directory, info in
             let name = (info as? [String: Any])?["name"] as? String
             return BrowserProfile(directory: directory, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? directory)
         }
-        guard !profiles.isEmpty else { return [BrowserProfile(directory: "Default", name: "Default")] }
         return profiles.sorted { first, second in
             if (first.directory == "Default") != (second.directory == "Default") { return first.directory == "Default" }
             // Numeric, so that "Profile 2" comes before "Profile 10".

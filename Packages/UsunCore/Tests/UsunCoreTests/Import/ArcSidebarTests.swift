@@ -73,6 +73,28 @@ final class ArcSidebarTests: XCTestCase {
         XCTAssertEqual(spaces[1].tabs, [])
     }
 
+    func testSpacesWithABadProfileFolderAreSkipped() throws {
+        func space(_ id: String, _ folder: String) -> String {
+            let profile = "{\"custom\": {\"_0\": {\"directoryBasename\": \"\(folder)\"}}}"
+            return "\"\(id)\", {\"value\": {\"id\": \"\(id)\", \"title\": \"\(id)\", \"profile\": \(profile)}}"
+        }
+        let bad = ["", ".", "..", "../Chrome", "/tmp", "a:b"]
+        let models = bad.enumerated().map { space("bad\($0.offset)", $0.element) } + [space("good", "Profile 2")]
+        let json = """
+        {"sidebarSyncState": {
+          "spaceModels": [\(models.joined(separator: ", "))],
+          "items": [
+            "top", {"value": {"id": "top", "childrenIds": ["fav"], "data": {"itemContainer": {"containerType": {"topApps": {"_0": {"custom": {"_0": {"directoryBasename": ".."}}}}}}}}},
+            "fav", {"value": {"id": "fav", "childrenIds": [], "data": {"tab": {"savedURL": "https://a.example/"}}}}
+          ]
+        }}
+        """
+        let spaces = try ArcSidebar.spaces(from: Data(json.utf8))
+        XCTAssertEqual(spaces.map(\.id), ["good"])
+        XCTAssertEqual(spaces.first?.profileDirectory, "Profile 2")
+        XCTAssertEqual(spaces.first?.tabs, [])
+    }
+
     func testColorsAreClampedAndNeedAllThreeParts() {
         XCTAssertEqual(ArcSidebar.hex(from: ["red": 1.4, "green": -0.2, "blue": 0.5]), "#ff0080")
         XCTAssertNil(ArcSidebar.hex(from: ["red": 1, "green": 1]))

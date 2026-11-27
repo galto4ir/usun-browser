@@ -68,13 +68,14 @@ public enum ArcSidebar {
         for (id, model) in itemModels {
             let container = (model["data"] as? Model)?["itemContainer"] as? Model
             let topApps = (container?["containerType"] as? Model)?["topApps"] as? Model
-            guard let profile = topApps?["_0"] as? Model else { continue }
-            favoriteContainers[directory(of: profile), default: []].append(id)
+            guard let profile = topApps?["_0"] as? Model, let directory = directory(of: profile) else { continue }
+            favoriteContainers[directory, default: []].append(id)
         }
 
-        return orderedIDs.map { id in
+        return orderedIDs.compactMap { id in
             let model = byID[id] ?? [:]
-            let profileDirectory = directory(of: model["profile"])
+            // A Space whose folder name isn't a plain folder name is skipped.
+            guard let profileDirectory = directory(of: model["profile"]) else { return nil }
             let custom = model["customInfo"] as? Model
             let emoji = (custom?["iconType"] as? Model)?["emoji_v2"] as? String
             let palette = (custom?["windowTheme"] as? Model)?["primaryColorPalette"] as? Model
@@ -172,11 +173,14 @@ public enum ArcSidebar {
     }
 
     /// The profile folder of Arc's profile object: `{"default": true}` is "Default", and
-    /// `{"custom": {"_0": {"directoryBasename": …}}}` names its own. Anything else is
-    /// taken as the default profile.
-    private static func directory(of value: Any?) -> String {
+    /// `{"custom": {"_0": {"directoryBasename": …}}}` names its own. nil if that name
+    /// isn't valid (`ChromiumData.isValidProfileDirectory`: empty, ".", "..", with "/" or
+    /// ":"). Anything else is taken as the default profile.
+    private static func directory(of value: Any?) -> String? {
         let custom = ((value as? Model)?["custom"] as? Model)?["_0"] as? Model
-        if let name = custom?["directoryBasename"] as? String, !name.isEmpty { return name }
+        if let name = custom?["directoryBasename"] as? String {
+            return ChromiumData.isValidProfileDirectory(name) ? name : nil
+        }
         return "Default"
     }
 }

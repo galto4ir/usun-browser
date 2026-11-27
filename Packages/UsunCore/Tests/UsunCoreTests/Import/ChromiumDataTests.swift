@@ -36,6 +36,22 @@ final class ChromiumDataTests: XCTestCase {
         ])
     }
 
+    func testProfileFoldersThatAreNotPlainNamesAreSkipped() {
+        let localState = """
+        {"profile": {"info_cache": {
+          "": {"name": "Empty"}, ".": {"name": "Dot"}, "..": {"name": "Up"}, "../Chrome": {"name": "Escape"},
+          "/etc": {"name": "Root"}, "a:b": {"name": "Colon"}, "Profile 3": {"name": "Fine"}
+        }}}
+        """
+        XCTAssertEqual(ChromiumData.profiles(localState: Data(localState.utf8)), [.init(directory: "Profile 3", name: "Fine")])
+        for name in ["", ".", "..", "a/b", "/", "a:b", "../x"] {
+            XCTAssertFalse(ChromiumData.isValidProfileDirectory(name), name)
+        }
+        for name in ["Default", "Profile 1", "..hidden", "a.b", "Профиль"] {
+            XCTAssertTrue(ChromiumData.isValidProfileDirectory(name), name)
+        }
+    }
+
     func testAnEmptyOrUnreadableLocalStateMeansTheDefaultProfile() {
         let fallback = [ChromiumData.BrowserProfile(directory: "Default", name: "Default")]
         XCTAssertEqual(ChromiumData.profiles(localState: Data(#"{"profile": {"info_cache": {}}}"#.utf8)), fallback)
