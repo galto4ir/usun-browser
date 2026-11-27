@@ -1,0 +1,5 @@
+blocklist.txt is derived from EasyList and EasyPrivacy (https://easylist.to), by The
+EasyList authors (https://easylist.to/pages/about.html). It is used and redistributed
+under the Creative Commons Attribution-ShareAlike 3.0 Unported licence
+(https://creativecommons.org/licenses/by-sa/3.0/): it keeps only the plain host rules of
+those lists, one host per line. Usun Browser's code is MIT-licensed; this file is not.

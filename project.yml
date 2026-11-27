@@ -51,6 +51,9 @@ targets:
       - path: App/Resources/Fonts
         type: folder
         buildPhase: resources
+      - path: App/Resources/Blocklist
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: UsunBrowserHelper
         embed: false
