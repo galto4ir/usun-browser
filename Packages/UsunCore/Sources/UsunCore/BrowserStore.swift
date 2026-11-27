@@ -22,10 +22,16 @@ public enum BrowserStoreError: Error, Equatable, CustomStringConvertible {
 /// and small settings. Use it from the main thread.
 public final class BrowserStore {
     public let database: Database
-    static let schemaVersion = 2
+    /// Each profile's history (same database).
+    public let history: HistoryStore
+    /// Each profile's bookmarks (same database).
+    public let bookmarks: BookmarkStore
+    static let schemaVersion = 3
 
     public init(database: Database) throws {
         self.database = database
+        history = HistoryStore(database: database)
+        bookmarks = BookmarkStore(database: database)
         try migrate()
     }
 
@@ -172,9 +178,51 @@ public final class BrowserStore {
                     "UPDATE profiles SET color = '#00c2ff' WHERE id = 'personal' AND color = '#f5a524'"
                 )
             }
+            if version < 3 {
+                try database.execute(Self.historyAndBookmarksSchema)
+            }
             try database.setUserVersion(Self.schemaVersion)
         }
     }
+
+    /// Schema v3: history (with its full-text index, kept by triggers) and bookmarks, per
+    /// profile. ON DELETE CASCADE removes them with their profile; the cascade fires the
+    /// delete trigger, so the index stays in step. The index is rebuilt at the end, so rows
+    /// written before it (or its triggers) existed are indexed too.
+    private static let historyAndBookmarksSchema = """
+        CREATE TABLE IF NOT EXISTS history (
+          id INTEGER PRIMARY KEY,
+          profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          url TEXT NOT NULL,
+          title TEXT NOT NULL,
+          visit_count INTEGER NOT NULL,
+          last_visit REAL NOT NULL,
+          UNIQUE (profile_id, url)
+        );
+        CREATE INDEX IF NOT EXISTS history_by_recency ON history (profile_id, last_visit DESC);
+        CREATE VIRTUAL TABLE IF NOT EXISTS history_fts USING fts5(
+          title, url, content='history', content_rowid='id', tokenize='trigram'
+        );
+        CREATE TRIGGER IF NOT EXISTS history_ai AFTER INSERT ON history BEGIN
+          INSERT INTO history_fts (rowid, title, url) VALUES (new.id, new.title, new.url);
+        END;
+        CREATE TRIGGER IF NOT EXISTS history_ad AFTER DELETE ON history BEGIN
+          INSERT INTO history_fts (history_fts, rowid, title, url) VALUES ('delete', old.id, old.title, old.url);
+        END;
+        CREATE TRIGGER IF NOT EXISTS history_au AFTER UPDATE OF title, url ON history BEGIN
+          INSERT INTO history_fts (history_fts, rowid, title, url) VALUES ('delete', old.id, old.title, old.url);
+          INSERT INTO history_fts (rowid, title, url) VALUES (new.id, new.title, new.url);
+        END;
+        CREATE TABLE IF NOT EXISTS bookmarks (
+          id TEXT PRIMARY KEY,
+          profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          url TEXT NOT NULL,
+          title TEXT NOT NULL,
+          created REAL NOT NULL,
+          UNIQUE (profile_id, url)
+        );
+        INSERT INTO history_fts(history_fts) VALUES('rebuild');
+        """
 
     // MARK: Profiles
 
@@ -271,6 +319,28 @@ public final class BrowserStore {
         ), Self.tab)
     }
 
+    /// The profile's archived tabs whose title, name or URL contains every word of
+    /// `query` (any case), most recently used first (the command bar).
+    public func searchArchivedTabs(profileID: String, query: String, limit: Int) throws -> [TabRecord] {
+        let words = SearchText.words(query)
+        guard !words.isEmpty, limit > 0 else { return [] }
+        let filter = SearchText.likeFilter(words, title: "(title || ' ' || COALESCE(custom_title, ''))", url: "url")
+        return Self.decode(try database.query(
+            "SELECT * FROM tabs WHERE profile_id = ? AND section = 'archived'\(filter.sql) ORDER BY last_active DESC, id LIMIT ?",
+            [.text(profileID)] + filter.arguments + [.integer(Int64(limit))]
+        ), Self.tab)
+    }
+
+    /// Takes a tab out of the archive: it is being reopened as a new tab. False if the
+    /// profile has no such archived tab.
+    @discardableResult
+    public func removeArchivedTab(id: String, profileID: String) throws -> Bool {
+        try database.query(
+            "DELETE FROM tabs WHERE id = ? AND profile_id = ? AND section = 'archived'", [.text(id), .text(profileID)]
+        )
+        return database.changes == 1
+    }
+
     /// Replaces the profile's Pinned and Today tabs with `tabs`; archived tabs are kept.
     /// Throws, changing nothing, if a tab's id is already used by an archived tab or by
     /// another profile's tab.
@@ -355,12 +425,12 @@ public final class BrowserStore {
 
     // MARK: Rows
 
-    private struct UnreadableRow: Error, CustomStringConvertible {
+    struct UnreadableRow: Error, CustomStringConvertible {
         let description: String
     }
 
     /// Decodes each row; a row that can't be read is logged and skipped.
-    private static func decode<T>(_ rows: [Row], _ read: (Row) throws -> T) -> [T] {
+    static func decode<T>(_ rows: [Row], _ read: (Row) throws -> T) -> [T] {
         rows.compactMap { row in
             do {
                 return try read(row)
@@ -371,17 +441,17 @@ public final class BrowserStore {
         }
     }
 
-    private static func text(_ row: Row, _ column: String) throws -> String {
+    static func text(_ row: Row, _ column: String) throws -> String {
         guard let value = row.text(column) else { throw UnreadableRow(description: "\(column) is not text") }
         return value
     }
 
-    private static func integer(_ row: Row, _ column: String) throws -> Int {
+    static func integer(_ row: Row, _ column: String) throws -> Int {
         guard let value = row.integer(column) else { throw UnreadableRow(description: "\(column) is not an integer") }
         return Int(value)
     }
 
-    private static func date(_ row: Row, _ column: String) throws -> Date {
+    static func date(_ row: Row, _ column: String) throws -> Date {
         guard let value = row.real(column) else { throw UnreadableRow(description: "\(column) is not a number") }
         return Date(timeIntervalSinceReferenceDate: value)
     }

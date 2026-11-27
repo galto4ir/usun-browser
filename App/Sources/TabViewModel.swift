@@ -23,6 +23,18 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     var onWantsNewTab: ((TabViewModel, URL, Bool) -> Void)?
     /// The page's context menu asked for View Source.
     var onWantsViewSource: ((TabViewModel) -> Void)?
+    /// The main frame committed a different page (a visit, for the history). Only
+    /// committed addresses count: a request that redirects reports where it ended up.
+    var onVisit: ((TabViewModel, String) -> Void)?
+    /// The committed page's title (URL, title): when the title changes or a load
+    /// finishes. Never on the address change itself, when CEF still reports the previous
+    /// page's title (or, after pushState, the old title for the new URL).
+    var onTitle: ((TabViewModel, String, String) -> Void)?
+    /// The last committed page reported as a visit.
+    private var visitedURL = ""
+    /// The title and loading state at the last state change.
+    private var lastTitle = ""
+    private var wasLoading = false
 
     init(record: TabRecord) {
         id = record.id
@@ -70,6 +82,19 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         if canGoForward != tab.canGoForward { canGoForward = tab.canGoForward }
         if favicon !== tab.favicon { favicon = tab.favicon }
         if isCrashed != tab.isCrashed { isCrashed = tab.isCrashed }
+        let titleChanged = tab.title != lastTitle
+        let finishedLoading = wasLoading && !tab.isLoading
+        lastTitle = tab.title
+        wasLoading = tab.isLoading
+        if !visitedURL.isEmpty, titleChanged || finishedLoading {
+            onTitle?(self, visitedURL, tab.title)
+        }
+    }
+
+    func tab(_ tab: UBTab, didCommitURL url: String) {
+        guard !url.isEmpty, url != visitedURL else { return }
+        visitedURL = url
+        onVisit?(self, url)
     }
 
     func tabDidClose(_ tab: UBTab) {

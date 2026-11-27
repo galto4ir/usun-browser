@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
@@ -12,6 +12,7 @@
 #             browser closes in time, no helper is left
 #   devtools-dock  DevTools' own Dock side buttons, ⇧⌘D and Open in Separate Window move the
 #             same DevTools (bottom, window, left, window); the app quits with the window open
+#   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 set -euo pipefail
@@ -145,6 +146,16 @@ if want devtools; then
   # The last choice (Open in Separate Window) is the app's setting now.
   if ! sqlite3 "$WORK/devtools-dock/app.sqlite" "SELECT value FROM settings WHERE key = 'devTools.dock'" | grep -qx undocked; then
     echo "The DevTools dock choice was not saved (devtools-dock)" >&2
+    exit 1
+  fi
+fi
+if want command-bar; then
+  run_app command-bar smoke.html command-bar "Usun Smoke OK" "$WORK/command-bar" smoke.html
+  # Both pages are in the first profile's history, with their titles, once each.
+  visits=$(sqlite3 "$WORK/command-bar/app.sqlite" "SELECT count(*) FROM history WHERE profile_id = 'personal' AND ((url LIKE '%/smoke.html' AND title = 'Usun Smoke OK') OR (url LIKE '%/tab-two.html' AND title = 'Usun Tab Two'))")
+  if [ "$visits" != 2 ]; then
+    echo "Expected 2 history entries with titles, found $visits (command-bar)" >&2
+    sqlite3 "$WORK/command-bar/app.sqlite" "SELECT * FROM history" >&2
     exit 1
   fi
 fi

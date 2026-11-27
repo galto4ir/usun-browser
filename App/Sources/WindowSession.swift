@@ -8,7 +8,6 @@ import UsunCore
 /// profile's tabs and remembers which profile it shows; extra windows save nothing.
 final class WindowSession: ObservableObject {
     let profiles: ProfileManager
-    let resolver: AddressResolver
     let isSaved: Bool
 
     @Published private(set) var current: WindowState
@@ -22,16 +21,14 @@ final class WindowSession: ObservableObject {
     /// nil if the profile's Chromium context can't be created.
     init?(
         profiles: ProfileManager,
-        resolver: AddressResolver,
         isSaved: Bool,
         profileID: String,
         onWarning: ((String, String) -> Void)? = nil
     ) {
         guard let first = Self.makeState(
-            profileID: profileID, profiles: profiles, resolver: resolver, isSaved: isSaved, onWarning: onWarning
+            profileID: profileID, profiles: profiles, isSaved: isSaved, onWarning: onWarning
         ) else { return nil }
         self.profiles = profiles
-        self.resolver = resolver
         self.isSaved = isSaved
         self.onWarning = onWarning
         current = first
@@ -55,9 +52,14 @@ final class WindowSession: ObservableObject {
     }
 
     /// Shows `profileID`'s tabs. The first time, its state is created (restored in the main
-    /// window). Returns false if the profile's context can't be created.
+    /// window). With `tab` (one of that profile's tabs, chosen in the command bar), that tab
+    /// is selected if the window has it, or its URL opens as a new tab, before anything
+    /// else (no blank tab, and the archiver can't take it). Returns false if the profile's
+    /// context can't be created. `requestsCommandBar` is false when the user didn't ask
+    /// for this profile (a deleted profile's windows): an empty profile then gets its blank
+    /// tab without the command bar.
     @discardableResult
-    func switchTo(_ profileID: String) -> Bool {
+    func switchTo(_ profileID: String, showing tab: TabRecord? = nil, requestsCommandBar: Bool = true) -> Bool {
         let previous = current
         guard profileID != previous.profileRecord.id, !previous.isShuttingDown else { return true }
         var created = false
@@ -66,7 +68,7 @@ final class WindowSession: ObservableObject {
             next = existing
         } else {
             guard let made = Self.makeState(
-                profileID: profileID, profiles: profiles, resolver: resolver, isSaved: isSaved, onWarning: onWarning
+                profileID: profileID, profiles: profiles, isSaved: isSaved, onWarning: onWarning
             ) else { return false }
             states[profileID] = made
             next = made
@@ -76,7 +78,9 @@ final class WindowSession: ObservableObject {
         current = next
         onSwitch?(next)
         if created {
-            activate(next)
+            activate(next, showing: tab, requestsCommandBar: requestsCommandBar)
+        } else if let tab {
+            show(tab, in: next)
         }
         if isSaved {
             profiles.rememberCurrentProfile(profileID)
@@ -100,7 +104,7 @@ final class WindowSession: ObservableObject {
         if current.profileRecord.id == id {
             let others = profiles.profiles.map(\.id).filter { $0 != id }
             let ordered = others.filter { states[$0] != nil } + others.filter { states[$0] == nil }
-            stillShowsAProfile = ordered.contains { switchTo($0) }
+            stillShowsAProfile = ordered.contains { switchTo($0, requestsCommandBar: false) }
         }
         states.removeValue(forKey: id)?.discard()
         return stillShowsAProfile
@@ -115,20 +119,32 @@ final class WindowSession: ObservableObject {
 
     // MARK: Private
 
-    private func activate(_ state: WindowState, startURL: URL? = nil) {
+    private func activate(
+        _ state: WindowState, startURL: URL? = nil, showing tab: TabRecord? = nil, requestsCommandBar: Bool = true
+    ) {
         state.showInitialTab()
-        if let startURL {
+        if let tab {
+            show(tab, in: state)
+        } else if let startURL {
             state.newTab(url: startURL)
         } else if state.list.isEmpty {
-            state.newTabForTyping()
+            state.newTabForTyping(requestsCommandBar: requestsCommandBar)
         }
         state.startArchiving()
+    }
+
+    /// Selects `tab` if `state` has it, or opens its URL as a new tab.
+    private func show(_ tab: TabRecord, in state: WindowState) {
+        if state.model(tab.id) != nil {
+            state.select(tab.id)
+        } else if let url = URL(string: tab.url) {
+            state.newTab(url: url)
+        }
     }
 
     private static func makeState(
         profileID: String,
         profiles: ProfileManager,
-        resolver: AddressResolver,
         isSaved: Bool,
         onWarning: ((String, String) -> Void)?
     ) -> WindowState? {
@@ -136,7 +152,8 @@ final class WindowSession: ObservableObject {
             return nil
         }
         guard isSaved else {
-            return WindowState(profileRecord: record, profile: context, store: nil, resolver: resolver)
+            return WindowState(profileRecord: record, profile: context, store: nil,
+                               history: profiles.store.history, bookmarks: profiles.store.bookmarks)
         }
         let store = profiles.store
         do {
@@ -144,7 +161,8 @@ final class WindowSession: ObservableObject {
             // Only a preference: a failed read just selects the first tab.
             let selected = (try? store.setting(SettingKey.selectedTab(profileID: profileID))) ?? nil
             return WindowState(
-                profileRecord: record, profile: context, store: store, resolver: resolver,
+                profileRecord: record, profile: context, store: store,
+                history: profiles.store.history, bookmarks: profiles.store.bookmarks,
                 restoredTabs: restored, selectedID: selected
             )
         } catch {
@@ -154,7 +172,8 @@ final class WindowSession: ObservableObject {
                 "The saved tabs of “\(record.name)” could not be read; they are left untouched",
                 "Tabs you open in this profile won't be saved.\n\(error)"
             )
-            return WindowState(profileRecord: record, profile: context, store: nil, resolver: resolver)
+            return WindowState(profileRecord: record, profile: context, store: nil,
+                               history: profiles.store.history, bookmarks: profiles.store.bookmarks)
         }
     }
 }

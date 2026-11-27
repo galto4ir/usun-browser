@@ -4,7 +4,6 @@ import UsunCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let paths: AppPaths
-    private let resolver = AddressResolver(searchEngine: .google)
     private var profileManager: ProfileManager?
     private var windowControllers: [BrowserWindowController] = []
     private var smokeRunner: SmokeRunner?
@@ -59,6 +58,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         DevToolsSettings.shared.load(from: opened.store)
+        SearchSettings.shared.load(from: opened.store)
+        do {
+            try opened.store.history.prune(before: Date().addingTimeInterval(-HistoryStore.retention))
+        } catch {
+            NSLog("Usun: could not prune the history: %@", "\(error)")
+        }
         // Folders of profiles deleted last time (Chromium had them open then).
         profiles.removeDeletedProfileFolders()
         profileManager = profiles
@@ -66,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
         let restoring = smoke?.scenario == .sessionCheck || smoke?.scenario == .profilesCheck
         guard let controller = openMainWindow(startURL: restoring ? nil : smoke?.url) else { return }
-        NSApp.activate(ignoringOtherApps: true)
+        if !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
 
         if let backup = opened.backup {
             showWarning(
@@ -89,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let profiles = profileManager else { return nil }
         let id = profiles.lastUsedProfileID
         guard let session = WindowSession(
-            profiles: profiles, resolver: resolver, isSaved: true, profileID: id,
+            profiles: profiles, isSaved: true, profileID: id,
             onWarning: { [weak self] message, detail in self?.showWarning(message, detail: detail) }
         ) else {
             // Never fall back to an in-memory profile: the user would lose everything they do.
@@ -184,11 +189,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         let id = keyController?.session.current.profileRecord.id ?? profiles.lastUsedProfileID
-        guard let session = WindowSession(profiles: profiles, resolver: resolver, isSaved: false, profileID: id) else {
+        guard let session = WindowSession(profiles: profiles, isSaved: false, profileID: id) else {
             return
         }
         show(session)
         session.showFirstProfile()
+    }
+
+    /// App menu › Search Engine (the item's tag is a SearchEngine.allCases index).
+    @objc func usunChooseSearchEngine(_ sender: NSMenuItem) {
+        guard SearchEngine.allCases.indices.contains(sender.tag) else { return }
+        SearchSettings.shared.choose(SearchEngine.allCases[sender.tag])
     }
 
     // MARK: Profiles
@@ -223,6 +234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let isDevTools = NSApp.keyWindow?.identifier?.rawValue == UBTab.devToolsWindowIdentifier
             item.state = isDevTools ? .on : .off
             return isDevTools
+        case #selector(usunChooseSearchEngine(_:)):
+            item.state = SearchEngine.allCases.firstIndex(of: SearchSettings.shared.engine) == item.tag ? .on : .off
+            return true
         default:
             return true
         }

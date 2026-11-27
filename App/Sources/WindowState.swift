@@ -8,14 +8,15 @@ import UsunCore
 final class WindowState: ObservableObject {
     let profileRecord: ProfileRecord
     let profile: UBProfileContext
-    let resolver: AddressResolver
+    /// The profile's history and bookmarks (every window has them, extra windows too).
+    let history: HistoryStore?
+    let bookmarks: BookmarkStore?
+    var resolver: AddressResolver { SearchSettings.shared.resolver }
     private let store: BrowserStore?
     private let now: () -> Date
 
     @Published private(set) var list: TabList
     @Published private(set) var selectedID: String?
-    /// Incremented to ask the sidebar to focus the address field (⌘T, ⌘L).
-    @Published private(set) var addressFocusRequest = 0
     @Published var sidebarVisible = true
 
     private(set) var models: [String: TabViewModel] = [:]
@@ -43,7 +44,8 @@ final class WindowState: ObservableObject {
         profileRecord: ProfileRecord,
         profile: UBProfileContext,
         store: BrowserStore?,
-        resolver: AddressResolver,
+        history: HistoryStore? = nil,
+        bookmarks: BookmarkStore? = nil,
         restoredTabs: [TabRecord] = [],
         selectedID: String? = nil,
         now: @escaping () -> Date = Date.init
@@ -51,7 +53,8 @@ final class WindowState: ObservableObject {
         self.profileRecord = profileRecord
         self.profile = profile
         self.store = store
-        self.resolver = resolver
+        self.history = history
+        self.bookmarks = bookmarks
         self.now = now
         let list = TabList(restoredTabs)
         self.list = list
@@ -110,16 +113,19 @@ final class WindowState: ObservableObject {
         return newTab(url: url, after: id)
     }
 
-    /// ⌘T: a blank tab with the address field focused.
-    func newTabForTyping() {
-        guard newTab() != nil else { return }
-        focusAddressField()
+    /// The window opens its command bar (⌘T, ⌘L, a click on the address, a new profile).
+    var onCommandBarRequest: ((CommandBarMode) -> Void)?
+
+    func requestCommandBar(_ mode: CommandBarMode) {
+        guard !isShuttingDown else { return }
+        onCommandBarRequest?(mode)
     }
 
-    /// Focuses the address field, showing the sidebar if it is hidden.
-    func focusAddressField() {
-        sidebarVisible = true
-        addressFocusRequest += 1
+    /// A profile with no tabs: one blank tab, with the command bar open on it when the
+    /// user asked for this profile (not when a deleted profile left the window on it).
+    func newTabForTyping(requestsCommandBar: Bool = true) {
+        guard newTab() != nil, requestsCommandBar else { return }
+        requestCommandBar(.editCurrent)
     }
 
     func select(_ id: String) {
@@ -173,6 +179,35 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
+    /// The command bar's Archive Tab: archives the tab now (as idle archiving does).
+    func archiveTab(_ id: String) {
+        guard !isShuttingDown, list.contains(id: id) else { return }
+        archive([id])
+    }
+
+    /// An archived tab chosen in the command bar: a new Today tab with its URL and names,
+    /// selected. The main window takes it out of the archive and saves at once; an extra
+    /// window (nothing saved) leaves the archive as it is.
+    func reopenArchived(_ record: TabRecord) {
+        guard !isShuttingDown, record.profileID == profileRecord.id else { return }
+        if let store {
+            do {
+                try store.removeArchivedTab(id: record.id, profileID: profileRecord.id)
+            } catch {
+                NSLog("Usun: could not take a tab out of the archive: %@", "\(error)")
+                return
+            }
+        }
+        var reopened = record
+        reopened.id = TabRecord.newID()
+        reopened.lastActive = now()
+        let model = TabViewModel(record: reopened)
+        register(model)
+        list.add(reopened)
+        select(model.id)
+        saveNow()
+    }
+
     func selectTab(number: Int) {
         if let tab = list.tab(forShortcut: number) { select(tab.id) }
     }
@@ -216,6 +251,39 @@ final class WindowState: ObservableObject {
     func rename(_ id: String, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         models[id]?.update { $0.customTitle = trimmed.isEmpty ? nil : trimmed }
+    }
+
+    // MARK: History and bookmarks
+
+    /// Whether the tab's page is bookmarked in this profile.
+    func isBookmarked(_ id: String) -> Bool {
+        guard let bookmarks, let url = models[id]?.url else { return false }
+        return (try? bookmarks.isBookmarked(profileID: profileRecord.id, url: url)) ?? false
+    }
+
+    /// ⇧⌘B: bookmarks the tab's page, or removes its bookmark (web and file pages only).
+    func toggleBookmark(_ id: String) {
+        guard let bookmarks, let model = models[id], HistoryStore.isRecorded(model.url) else { return }
+        do {
+            if try bookmarks.isBookmarked(profileID: profileRecord.id, url: model.url) {
+                try bookmarks.remove(profileID: profileRecord.id, url: model.url)
+            } else {
+                try bookmarks.add(BookmarkRecord(
+                    profileID: profileRecord.id, url: model.url, title: model.displayTitle, created: now()
+                ))
+            }
+        } catch {
+            NSLog("Usun: could not change the bookmark: %@", "\(error)")
+        }
+    }
+
+    /// History › Clear History… (after the window asked): forgets this profile's history.
+    func clearHistory() {
+        do {
+            try history?.clear(profileID: profileRecord.id)
+        } catch {
+            NSLog("Usun: could not clear the history: %@", "\(error)")
+        }
     }
 
     // MARK: Saving and archiving
@@ -338,6 +406,30 @@ final class WindowState: ObservableObject {
         }
         model.onWantsViewSource = { [weak self] model in
             self?.viewSource(of: model.id)
+        }
+        model.onVisit = { [weak self] _, url in
+            guard let self else { return }
+            let date = now()
+            recordHistory { history, profileID in
+                try history.recordVisit(profileID: profileID, url: url, title: "", at: date)
+            }
+        }
+        model.onTitle = { [weak self] _, url, title in
+            self?.recordHistory { history, profileID in
+                try history.updateTitle(profileID: profileID, url: url, title: title)
+            }
+        }
+    }
+
+    /// A tab committed a page (a visit: its title isn't known yet, CEF still reports the
+    /// previous page's for a moment), or the committed page's title changed or finished
+    /// loading.
+    private func recordHistory(_ write: (HistoryStore, String) throws -> Void) {
+        guard let history, !isShuttingDown else { return }
+        do {
+            try write(history, profileRecord.id)
+        } catch {
+            NSLog("Usun: could not save history: %@", "\(error)")
         }
     }
 

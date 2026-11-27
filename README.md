@@ -18,9 +18,10 @@ Usun Browser is the second app in the **Usun** family, after Usun Terminal. It s
 same design, the same Profiles idea and the same principles: no accounts, no telemetry,
 no AI unless you turn it on, and your data stays on your Mac.
 
-> Status: early development (plan 2B of 7: profiles). Profiles with their own logins and
-> cookies, switched from the sidebar like Usun Terminal's, each with Pinned and Today tabs
-> that are saved and restored.
+> Status: early development (plan 3 of 7: command bar, history and bookmarks). Profiles
+> with their own logins and cookies, switched from the sidebar like Usun Terminal's; Pinned
+> and Today tabs that are saved and restored; a command bar (⌘T / ⌘L) that finds open and
+> archived tabs, bookmarks and history.
 
 ## Getting started
 
@@ -56,25 +57,27 @@ with `security find-identity -v -p codesigning`.
 | **Profiles** | New profile | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>N</kbd> |
 | | Edit current profile | <kbd>⌘</kbd><kbd>,</kbd> |
 | | Switch profile | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> · <kbd>⌥</kbd><kbd>⌘</kbd><kbd>↑</kbd>/<kbd>↓</kbd> · two-finger swipe on the sidebar · click an icon |
-| **Tabs** | New tab | <kbd>⌘</kbd><kbd>T</kbd> |
+| **Tabs** | New tab (command bar) | <kbd>⌘</kbd><kbd>T</kbd> |
 | | Close tab | <kbd>⌘</kbd><kbd>W</kbd> · middle-click · × on hover |
 | | Reopen closed tab | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>T</kbd> |
 | | Switch tab | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> · <kbd>⌘</kbd><kbd>⇧</kbd><kbd>[</kbd>/<kbd>]</kbd> · <kbd>⌃</kbd><kbd>Tab</kbd> |
 | | Rename / pin tab | Double-click · right-click |
 | | Reorder or pin | Drag a tab (onto the line above Today to pin) |
-| **Page** | Address field | <kbd>⌘</kbd><kbd>L</kbd> |
+| **Page** | Edit address (command bar) | <kbd>⌘</kbd><kbd>L</kbd> · click the address |
+| | Bookmark page | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd> |
 | | Back / Forward | <kbd>⌘</kbd><kbd>[</kbd> / <kbd>⌘</kbd><kbd>]</kbd> |
 | | Reload | <kbd>⌘</kbd><kbd>R</kbd> |
 | | Zoom | <kbd>⌘</kbd><kbd>=</kbd> / <kbd>⌘</kbd><kbd>-</kbd> / <kbd>⌘</kbd><kbd>0</kbd> |
 | | Inspect (DevTools, toggles) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>I</kbd> · right-click › Inspect |
 | | DevTools: docked ↔ separate window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> · View › Developer › Dock to Right / Bottom / Left · DevTools' own ⋮ › Dock side |
 | | View source (new tab) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>U</kbd> |
+| **Command bar** | Choose · open · close | <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>Return</kbd> · <kbd>Esc</kbd> |
 | **Windows** | New window | <kbd>⌘</kbd><kbd>N</kbd> |
 | | Close window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>W</kbd> |
 | | Show / hide sidebar | <kbd>⌘</kbd><kbd>S</kbd> |
 
-Today tabs you haven't looked at for 12 hours are archived automatically (they'll be
-searchable from the command bar). Pinned tabs stay.
+Today tabs you haven't looked at for 12 hours are archived automatically (find them again
+in the command bar). Pinned tabs stay.
 
 ## How it works
 
@@ -90,6 +93,9 @@ Usun Browser.app (Swift)
 - Each Profile has its own isolated storage (cookies, logins, cache) under
   `~/Library/Application Support/Usun Browser/Profiles/`, and an automated test checks that
   cookies never cross profiles.
+- History (kept for a year), bookmarks and archived tabs are stored per Profile in
+  `app.sqlite` and searched with SQLite full-text search; History › Clear History… forgets a
+  profile's history. The search engine (Google, DuckDuckGo or Brave Search) is in the app menu.
 - Chromium's background services that call home are switched off, and the app opens on a
   blank page instead of contacting a website on launch.
 - `docs/superpowers/` holds the design spec and the implementation plans.

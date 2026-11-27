@@ -38,12 +38,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var swipeMonitor: Any?
     private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
+    private(set) var commandBar: CommandBarController?
 
     init(session: WindowSession) {
         self.session = session
         slide = ProfileSlide(session: session)
         emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak session] in
-            session?.current.newTabForTyping()
+            session?.current.requestCommandBar(.newTab)
         })
         crashPanel = NSHostingView(rootView: CrashedTabPanel { [weak session] in
             session?.current.selected?.tab?.reload()
@@ -173,11 +174,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// Shows `state`'s tabs: its selected tab now, and every later selection change.
     private func bind(_ state: WindowState) {
+        commandBar?.close()  // a profile switch closes it
         if let old = boundState, old !== state {
             old.onSelectionChange = nil
+            old.onCommandBarRequest = nil
         }
         boundState = state
         state.onSelectionChange = { [weak self] model in self?.show(model) }
+        state.onCommandBarRequest = { [weak self] mode in self?.showCommandBar(mode) }
         sidebarSink = state.$sidebarVisible.dropFirst().removeDuplicates().sink { [weak self] visible in
             self?.setSidebar(visible: visible)
         }
@@ -187,6 +191,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// Puts the selected tab's view in the content area (below the panels), with its
     /// DevTools if they are docked. Another tab's docked DevTools leave with that tab.
     private func show(_ model: TabViewModel?) {
+        commandBar?.close()  // the selection changed
         layOutTab(model)
         devToolsSink = model?.$devToolsRevision.dropFirst().sink { [weak self, weak model] _ in
             // After the change is published (the tab has updated its state by then).
@@ -265,10 +270,139 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         return !slide.swipeExclusions.contains { $0.contains(swiftUIPoint) }
     }
 
+    // MARK: Command bar
+
+    /// ⌘T (`.newTab`) or ⌘L (`.editCurrent`: the selected tab; with none, like ⌘T).
+    func showCommandBar(_ mode: CommandBarMode) {
+        guard let window, window.attachedSheet == nil, !state.isShuttingDown else { return }
+        commandBar?.close()
+        // At launch the bar can be asked for before the app is active; activating it later
+        // would take the keyboard from the panel and close it (windowDidResignKey).
+        // A smoke run never activates (it stays in the background).
+        if !NSApp.isActive, !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
+        let editing = mode == .editCurrent ? state.selected : nil
+        let model = CommandBarModel(session: session, editing: editing, commands: availableCommands())
+        let bar = CommandBarController(model: model, parent: window)
+        model.onChoose = { [weak self, weak model] item in
+            guard let self, let model else { return }
+            self.choose(item, mode: model.mode, editedTabID: model.editedTabID)
+        }
+        bar.onClose = { [weak self, weak bar] in
+            if let self, self.commandBar === bar { self.commandBar = nil }
+        }
+        commandBar = bar
+        bar.show()
+    }
+
+    private func availableCommands() -> [CommandBarCommand] {
+        var commands = [
+            CommandBarCommand(id: CommandBarCommandID.newProfile, title: "New Profile",
+                              keywords: ["create", "add"], shortcut: "⇧⌘N"),
+            CommandBarCommand(id: CommandBarCommandID.toggleSidebar,
+                              title: state.sidebarVisible ? "Hide Sidebar" : "Show Sidebar",
+                              keywords: ["sidebar", "toggle"], shortcut: "⌘S"),
+        ]
+        if let selected = state.selected {
+            if selected.url != "about:blank" {
+                commands.append(CommandBarCommand(id: CommandBarCommandID.copyURL, title: "Copy URL",
+                                                  keywords: ["link", "address"]))
+            }
+            if HistoryStore.isRecorded(selected.url) {
+                commands.append(CommandBarCommand(
+                    id: CommandBarCommandID.bookmark,
+                    title: state.isBookmarked(selected.id) ? "Remove Bookmark" : "Bookmark This Page",
+                    keywords: ["bookmark", "star", "save"], shortcut: "⇧⌘B"
+                ))
+            }
+            commands.append(CommandBarCommand(id: CommandBarCommandID.archiveTab, title: "Archive Tab",
+                                              keywords: ["close"]))
+        }
+        commands.append(CommandBarCommand(id: CommandBarCommandID.clearHistory, title: "Clear History…",
+                                          keywords: ["delete", "forget", "erase"]))
+        return commands
+    }
+
+    private func choose(_ item: CommandBarItem, mode: CommandBarMode, editedTabID: String?) {
+        commandBar?.close()
+        switch item {
+        case .command(let command):
+            run(command.id)
+        case .openTab(let record):
+            showTab(record)
+        case .archivedTab(let record):
+            state.reopenArchived(record)
+            focusPageSoon()
+        case .bookmark(let bookmark):
+            open(bookmark.url, mode: mode, editedTabID: editedTabID)
+        case .history(let entry):
+            open(entry.url, mode: mode, editedTabID: editedTabID)
+        case .go(let url), .search(_, let url):
+            open(url.absoluteString, mode: mode, editedTabID: editedTabID)
+        }
+    }
+
+    /// A tab chosen in the command bar. Another profile's tab: the window cross-fades to
+    /// that profile first, then selects it (or opens its URL if this window hasn't got it).
+    /// A tab of this profile that closed while the bar was open does nothing.
+    private func showTab(_ record: TabRecord) {
+        if record.profileID != state.profileRecord.id {
+            var switched = false
+            withAnimation(Theme.crossFade) { switched = session.switchTo(record.profileID, showing: record) }
+            if switched { focusPageSoon() }
+            return
+        }
+        // It closed while the bar was open: nothing to show.
+        guard state.model(record.id) != nil else { return }
+        state.select(record.id)
+        focusPageSoon()
+    }
+
+    /// Loads `address` in the edited tab (⌘L) or a new tab (⌘T). mailto: goes to the Mail
+    /// app instead of a tab.
+    private func open(_ address: String, mode: CommandBarMode, editedTabID: String?) {
+        guard let url = URL(string: address) else { return }
+        if url.scheme?.lowercased() == "mailto" {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        if mode == .editCurrent, let id = editedTabID, let tab = state.model(id)?.tab, !tab.isClosed {
+            tab.loadURL(url.absoluteString)
+        } else {
+            state.newTab(url: url)
+        }
+        focusPageSoon()
+    }
+
+    private func run(_ commandID: String) {
+        switch commandID {
+        case CommandBarCommandID.newProfile:
+            onNewProfile?()
+        case CommandBarCommandID.toggleSidebar:
+            state.sidebarVisible.toggle()
+        case CommandBarCommandID.copyURL:
+            guard let url = state.selected?.url else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url, forType: .string)
+        case CommandBarCommandID.archiveTab:
+            if let id = state.selectedID { state.archiveTab(id) }
+        case CommandBarCommandID.bookmark:
+            if let id = state.selectedID { state.toggleBookmark(id) }
+        case CommandBarCommandID.clearHistory:
+            confirmClearHistory()
+        default:
+            break
+        }
+    }
+
+    /// After the bar has let go of the keyboard, hand it to the page.
+    private func focusPageSoon() {
+        DispatchQueue.main.async { [weak self] in self?.state.selected?.tab?.focusPage() }
+    }
+
     // MARK: Menu actions (reached through the responder chain)
 
-    @objc func usunNewTab(_ sender: Any?) { state.newTabForTyping() }
-    @objc func usunOpenLocation(_ sender: Any?) { state.focusAddressField() }
+    @objc func usunNewTab(_ sender: Any?) { showCommandBar(.newTab) }
+    @objc func usunOpenLocation(_ sender: Any?) { showCommandBar(.editCurrent) }
     @objc func usunReopenClosedTab(_ sender: Any?) { state.reopenClosedTab() }
     @objc func usunNextTab(_ sender: Any?) { state.selectNeighbor(offset: 1) }
     @objc func usunPreviousTab(_ sender: Any?) { state.selectNeighbor(offset: -1) }
@@ -323,6 +457,32 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// ⌥⌘U: the selected page's source in a new tab.
     @objc func usunViewSource(_ sender: Any?) {
         if let id = state.selectedID { state.viewSource(of: id) }
+    }
+
+    /// ⇧⌘B: bookmarks the selected page, or removes its bookmark.
+    @objc func usunToggleBookmark(_ sender: Any?) {
+        if let id = state.selectedID { state.toggleBookmark(id) }
+    }
+
+    /// History › Clear History…: asks, then forgets the shown profile's history.
+    @objc func usunClearHistory(_ sender: Any?) {
+        confirmClearHistory()
+    }
+
+    func confirmClearHistory() {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Clear the history of “\(session.currentProfile.name)”?"
+        alert.informativeText = "The pages you visited in this profile will no longer be suggested. "
+            + "Open and archived tabs, bookmarks and site data stay."
+        let clear = alert.addButton(withTitle: "Clear History")
+        clear.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        let state = self.state
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { state.clearHistory() }
+        }
     }
 
     @objc func usunSelectTabNumber(_ sender: NSMenuItem) {
@@ -390,6 +550,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return session.profiles.profiles.count > 1
         case #selector(usunSelectProfileNumber(_:)):
             return item.tag <= session.profiles.profiles.count
+        case #selector(usunToggleBookmark(_:)):
+            item.title = state.selectedID.map(state.isBookmarked) == true ? "Remove Bookmark" : "Bookmark This Page"
+            return tab.map { HistoryStore.isRecorded($0.url) } ?? false
+        case #selector(usunClearHistory(_:)):
+            return window?.attachedSheet == nil
         default:
             return true
         }
@@ -398,6 +563,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        commandBar?.close()
         if let swipeMonitor {
             NSEvent.removeMonitor(swipeMonitor)
             self.swipeMonitor = nil

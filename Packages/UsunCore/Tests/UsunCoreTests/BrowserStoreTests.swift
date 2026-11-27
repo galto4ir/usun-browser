@@ -23,8 +23,8 @@ final class BrowserStoreTests: XCTestCase {
         return dir
     }
 
-    func testFreshStoreIsAtSchemaVersion2() throws {
-        XCTAssertEqual(try makeStore().database.userVersion(), 2)
+    func testFreshStoreIsAtSchemaVersion3() throws {
+        XCTAssertEqual(try makeStore().database.userVersion(), 3)
     }
 
     private func record(_ id: String, profile: String, _ section: TabSection = .today, _ position: Int = 0) -> TabRecord {
@@ -156,9 +156,49 @@ final class BrowserStoreTests: XCTestCase {
             try db.setUserVersion(1)
         }
         let migrated = try BrowserStore(database: db)
-        XCTAssertEqual(try db.userVersion(), 2)
+        XCTAssertEqual(try db.userVersion(), BrowserStore.schemaVersion)
         XCTAssertEqual(try migrated.profiles().map(\.color), ["#00c2ff", "#f5a524"],
                        "only the untouched first profile is recolored; other profiles keep their color")
+    }
+
+    func testSchemaV3AddsHistoryAndBookmarksToAV2StoreKeepingItsTabs() throws {
+        let db = try Database(path: ":memory:")
+        do {
+            // A Plan 2B database: schema 2, with a tab and none of the v3 tables.
+            let store = try BrowserStore(database: db)
+            _ = try store.profilesCreatingDefault()
+            try store.replaceOpenTabs(profileID: "personal", with: [tab("a", .today, 0)])
+            try db.execute("""
+                DROP TRIGGER history_ai; DROP TRIGGER history_ad; DROP TRIGGER history_au;
+                DROP TABLE history_fts; DROP TABLE history; DROP TABLE bookmarks;
+                """)
+            try db.setUserVersion(2)
+        }
+        let migrated = try BrowserStore(database: db)
+        XCTAssertEqual(try db.userVersion(), 3)
+        XCTAssertEqual(try migrated.openTabs(profileID: "personal").map(\.id), ["a"])
+        try migrated.history.recordVisit(profileID: "personal", url: "https://a.com/", title: "Alpha", at: t0)
+        XCTAssertEqual(try migrated.history.search(profileID: "personal", query: "alpha", limit: 5).count, 1)
+    }
+
+    func testSchemaV3IndexesHistoryWrittenBeforeTheIndexExisted() throws {
+        let db = try Database(path: ":memory:")
+        do {
+            // A history row saved while the index (and its triggers) didn't exist.
+            let store = try BrowserStore(database: db)
+            _ = try store.profilesCreatingDefault()
+            try db.execute(
+                "DROP TRIGGER history_ai; DROP TRIGGER history_ad; DROP TRIGGER history_au; DROP TABLE history_fts;"
+            )
+            try db.execute(
+                "INSERT INTO history (profile_id, url, title, visit_count, last_visit) VALUES ('personal', 'https://a.com/', 'Alpha', 1, 0)"
+            )
+            try db.setUserVersion(2)
+        }
+        let migrated = try BrowserStore(database: db)
+        XCTAssertEqual(try migrated.history.search(profileID: "personal", query: "alpha", limit: 5).map(\.url),
+                       ["https://a.com/"])
+        XCTAssertNoThrow(try db.execute("INSERT INTO history_fts(history_fts) VALUES('integrity-check')"))
     }
 
     func testDefaultProfileIsCreatedOnlyOnce() throws {
@@ -399,5 +439,38 @@ final class BrowserStoreTests: XCTestCase {
         let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
         XCTAssertFalse(names.contains { $0.hasSuffix(".bak") }, "\(names)")
         XCTAssertEqual(try Database(path: file.path).userVersion(), BrowserStore.schemaVersion + 1)
+    }
+
+    func testSearchArchivedTabsByTitleNameOrURL() throws {
+        let store = try storeWithTwoProfiles()
+        var named = tab("n", .today, 0)
+        named.customTitle = "Quarterly plan"
+        var old = tab("o", .today, 1)
+        old.lastActive = t0 - 100
+        try store.archive([named, old, tab("x", .today, 2)], keepingOpen: [], profileID: "personal")
+        try store.archive([record("w", profile: "p-0000work")], keepingOpen: [], profileID: "p-0000work")
+
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "quarterly", limit: 10).map(\.id), ["n"])
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "example.com title", limit: 10).map(\.id),
+                       ["n", "x", "o"], "most recently used first")
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "example", limit: 1).count, 1)
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "  ", limit: 10), [])
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "p-0000work", query: "example", limit: 10).map(\.id), ["w"])
+    }
+
+    func testOpenTabsAreNotFoundAsArchived() throws {
+        let store = try makeStore()
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("open", .today, 0)])
+        XCTAssertEqual(try store.searchArchivedTabs(profileID: "personal", query: "example", limit: 10), [])
+    }
+
+    func testRemoveArchivedTab() throws {
+        let store = try makeStore()
+        try store.archive([tab("old", .today, 0)], keepingOpen: [tab("open", .today, 0)], profileID: "personal")
+        XCTAssertFalse(try store.removeArchivedTab(id: "open", profileID: "personal"), "only archived tabs")
+        XCTAssertFalse(try store.removeArchivedTab(id: "old", profileID: "p-nobody00"))
+        XCTAssertTrue(try store.removeArchivedTab(id: "old", profileID: "personal"))
+        XCTAssertEqual(try store.archivedTabs(profileID: "personal"), [])
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["open"])
     }
 }

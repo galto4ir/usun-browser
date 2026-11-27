@@ -495,6 +495,10 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
     self.favicon = nil;
     _faviconURL = nil;
   }
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tab:didCommitURL:)]) {
+    [delegate tab:self didCommitURL:_url];
+  }
   [self stateChanged];
 }
 
