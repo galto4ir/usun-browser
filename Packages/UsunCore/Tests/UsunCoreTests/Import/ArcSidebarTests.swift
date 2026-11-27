@@ -2,7 +2,10 @@ import XCTest
 @testable import UsunCore
 
 final class ArcSidebarTests: XCTestCase {
-    private func assertFixtureSpaces(_ spaces: [ArcSidebar.Space], file: StaticString = #filePath, line: UInt = #line) {
+    private func assertFixture(_ result: ArcSidebar.Result, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(result.favorites, ["Profile 1": [ImportedTab(url: "https://usun.dev/", title: "Usun", isPinned: true)]],
+                       file: file, line: line)
+        let spaces = result.spaces
         XCTAssertEqual(spaces.map(\.title), ["Home", "Work"], "the order is orderedSpaceIDs'", file: file, line: line)
         guard spaces.count == 2 else { return }
 
@@ -19,7 +22,6 @@ final class ArcSidebarTests: XCTestCase {
         XCTAssertEqual(work.color, "#00c2ff", file: file, line: line)
         XCTAssertEqual(work.profileDirectory, "Profile 1", file: file, line: line)
         XCTAssertEqual(work.tabs, [
-            ImportedTab(url: "https://usun.dev/", title: "Usun", isPinned: true),
             ImportedTab(url: "https://mail.example.com/", title: "Mail", isPinned: true),
             ImportedTab(url: "https://docs.example.com/", title: "Docs", customTitle: "My Docs", isPinned: true),
             ImportedTab(url: "https://calendar.example.com/", title: "Calendar", isPinned: true),
@@ -31,23 +33,23 @@ final class ArcSidebarTests: XCTestCase {
     }
 
     func testSpacesWithTheirTabsInOrder() throws {
-        assertFixtureSpaces(try ArcSidebar.spaces(from: ImportFixtures.arcSidebar))
+        assertFixture(try ArcSidebar.read(from: ImportFixtures.arcSidebar))
     }
 
     func testTheLegacyLayoutParsesTheSame() throws {
-        assertFixtureSpaces(try ArcSidebar.spaces(from: ImportFixtures.arcSidebarLegacy))
+        assertFixture(try ArcSidebar.read(from: ImportFixtures.arcSidebarLegacy))
     }
 
     func testMalformedJSONIsUnreadable() {
         for text in ["{ not json", "[1, 2]", "{\"version\": 1}", ""] {
-            XCTAssertThrowsError(try ArcSidebar.spaces(from: Data(text.utf8)), text) { error in
+            XCTAssertThrowsError(try ArcSidebar.read(from: Data(text.utf8)), text) { error in
                 XCTAssertEqual(error as? ArcSidebar.Error, .unreadable)
             }
         }
     }
 
-    func testFavoritesGoOnlyToTheFirstSpaceOfTheirProfile() throws {
-        // Two spaces on the default profile, one favorite: only the first space gets it.
+    func testFavoritesArePerProfileFolder() throws {
+        // Two spaces on the default profile, one favorite: it is the folder's, not a space's.
         let json = """
         {"sidebarSyncState": {
           "container": {"value": {"orderedSpaceIDs": ["s2", "s1"]}},
@@ -63,14 +65,13 @@ final class ArcSidebarTests: XCTestCase {
           ]
         }}
         """
-        let spaces = try ArcSidebar.spaces(from: Data(json.utf8))
+        let result = try ArcSidebar.read(from: Data(json.utf8))
+        let spaces = result.spaces
         XCTAssertEqual(spaces.map(\.title), ["Two", "One"])
         XCTAssertEqual(spaces[0].profileDirectory, "Default", "a space without a profile uses the default one")
-        XCTAssertEqual(spaces[0].tabs, [
-            ImportedTab(url: "https://a.example/", title: "A", isPinned: true),
-            ImportedTab(url: "file:///tmp/b.html", title: "", isPinned: true),
-        ])
+        XCTAssertEqual(spaces[0].tabs, [ImportedTab(url: "file:///tmp/b.html", title: "", isPinned: true)])
         XCTAssertEqual(spaces[1].tabs, [])
+        XCTAssertEqual(result.favorites, ["Default": [ImportedTab(url: "https://a.example/", title: "A", isPinned: true)]])
     }
 
     func testSpacesWithABadProfileFolderAreSkipped() throws {
@@ -89,10 +90,10 @@ final class ArcSidebarTests: XCTestCase {
           ]
         }}
         """
-        let spaces = try ArcSidebar.spaces(from: Data(json.utf8))
-        XCTAssertEqual(spaces.map(\.id), ["good"])
-        XCTAssertEqual(spaces.first?.profileDirectory, "Profile 2")
-        XCTAssertEqual(spaces.first?.tabs, [])
+        let result = try ArcSidebar.read(from: Data(json.utf8))
+        XCTAssertEqual(result.spaces.map(\.id), ["good"])
+        XCTAssertEqual(result.spaces.first?.profileDirectory, "Profile 2")
+        XCTAssertEqual(result.favorites, [:], "favorites of a bad folder are skipped too")
     }
 
     func testColorsAreClampedAndNeedAllThreeParts() {

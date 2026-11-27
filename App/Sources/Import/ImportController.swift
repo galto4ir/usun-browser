@@ -17,6 +17,9 @@ struct ImportChoice: Identifiable {
     let profileDirectory: String
     /// The Space, for its emoji, colour and tabs. nil for a browser profile.
     let arcSpace: ArcSidebar.Space?
+    /// The favorites of the Arc profile folder the Space uses (Arc keeps them per folder).
+    /// The first chosen Space of that folder gets them, pinned and first.
+    var arcFavorites: [ImportedTab] = []
 }
 
 /// What to bring over. Tabs only exist for Arc Spaces.
@@ -71,14 +74,15 @@ final class ImportController {
     /// If Arc's Spaces can't be read, Arc's browser profiles are offered like the others'.
     func choices() -> [ImportChoice] {
         ImportSource.available(in: applicationSupport).flatMap { source -> [ImportChoice] in
-            if let spaces = arcSpaces(of: source), !spaces.isEmpty {
-                return spaces.map { space in
+            if let sidebar = arcSidebar(of: source), !sidebar.spaces.isEmpty {
+                return sidebar.spaces.map { space in
                     let title = space.title.trimmingCharacters(in: .whitespacesAndNewlines)
                     return ImportChoice(
                         id: "\(source.rawValue):\(space.id)", source: source,
                         title: title.isEmpty ? "Untitled Space" : title,
                         subtitle: "Arc Space · \(Self.counted(space.tabs.count, "tab"))",
-                        profileDirectory: space.profileDirectory, arcSpace: space
+                        profileDirectory: space.profileDirectory, arcSpace: space,
+                        arcFavorites: sidebar.favorites[space.profileDirectory] ?? []
                     )
                 }
             }
@@ -94,11 +98,11 @@ final class ImportController {
         }
     }
 
-    private func arcSpaces(of source: ImportSource) -> [ArcSidebar.Space]? {
+    private func arcSidebar(of source: ImportSource) -> ArcSidebar.Result? {
         guard let file = source.arcSidebarFile(in: applicationSupport),
               FileManager.default.fileExists(atPath: file.path) else { return nil }
         do {
-            return try ArcSidebar.spaces(from: Self.readCopy(of: file))
+            return try ArcSidebar.read(from: Self.readCopy(of: file))
         } catch {
             NSLog("Usun: could not read Arc's Spaces: %@", Self.describe(error))
             return nil
@@ -256,6 +260,8 @@ final class ImportController {
         var folders: [String: FolderData] = [:]
         var readings: [Reading] = []
         var opened: [ImportSource: Bool] = [:]
+        // Folders whose favorites a Space has been given.
+        var favoritesGiven: Set<String> = []
         for choice in choices {
             if isStopped() { break }
             if opened[choice.source] == nil { opened[choice.source] = isRunning(choice.source) }
@@ -279,10 +285,14 @@ final class ImportController {
                 data = read(folder, of: choice, options: options, key: keys[choice.source], progress: progress)
                 folders[cacheKey] = data
             }
+            var tabs: [ImportedTab] = []
+            if options.tabs, let space = choice.arcSpace {
+                tabs = favoritesGiven.insert(cacheKey).inserted ? choice.arcFavorites + space.tabs : space.tabs
+            }
             readings.append(Reading(
                 profile: ImportedProfile(
                     name: choice.title, icon: choice.arcSpace?.icon, color: choice.arcSpace?.color,
-                    tabs: options.tabs ? choice.arcSpace?.tabs ?? [] : [],
+                    tabs: tabs,
                     bookmarks: data.bookmarks, history: data.history, cookies: data.cookies,
                     savedPasswordCount: data.savedPasswords
                 ),

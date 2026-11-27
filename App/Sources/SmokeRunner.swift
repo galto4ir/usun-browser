@@ -329,7 +329,7 @@ final class SmokeRunner {
 
     /// import: once the first page has loaded, everything in the fixture folder is
     /// imported (ImportController, as the sheet does) and checked; then the window
-    /// switches to the new profile and its pinned tab must load.
+    /// switches to the new profile and its first pinned tab (the favorite) must load.
     private func checkImportStep(_ selected: TabViewModel, title: String, onFirstProfile: Bool) {
         switch dockStep {
         case 0:
@@ -346,7 +346,7 @@ final class SmokeRunner {
                 completion: { [weak self] summary in self?.checkImport(summary) }
             )
         case 1:
-            // The import and its checks are done: show the new profile's pinned tab.
+            // The import and its checks are done: show the new profile's first pinned tab (the favorite).
             guard let id = importedProfileID else { return }
             guard session.switchTo(id) else { return fail("could not switch to the imported profile") }
             guard let pinned = state.list.pinned.first else { return fail("the imported profile shows no pinned tab") }
@@ -378,8 +378,10 @@ final class SmokeRunner {
             problems.append("the new profile is \(record.name) \(record.icon) \(record.color)")
         }
         let tabs = (try? store.openTabs(profileID: id)) ?? []
-        if tabs.count != 2 || tabs[0].section != .pinned || !tabs[0].url.hasSuffix("/smoke.html")
-            || tabs[1].section != .today || !tabs[1].url.hasSuffix("/" + Self.secondPageName) {
+        // The Arc profile's favorite first, pinned; then the Space's pinned and Today tabs.
+        if tabs.count != 3 || tabs[0].section != .pinned || !tabs[0].url.hasSuffix("/smoke.html?favorite")
+            || tabs[1].section != .pinned || !tabs[1].url.hasSuffix("/smoke.html")
+            || tabs[2].section != .today || !tabs[2].url.hasSuffix("/" + Self.secondPageName) {
             problems.append("its saved tabs are \(tabs.map { "\($0.section) \($0.url)" })")
         }
         let bookmarks = ((try? store.bookmarks.all(profileID: id)) ?? []).map(\.url)
@@ -390,7 +392,7 @@ final class SmokeRunner {
         if found != ["https://import.usun.test/history"] {
             problems.append("searching its history for “Import History” found \(found)")
         }
-        if imported.tabs != 2 || imported.bookmarks != 1 || imported.history != 1
+        if imported.tabs != 3 || imported.bookmarks != 1 || imported.history != 1
             || imported.cookiesFound != 1 || imported.cookiesImported != 1 {
             problems.append(
                 "the summary counts \(imported.tabs) tabs, \(imported.bookmarks) bookmarks, \(imported.history) history "

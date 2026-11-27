@@ -5,7 +5,8 @@
 
 <dir> becomes a stand-in for ~/Library/Application Support with:
   Arc/StorableSidebar.json          one Space "Smoke Space" (🧪, colour #00c2ff, the default
-                                    profile): <pinned-url> pinned, <today-url> in Today
+                                    profile): <pinned-url> pinned, <today-url> in Today; and
+                                    the default profile's favorite, <pinned-url>?favorite
   Arc/User Data/Local State         one browser profile, Default
   Arc/User Data/Default/Bookmarks   one bookmark
   Arc/User Data/Default/History     one visit, a week ago
@@ -64,9 +65,10 @@ def make_sidebar(path, pinned_url, today_url, now):
             saved["timeLastActiveAt"] = last_active
         return entry(identifier, {"childrenIds": [], "title": None, "data": {"tab": saved}})
 
-    def container(identifier, children):
-        kind = {"itemContainer": {"containerType": {"spaceItems": {"_0": "smoke-space"}}}}
-        return entry(identifier, {"childrenIds": children, "title": None, "data": kind})
+    def container(identifier, children, kind=None):
+        kind = kind or {"spaceItems": {"_0": "smoke-space"}}
+        data = {"itemContainer": {"containerType": kind}}
+        return entry(identifier, {"childrenIds": children, "title": None, "data": data})
 
     space = entry("smoke-space", {
         "title": "Smoke Space",
@@ -82,6 +84,9 @@ def make_sidebar(path, pinned_url, today_url, now):
         + tab("tab-pinned", pinned_url, "Usun Smoke OK")
         + container("smoke-unpinned", ["tab-today"])
         + tab("tab-today", today_url, "Usun Tab Two", last_active=now - REFERENCE_DATE_OFFSET - 3600)
+        # Favorites (Arc's top apps) belong to the Arc profile, not to the Space.
+        + container("smoke-top-apps", ["tab-favorite"], {"topApps": {"_0": {"default": True}}})
+        + tab("tab-favorite", pinned_url + "?favorite", "Usun Smoke OK")
     )
     write_json(path, {"version": 1, "sidebarSyncState": {
         "container": {"value": {"orderedSpaceIDs": ["smoke-space"]}},

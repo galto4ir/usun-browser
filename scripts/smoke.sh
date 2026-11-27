@@ -17,8 +17,9 @@
 #   blocking  requests to listed hosts (and their subdomains) are cancelled and counted, within
 #             their rule's request types and except @@ hosts; others are not
 #   import   a fake Arc install (scripts/make-import-fixture.py; never the real browsers or the
-#             Keychain) becomes a new profile: its Space's name, emoji and colour, its tabs,
-#             bookmark, history entry and decrypted cookie (in that profile only); the fake
+#             Keychain) becomes a new profile: its Space's name, emoji and colour, its tabs
+#             (the Arc profile's favorite first, pinned, and shown at the end), bookmark,
+#             history entry and decrypted cookie (in that profile only); the fake
 #             install's files are left exactly as they were
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
@@ -184,7 +185,7 @@ if want import; then
   import_listing >"$WORK/import-files-before"
   USUN_SMOKE_IMPORT_ROOT="$import_src" \
   USUN_SMOKE_IMPORT_PASSWORD="${SMOKE_IMPORT_PASSWORD:-$import_password}" \
-    run_app import smoke.html import "Usun Smoke OK" "$WORK/import" smoke.html
+    run_app import smoke.html import "Usun Smoke OK" "$WORK/import" "smoke.html?favorite"
   # The importer reads copies: the source must be untouched (no change, no new file).
   if ! cmp -s "$import_cookies" "$WORK/import-cookies-before"; then
     echo "The import changed the source's Cookies file (import)" >&2

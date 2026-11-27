@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reads Arc's `StorableSidebar.json` (format version 1): its Spaces, each with its
-/// favorites, pinned tabs and today tabs. Folders are flattened.
+/// pinned tabs and today tabs, and each Arc profile's favorites. Folders are flattened.
 public enum ArcSidebar {
     public enum Error: Swift.Error, Equatable {
         /// The data isn't JSON, or isn't a sidebar file this version understands.
@@ -17,7 +17,7 @@ public enum ArcSidebar {
         public var color: String?
         /// The Arc profile folder the Space browses with ("Default", "Profile 1"…).
         public var profileDirectory: String
-        /// Favorites and pinned tabs (pinned), then today's tabs.
+        /// Pinned tabs, then today's tabs (favorites are in `Result.favorites`).
         public var tabs: [ImportedTab]
 
         public init(
@@ -33,10 +33,25 @@ public enum ArcSidebar {
         }
     }
 
+    /// What a sidebar file holds.
+    public struct Result: Equatable, Sendable {
+        /// The Spaces in sidebar order.
+        public var spaces: [Space]
+        /// Each Arc profile folder's favorites (all pinned), in order. They belong to the
+        /// profile, not to a Space: the app gives them to one Space of that folder.
+        public var favorites: [String: [ImportedTab]]
+
+        public init(spaces: [Space], favorites: [String: [ImportedTab]] = [:]) {
+            self.spaces = spaces
+            self.favorites = favorites
+        }
+    }
+
     private typealias Model = [String: Any]
 
-    /// The Spaces in sidebar order. Throws `Error.unreadable` if `data` isn't a sidebar file.
-    public static func spaces(from data: Data) throws -> [Space] {
+    /// The Spaces in sidebar order and the favorites. Throws `Error.unreadable` if `data`
+    /// isn't a sidebar file.
+    public static func read(from data: Data) throws -> Result {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? Model else { throw Error.unreadable }
         let spaceModels: [(id: String, model: Model)]
         let itemModels: [(id: String, model: Model)]
@@ -62,17 +77,18 @@ public enum ArcSidebar {
         var seen = Set<String>()
         let orderedIDs = (order + spaceModels.map(\.id)).filter { byID[$0] != nil && seen.insert($0).inserted }
 
-        // Favorites belong to an Arc profile, not to a Space: each profile's go to the
-        // first Space that uses it.
-        var favoriteContainers: [String: [String]] = [:]
+        // Favorites belong to an Arc profile, not to a Space.
+        var favorites: [String: [ImportedTab]] = [:]
+        var visitedFavorites: [String: Set<String>] = [:]
         for (id, model) in itemModels {
             let container = (model["data"] as? Model)?["itemContainer"] as? Model
             let topApps = (container?["containerType"] as? Model)?["topApps"] as? Model
             guard let profile = topApps?["_0"] as? Model, let directory = directory(of: profile) else { continue }
-            favoriteContainers[directory, default: []].append(id)
+            favorites[directory, default: []] += walk(id, items: items, visited: &visitedFavorites[directory, default: []])
+                .map { tab(from: $0, isPinned: true) }
         }
 
-        return orderedIDs.compactMap { id in
+        let spaces: [Space] = orderedIDs.compactMap { id in
             let model = byID[id] ?? [:]
             // A Space whose folder name isn't a plain folder name is skipped.
             guard let profileDirectory = directory(of: model["profile"]) else { return nil }
@@ -82,9 +98,6 @@ public enum ArcSidebar {
 
             var visited = Set<String>()
             var tabs: [ImportedTab] = []
-            for container in favoriteContainers.removeValue(forKey: profileDirectory) ?? [] {
-                tabs += walk(container, items: items, visited: &visited).map { tab(from: $0, isPinned: true) }
-            }
             let containers = containerIDs(of: model)
             if let pinned = containers.pinned {
                 tabs += walk(pinned, items: items, visited: &visited).map { tab(from: $0, isPinned: true) }
@@ -98,6 +111,7 @@ public enum ArcSidebar {
                 profileDirectory: profileDirectory, tabs: tabs
             )
         }
+        return Result(spaces: spaces, favorites: favorites)
     }
 
     /// The models of an array that alternates an id string with an object, in order. The

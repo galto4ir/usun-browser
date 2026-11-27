@@ -60,7 +60,7 @@ Firefox and Chrome-family open tabs are Plan 5B.
     - `{"list": {}}` (a folder);
     - `{"itemContainer": {…}}`.
   - **Walking:** start at the container id and follow `childrenIds` in order. A tab is emitted; a folder is walked in place (folders are flattened, spec §7.1). Unknown ids and cycles are skipped.
-  - **Favorites (top apps):** items whose `data.itemContainer.containerType.topApps._0` is a profile object hold that Arc profile's favorites as children. They become pinned tabs, ahead of the pinned ones, of the **first** space (in order) that uses that Arc profile. Favorites are per Arc profile, not per Space, so they'd otherwise be repeated in every Space.
+  - **Favorites (top apps):** items whose `data.itemContainer.containerType.topApps._0` is a profile object hold that Arc profile's favorites as children. The parser returns them per Arc profile folder; they become pinned tabs, ahead of the pinned ones, of the **first chosen** Space (in order) that uses that folder. Favorites are per Arc profile, not per Space, so they'd otherwise be repeated in every Space.
   - **A tab's title** is its `title` if the user set one (it becomes `customTitle`), and `savedTitle` is the page title. Only `http`, `https` and `file` URLs are imported.
   - **Sections:** pinned (and favorites) → `.pinned`; unpinned → `.today`, with `lastActive` from `timeLastActiveAt` (now, if missing). The normal 12-hour archiving then applies as usual.
 - **Chromium profile data:**
