@@ -74,7 +74,7 @@ public enum ChromiumData {
     /// (never opens the browser's own files). Throws if there is no such file or it can't
     /// be read.
     public static func history(profileFolder: URL, now: Date) throws -> [ImportedVisit] {
-        try withCopy(of: profileFolder.appendingPathComponent("History")) { copy in
+        try ImportFiles.withCopy(of: profileFolder.appendingPathComponent("History")) { copy in
             let database = try Database(path: copy.path)
             let rows = try database.query(
                 "SELECT url, title, visit_count, last_visit_time FROM urls WHERE hidden = 0 ORDER BY id"
@@ -103,7 +103,7 @@ public enum ChromiumData {
         let inNetwork = profileFolder.appendingPathComponent("Network/Cookies")
         let file = FileManager.default.fileExists(atPath: inNetwork.path)
             ? inNetwork : profileFolder.appendingPathComponent("Cookies")
-        return try withCopy(of: file) { copy in
+        return try ImportFiles.withCopy(of: file) { copy in
             let database = try Database(path: copy.path)
             let meta = try database.query("SELECT value FROM meta WHERE key = 'version'").first
             let version = meta?.integer("value").map(Int.init) ?? meta?.text("value").flatMap { Int($0) } ?? 0
@@ -155,27 +155,11 @@ public enum ChromiumData {
     /// How many passwords the profile has saved (`Login Data`), for the import summary
     /// only: the passwords themselves are never read. 0 if the file is missing or unreadable.
     public static func savedPasswordCount(profileFolder: URL) -> Int {
-        let count = try? withCopy(of: profileFolder.appendingPathComponent("Login Data")) { copy in
+        let count = try? ImportFiles.withCopy(of: profileFolder.appendingPathComponent("Login Data")) { copy in
             let database = try Database(path: copy.path)
             return Int(try database.query("SELECT count(*) AS n FROM logins").first?.integer("n") ?? 0)
         }
         return count ?? 0
-    }
-
-    /// Runs `body` on a copy of `file` in a new private temporary folder, with the
-    /// `-wal`, `-shm` and `-journal` files next to it (they hold SQLite's latest
-    /// commits). The folder is deleted afterwards, whether `body` throws or not.
-    static func withCopy<T>(of file: URL, _ body: (URL) throws -> T) throws -> T {
-        let files = FileManager.default
-        let folder = files.temporaryDirectory.appendingPathComponent("usun-import-\(UUID().uuidString)", isDirectory: true)
-        try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        defer { try? files.removeItem(at: folder) }
-        let copy = folder.appendingPathComponent(file.lastPathComponent)
-        try files.copyItem(at: file, to: copy)
-        for suffix in ["-wal", "-shm", "-journal"] where files.fileExists(atPath: file.path + suffix) {
-            try files.copyItem(atPath: file.path + suffix, toPath: copy.path + suffix)
-        }
-        return try body(copy)
     }
 
     private static func data(fromHex hex: String) -> Data {

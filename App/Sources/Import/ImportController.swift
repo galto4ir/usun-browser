@@ -366,16 +366,10 @@ final class ImportController {
         return choices.map(\.source).filter { seen.insert($0).inserted }
     }
 
-    /// The bytes of a copy of `file`: the browser's own file is copied to a private
-    /// temporary folder, the copy is read, and the folder is deleted.
+    /// The bytes of a copy of `file` (ImportFiles.withCopy: links followed, plain files
+    /// only, the copy deleted afterwards). The browser's own file is never opened.
     private static func readCopy(of file: URL) throws -> Data {
-        let files = FileManager.default
-        let folder = files.temporaryDirectory.appendingPathComponent("usun-import-\(UUID().uuidString)", isDirectory: true)
-        try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        defer { try? files.removeItem(at: folder) }
-        let copy = folder.appendingPathComponent(file.lastPathComponent)
-        try files.copyItem(at: file, to: copy)
-        return try Data(contentsOf: copy)
+        try ImportFiles.withCopy(of: file) { try Data(contentsOf: $0) }
     }
 
     /// An error in words: the system's own sentence for a file error ("The file “History”

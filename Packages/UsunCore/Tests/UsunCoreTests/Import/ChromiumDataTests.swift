@@ -124,34 +124,6 @@ final class ChromiumDataTests: XCTestCase {
         XCTAssertEqual(try browser.query("SELECT count(*) AS n FROM urls").first?.integer("n"), 5)
     }
 
-    func testWithCopyCopiesTheSidecarFilesAndDeletesTheCopy() throws {
-        for (name, text) in [("Data", "main"), ("Data-wal", "wal"), ("Data-journal", "journal")] {
-            try Data(text.utf8).write(to: file(name))
-        }
-        var copy: URL?
-        let result = try ChromiumData.withCopy(of: file("Data")) { url -> String in
-            copy = url
-            XCTAssertNotEqual(url.deletingLastPathComponent().path, folder.path)
-            XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "main")
-            XCTAssertEqual(try String(contentsOf: URL(fileURLWithPath: url.path + "-wal"), encoding: .utf8), "wal")
-            XCTAssertEqual(try String(contentsOf: URL(fileURLWithPath: url.path + "-journal"), encoding: .utf8), "journal")
-            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path + "-shm"))
-            return "done"
-        }
-        XCTAssertEqual(result, "done")
-        let copied = try XCTUnwrap(copy)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: copied.deletingLastPathComponent().path), "the copy is deleted")
-
-        // Deleted after a failure too, and a missing file throws.
-        struct Failure: Error {}
-        XCTAssertThrowsError(try ChromiumData.withCopy(of: file("Data")) { url in
-            copy = url
-            throw Failure()
-        })
-        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(copy).deletingLastPathComponent().path))
-        XCTAssertThrowsError(try ChromiumData.withCopy(of: file("Nothing")) { _ in })
-    }
-
     // MARK: Cookies
 
     private var expectedCookies: [ImportedCookie] {
