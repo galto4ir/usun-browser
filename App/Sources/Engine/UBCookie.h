@@ -2,6 +2,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// A cookie's SameSite rule. Unspecified: Chromium applies its default (Lax).
+typedef NS_ENUM(NSInteger, UBCookieSameSite) {
+  UBCookieSameSiteUnspecified,
+  UBCookieSameSiteNone,
+  UBCookieSameSiteLax,
+  UBCookieSameSiteStrict,
+};
+
 /// One cookie of a profile.
 @interface UBCookie : NSObject
 
@@ -18,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) BOOL httpOnly;
 /// nil: a session cookie (kept across launches too: persist_session_cookies is on).
 @property(nonatomic, copy, nullable) NSDate* expires;
+/// Unspecified by default. None needs `secure`, or Chromium refuses the cookie.
+@property(nonatomic) UBCookieSameSite sameSite;
 
 @end
 

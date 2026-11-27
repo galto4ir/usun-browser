@@ -54,6 +54,33 @@ class UBSetCookieCallback : public CefSetCookieCallback {
   IMPLEMENT_REFCOUNTING(UBSetCookieCallback);
 };
 
+UBCookieSameSite ToUBSameSite(cef_cookie_same_site_t value) {
+  switch (value) {
+    case CEF_COOKIE_SAME_SITE_NO_RESTRICTION:
+      return UBCookieSameSiteNone;
+    case CEF_COOKIE_SAME_SITE_LAX_MODE:
+      return UBCookieSameSiteLax;
+    case CEF_COOKIE_SAME_SITE_STRICT_MODE:
+      return UBCookieSameSiteStrict;
+    default:
+      return UBCookieSameSiteUnspecified;
+  }
+}
+
+cef_cookie_same_site_t ToCefSameSite(UBCookieSameSite value) {
+  switch (value) {
+    case UBCookieSameSiteNone:
+      return CEF_COOKIE_SAME_SITE_NO_RESTRICTION;
+    case UBCookieSameSiteLax:
+      return CEF_COOKIE_SAME_SITE_LAX_MODE;
+    case UBCookieSameSiteStrict:
+      return CEF_COOKIE_SAME_SITE_STRICT_MODE;
+    case UBCookieSameSiteUnspecified:
+      break;
+  }
+  return CEF_COOKIE_SAME_SITE_UNSPECIFIED;
+}
+
 UBCookie* ToUBCookie(const CefCookie& cookie) {
   UBCookie* result = [[UBCookie alloc] initWithName:ToNSString(CefString(&cookie.name))
                                               value:ToNSString(CefString(&cookie.value))];
@@ -61,6 +88,7 @@ UBCookie* ToUBCookie(const CefCookie& cookie) {
   result.path = ToNSString(CefString(&cookie.path));
   result.secure = cookie.secure != 0;
   result.httpOnly = cookie.httponly != 0;
+  result.sameSite = ToUBSameSite(cookie.same_site);
   if (cookie.has_expires) {
     cef_time_t time;
     double seconds = 0;
@@ -79,6 +107,7 @@ CefCookie ToCefCookie(UBCookie* cookie) {
   CefString(&result.path) = cookie.path.UTF8String;
   result.secure = cookie.secure ? 1 : 0;
   result.httponly = cookie.httpOnly ? 1 : 0;
+  result.same_site = ToCefSameSite(cookie.sameSite);
   if (cookie.expires) {
     cef_time_t time;
     cef_basetime_t base;

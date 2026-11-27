@@ -10,6 +10,7 @@
   _value = [value copy];
   _domain = @"";
   _path = @"/";
+  _sameSite = UBCookieSameSiteUnspecified;
   return self;
 }
 
