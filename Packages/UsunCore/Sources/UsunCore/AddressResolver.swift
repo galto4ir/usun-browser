@@ -58,13 +58,18 @@ public struct AddressResolver: Sendable {
     }
 
     /// "https://example.com/a", "about:blank", "mailto:a@b.c". A scheme that needs more
-    /// (a host, an @) and hasn't got it is not an address.
+    /// (a host, an @) and hasn't got it is not an address, and neither is a scheme followed
+    /// by a space ("data: science jobs") or a web host with a space ("http://foo bar").
     private static func withKnownScheme(_ input: String) -> URL? {
         guard let colon = input.firstIndex(of: ":") else { return nil }
         let scheme = input[..<colon].lowercased()
-        guard schemes.contains(scheme),
-              let url = URL(string: input.replacingOccurrences(of: " ", with: "%20"))
-        else { return nil }
+        let afterColon = input[input.index(after: colon)...]
+        guard schemes.contains(scheme), !(afterColon.first?.isWhitespace ?? false) else { return nil }
+        if scheme == "http" || scheme == "https" {
+            let authority = afterColon.drop(while: { $0 == "/" }).prefix(while: { !"/?#".contains($0) })
+            guard !authority.contains(where: \.isWhitespace) else { return nil }
+        }
+        guard let url = URL(string: input.replacingOccurrences(of: " ", with: "%20")) else { return nil }
         switch scheme {
         case "http", "https": return (url.host ?? "").isEmpty ? nil : url
         case "mailto": return input.contains("@") ? url : nil

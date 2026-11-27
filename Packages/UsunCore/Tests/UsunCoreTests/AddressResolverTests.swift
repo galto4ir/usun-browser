@@ -102,6 +102,21 @@ final class AddressResolverTests: XCTestCase {
         XCTAssertEqual(resolver.resolve("HTTPS://Example.com/a")?.absoluteString, "HTTPS://Example.com/a")
     }
 
+    func testSpaceAfterTheSchemeColonIsASearch() {
+        for input in ["data: science jobs", "about: the war", "file: how to zip", "mailto: a@b.c please",
+                      "http: //example.com"] {
+            XCTAssertEqual(searchQuery(resolver.resolve(input)), input, input)
+        }
+    }
+
+    func testWebHostWithASpaceIsASearch() {
+        for input in ["http://foo bar", "https://example .com/a"] {
+            XCTAssertEqual(searchQuery(resolver.resolve(input)), input, input)
+        }
+        // A space in the path is still part of the address.
+        XCTAssertEqual(resolver.resolve("https://example.com/a b")?.absoluteString, "https://example.com/a%20b")
+    }
+
     func testJavaScriptSchemeIsNeverReturned() {
         for input in ["javascript:alert(1)", "JavaScript:alert(1)"] {
             let url = resolver.resolve(input)
