@@ -6,7 +6,7 @@ enum ImportFixtures {
     /// A new empty folder in the temporary directory. The caller removes it.
     static func makeTemporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("usun-import-tests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("usun-tests-import-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }
