@@ -25,6 +25,15 @@ final class BookmarkStoreTests: XCTestCase {
         XCTAssertFalse(try store.bookmarks.isBookmarked(profileID: "personal", url: "https://usun.dev/"))
     }
 
+    func testCredentialsAreNeverStored() throws {
+        let store = try makeStore()
+        try store.bookmarks.add(bookmark("https://user:pass@usun.dev/", "Usun"))
+        XCTAssertEqual(try store.bookmarks.all(profileID: "personal").map(\.url), ["https://usun.dev/"])
+        XCTAssertTrue(try store.bookmarks.isBookmarked(profileID: "personal", url: "https://user:pass@usun.dev/"))
+        try store.bookmarks.remove(profileID: "personal", url: "https://user:pass@usun.dev/")
+        XCTAssertTrue(try store.bookmarks.all(profileID: "personal").isEmpty)
+    }
+
     func testAddingTheSameURLAgainKeepsOneWithTheNewTitle() throws {
         let store = try makeStore()
         try store.bookmarks.add(bookmark("https://usun.dev/", "Old"))

@@ -17,6 +17,15 @@ final class HistoryStoreTests: XCTestCase {
                          file: file, line: line)
     }
 
+    func testCredentialsAreNeverStored() throws {
+        let store = try makeStore()
+        try store.history.recordVisit(profileID: "personal", url: "https://user:pass@usun.dev/", title: "", at: t0)
+        try store.history.updateTitle(profileID: "personal", url: "https://user:pass@usun.dev/", title: "Usun")
+        let entry = try XCTUnwrap(try store.history.entry(profileID: "personal", url: "https://usun.dev/"))
+        XCTAssertEqual(entry.title, "Usun")
+        XCTAssertTrue(try store.history.search(profileID: "personal", query: "pass", limit: 5).isEmpty)
+    }
+
     func testAVisitIsAddedThenCounted() throws {
         let store = try makeStore()
         try store.history.recordVisit(profileID: "personal", url: "https://usun.dev/", title: "", at: t0)

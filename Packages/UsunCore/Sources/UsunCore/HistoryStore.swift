@@ -40,9 +40,10 @@ public final class HistoryStore {
     }
 
     /// A visit to `url` at `date`: adds it, or counts one more visit. A non-empty `title`
-    /// replaces the saved one; an empty one keeps it.
+    /// replaces the saved one; an empty one keeps it. Credentials in the URL are not saved.
     public func recordVisit(profileID: String, url: String, title: String, at date: Date) throws {
         guard Self.isRecorded(url) else { return }
+        let url = URLCredentials.removed(from: url)
         try database.query("""
             INSERT INTO history (profile_id, url, title, visit_count, last_visit) VALUES (?, ?, ?, 1, ?)
             ON CONFLICT(profile_id, url) DO UPDATE SET
@@ -55,6 +56,7 @@ public final class HistoryStore {
     /// The page's title, once it has one (pages get their title after the visit starts).
     public func updateTitle(profileID: String, url: String, title: String) throws {
         guard !title.isEmpty else { return }
+        let url = URLCredentials.removed(from: url)
         try database.query(
             "UPDATE history SET title = ? WHERE profile_id = ? AND url = ? AND title != ?",
             [.text(title), .text(profileID), .text(url), .text(title)]

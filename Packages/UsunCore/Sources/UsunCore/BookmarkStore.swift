@@ -26,21 +26,24 @@ public final class BookmarkStore {
     }
 
     /// Adds a bookmark. If the profile already has one for this URL, that one just takes
-    /// the new title (and keeps its id and date).
+    /// the new title (and keeps its id and date). Credentials in the URL are not saved.
     public func add(_ bookmark: BookmarkRecord) throws {
+        let url = URLCredentials.removed(from: bookmark.url)
         try database.query("""
             INSERT INTO bookmarks (id, profile_id, url, title, created) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(profile_id, url) DO UPDATE SET title = excluded.title
-            """, [.text(bookmark.id), .text(bookmark.profileID), .text(bookmark.url), .text(bookmark.title),
+            """, [.text(bookmark.id), .text(bookmark.profileID), .text(url), .text(bookmark.title),
                   .real(bookmark.created.timeIntervalSinceReferenceDate)])
     }
 
     public func remove(profileID: String, url: String) throws {
+        let url = URLCredentials.removed(from: url)
         try database.query("DELETE FROM bookmarks WHERE profile_id = ? AND url = ?", [.text(profileID), .text(url)])
     }
 
     public func isBookmarked(profileID: String, url: String) throws -> Bool {
-        !(try database.query(
+        let url = URLCredentials.removed(from: url)
+        return !(try database.query(
             "SELECT 1 FROM bookmarks WHERE profile_id = ? AND url = ?", [.text(profileID), .text(url)]
         )).isEmpty
     }
