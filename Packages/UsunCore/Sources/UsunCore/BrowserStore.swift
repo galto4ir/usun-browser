@@ -9,8 +9,8 @@ public enum BrowserStoreError: Error, Equatable, CustomStringConvertible {
     case noSuchProfile(String)
     /// A tab names a folder the profile doesn't have.
     case noSuchFolder(String)
-    /// After an update of the file's structure, rows pointed at rows that don't exist.
-    /// The update was undone and the file left as it was.
+    /// After an update of the file's structure, rows pointed at rows that don't exist and
+    /// could not be removed. The update was undone and the file left as it was.
     case brokenReferences(count: Int)
 
     public var description: String {
@@ -152,8 +152,9 @@ public final class BrowserStore {
         // With foreign keys on, dropping a parent table would cascade and delete its
         // children (dropping `profiles` would delete every tab), so foreign keys are off for
         // the whole migration. PRAGMA foreign_keys has no effect inside a transaction, so it
-        // is set before BEGIN and checked; PRAGMA foreign_key_check runs before COMMIT, and
-        // foreign keys are turned back on afterwards, whatever happened.
+        // is set before BEGIN and checked; PRAGMA foreign_key_check runs before COMMIT (rows
+        // it reports are removed, see removeOrphanRows), and foreign keys are turned back on
+        // afterwards, whatever happened.
         try database.execute("PRAGMA foreign_keys = OFF")
         defer {
             do {
@@ -207,13 +208,39 @@ public final class BrowserStore {
                 try addProfileThemeColumns()
                 try addFoldersAndFavorites()
             }
-            let broken = try database.query("PRAGMA foreign_key_check")
+            let broken = try removeOrphanRows()
             guard broken.isEmpty else {
                 NSLog("Usun: the migration found %d broken references; nothing was changed", broken.count)
                 throw BrowserStoreError.brokenReferences(count: broken.count)
             }
             try database.setUserVersion(Self.schemaVersion)
         }
+    }
+
+    /// Rows that point at rows that don't exist (`PRAGMA foreign_key_check`; only possible
+    /// if they were written with foreign keys off, as by an old build) would make every
+    /// migration fail, and the user could never open their data again. They can never be
+    /// shown (their profile or folder is gone), so they are deleted, one line logged per
+    /// table with the count (never their content), and the check runs again; removing a
+    /// row can leave rows that pointed at it, so it repeats while it removes something.
+    /// Returns what the last check still reports (rows it can't delete): the caller throws.
+    private func removeOrphanRows() throws -> [Row] {
+        var broken = try database.query("PRAGMA foreign_key_check")
+        for _ in 0..<8 where !broken.isEmpty {
+            var removed: [String: Int] = [:]
+            for row in broken {
+                guard let table = row.text("table"), let rowid = row.integer("rowid") else { continue }
+                let name = "\"" + table.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+                try database.query("DELETE FROM \(name) WHERE rowid = ?", [.integer(rowid)])
+                removed[table, default: 0] += database.changes
+            }
+            for (table, count) in removed.sorted(by: { $0.key < $1.key }) where count > 0 {
+                NSLog("Usun: the migration removed %d rows of %@ that pointed at missing rows", count, table)
+            }
+            guard removed.values.contains(where: { $0 > 0 }) else { break }
+            broken = try database.query("PRAGMA foreign_key_check")
+        }
+        return broken
     }
 
     /// Schema v3: history (with its full-text index, kept by triggers) and bookmarks, per

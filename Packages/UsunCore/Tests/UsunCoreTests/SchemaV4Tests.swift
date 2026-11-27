@@ -185,23 +185,59 @@ final class SchemaV4Tests: XCTestCase {
         XCTAssertEqual(try again.profiles(), profiles)
     }
 
+    func testOrphanRowsAreRemovedAndTheMigrationGoesOn() throws {
+        let file = try tempDir().appendingPathComponent("app.sqlite")
+        try makeV3Database(at: file)
+        do {
+            // Rows whose profile is gone (only possible if foreign keys were off when they
+            // were written): they must not keep the user's data from opening.
+            let db = try Database(path: file.path)
+            try db.execute("PRAGMA foreign_keys = OFF")
+            try db.execute("""
+                INSERT INTO tabs VALUES ('orphan', 'p-nobody00', 'today', 0, 'https://x/', '', NULL, 0, 0);
+                INSERT INTO tabs VALUES ('orphan2', 'p-nobody00', 'pinned', 0, 'https://y/', '', NULL, 0, 0);
+                INSERT INTO history (profile_id, url, title, visit_count, last_visit)
+                  VALUES ('p-nobody00', 'https://orphan.example/', 'Orphan', 1, 300);
+                """)
+        }
+        let (store, backup) = try BrowserStore.open(at: file)
+        XCTAssertNil(backup)
+        let db = store.database
+        XCTAssertEqual(try db.userVersion(), 4)
+        XCTAssertEqual(try db.query("SELECT id FROM tabs WHERE id LIKE 'orphan%'").count, 0, "the orphans are gone")
+        XCTAssertEqual(try db.query("SELECT id FROM history WHERE profile_id = 'p-nobody00'").count, 0)
+        XCTAssertEqual(try db.query("PRAGMA foreign_key_check").count, 0)
+        XCTAssertNoThrow(try db.execute("INSERT INTO history_fts(history_fts) VALUES('integrity-check')"))
+
+        // Everything else is there.
+        XCTAssertEqual(try store.profiles().map(\.id), ["personal", "p-0000work"])
+        for profile in ["personal", "p-0000work"] {
+            XCTAssertEqual(try store.openTabs(profileID: profile),
+                           v3Tabs.filter { $0.profileID == profile && $0.section != .archived })
+            XCTAssertEqual(try store.archivedTabs(profileID: profile),
+                           v3Tabs.filter { $0.profileID == profile && $0.section == .archived })
+        }
+        XCTAssertEqual(try store.history.entry(profileID: "personal", url: "https://alpha.example/")?.visitCount, 3)
+        XCTAssertEqual(try store.history.entry(profileID: "p-0000work", url: "https://beta.example/")?.visitCount, 7)
+        XCTAssertEqual(try store.bookmarks.all(profileID: "personal").map(\.id), ["b1"])
+        XCTAssertEqual(try store.setting(SettingKey.currentProfile), "p-0000work")
+    }
+
     func testAFailedMigrationLeavesTheV3FileAsItWas() throws {
         let file = try tempDir().appendingPathComponent("app.sqlite")
         try makeV3Database(at: file)
         do {
-            // A tab whose profile is gone (only possible if foreign keys were off when it
-            // was written): the migration must refuse rather than carry it over silently.
+            // A table in the way of the rebuild of `tabs`: that step fails, after the theme
+            // columns were added, and everything must be undone.
             let db = try Database(path: file.path)
-            try db.execute("PRAGMA foreign_keys = OFF")
-            try db.execute("INSERT INTO tabs VALUES ('orphan', 'p-nobody00', 'today', 0, 'https://x/', '', NULL, 0, 0)")
+            try db.execute("CREATE TABLE tabs_new (x INTEGER)")
         }
-        XCTAssertThrowsError(try BrowserStore.open(at: file)) { error in
-            XCTAssertEqual(error as? BrowserStoreError, .brokenReferences(count: 1))
-        }
+        XCTAssertThrowsError(try BrowserStore.open(at: file))
         let db = try Database(path: file.path)
         XCTAssertEqual(try db.userVersion(), 3)
-        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM tabs").first?.integer("n"), Int64(v3Tabs.count + 1))
+        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM tabs").first?.integer("n"), Int64(v3Tabs.count))
         XCTAssertFalse(try db.query("PRAGMA table_info(profiles)").contains { $0.text("name") == "appearance" })
+        XCTAssertEqual(try db.query("SELECT name FROM sqlite_master WHERE name = 'folders'").count, 0)
     }
 
     // MARK: Folders and favorites (part 2)

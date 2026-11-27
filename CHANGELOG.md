@@ -22,8 +22,9 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Schema v4: the theme columns on `profiles`, a `folders` table, and `tabs` rebuilt with
   the `favorite` section and each tab's folder. Foreign keys are off during the migration
   and checked before it commits; a v3 database keeps every Profile, tab, setting, history
-  entry and bookmark (tested on a v3 file with data in every table). If the check finds
-  broken references, the update is undone and the file is left as it was.
+  entry and bookmark (tested on a v3 file with data in every table). Rows the check finds
+  pointing at missing rows are removed (see Fixed); if any remain, the update is undone
+  and the file is left as it was.
 - A per-Profile site icon cache (`FaviconCache`, `Favicons/<profile>/<sha256(host)>.png`
   in the data folder): PNGs only, at most 64 KB, http and https pages only. A deleted
   Profile's icons are removed with its folder at the next launch.
@@ -106,6 +107,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - The command bar shows another Profile's tabs with that Profile's icon as drawn
   elsewhere: its emoji, its SF Symbol, or its name's first letter (before, a symbol icon
   showed as the text "symbol:…" and a letter icon as nothing).
+- Orphan rows no longer keep the app from opening its data: rows left pointing at a
+  deleted Profile (possible only from writes made with foreign keys off) are deleted
+  during the upgrade, with one log line per table giving the count, and the upgrade goes
+  on. Only if references are still broken afterwards is it undone.
 
 **Tests**
 - Smoke: the profiles run makes its second Profile light and checks the window's
