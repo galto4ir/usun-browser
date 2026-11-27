@@ -379,8 +379,11 @@ final class ImportController {
         let next: (ImportSummary) -> Void = { summary in
             self.writeCookies(from: index + 1, cookies: cookies, summary: summary, progress: progress, completion: completion)
         }
-        // No profile (it could not be created): nowhere to put its cookies.
-        guard !entry.profileID.isEmpty, !list.isEmpty else { return next(summary) }
+        // No profile (it could not be created, or the user has deleted it meanwhile):
+        // nowhere to put its cookies.
+        guard !entry.profileID.isEmpty, !list.isEmpty, profiles.profile(entry.profileID) != nil else {
+            return next(summary)
+        }
         guard let context = profiles.context(for: entry.profileID) else {
             var summary = summary
             summary.profiles[index].problems.append(

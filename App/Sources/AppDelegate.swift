@@ -238,31 +238,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let controller = keyController { presentImport(on: controller) }
     }
 
+    /// The import sheet, while one is open (in any window): only one import at a time.
+    private weak var importSheet: NSWindow?
+
+    /// Whether File › Import can start one: no import sheet is open and none is running.
+    private var canImport: Bool { importSheet?.sheetParent == nil && ImportController.current == nil }
+
     /// Shows the import sheet on the controller's window. Done closes it and shows the
-    /// first imported profile.
+    /// first imported profile, if it still exists.
     private func presentImport(on controller: BrowserWindowController) {
         guard let profiles = profileManager, let window = controller.window, window.attachedSheet == nil,
-              !UBEngine.isQuitting else { return }
+              canImport, !UBEngine.isQuitting else { return }
         let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
         sheet.appearance = NSAppearance(named: .darkAqua)
-        let close: () -> Void = { [weak window, weak sheet] in
+        let close: () -> Void = { [weak self, weak window, weak sheet] in
+            self?.importSheet = nil
             if let window, let sheet { window.endSheet(sheet) }
         }
         let view = ImportSheet(
             model: ImportSheetModel(controller: ImportController(profiles: profiles)),
             onCancel: close,
-            onDone: { [weak controller] firstProfileID in
+            onDone: { [weak self, weak controller] firstProfileID in
                 close()
-                if let firstProfileID { controller?.switchProfile(to: firstProfileID) }
+                // The user may have deleted it meanwhile.
+                guard let firstProfileID, !firstProfileID.isEmpty,
+                      self?.profileManager?.profile(firstProfileID) != nil else { return }
+                controller?.switchProfile(to: firstProfileID)
             }
         )
         sheet.contentViewController = NSHostingController(rootView: view)
+        importSheet = sheet
         window.beginSheet(sheet)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(usunNewProfile(_:)), #selector(usunEditProfile(_:)), #selector(usunImport(_:)):
+        case #selector(usunImport(_:)):
+            return keyController?.window?.attachedSheet == nil && canImport
+        case #selector(usunNewProfile(_:)), #selector(usunEditProfile(_:)):
             return keyController?.window?.attachedSheet == nil
         case #selector(usunDeleteProfile(_:)):
             return keyController?.window?.attachedSheet == nil && (profileManager?.profiles.count ?? 0) > 1
