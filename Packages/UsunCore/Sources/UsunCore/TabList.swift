@@ -128,8 +128,10 @@ public struct TabList: Equatable, Sendable {
         return split.layout.tabIDs.compactMap { $0 == row.id ? row : members[$0] }
     }
 
-    /// The row's tab: a member's lead, else the tab itself.
-    private func rowID(of tabID: String) -> String {
+    /// The id of the row that shows `tabID`: for a split's other tabs, the split's lead
+    /// (the tab that is its row); for any other id (a lead, a lone tab, a favorite or an
+    /// unknown id), the id itself.
+    public func rowID(of tabID: String) -> String {
         guard let splitID = members[tabID]?.splitID, let lead = leadID(of: splitID) else { return tabID }
         return lead
     }

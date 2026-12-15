@@ -93,6 +93,7 @@ struct SidebarPeek: View {
             .padding(3)
             .frame(height: Theme.tabRowHeight)
             .background { SplitRowBackground(isSelected: isSelected, hovering: false, selectionPill: nil) }
+            .accessibilityHidden(true)
         } else {
             tabRow(record)
         }

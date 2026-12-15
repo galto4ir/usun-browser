@@ -206,12 +206,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if let old = boundState, old !== state {
             old.onSelectionChange = nil
             old.onCommandBarRequest = nil
+            old.onPageFocusRequest = nil
             old.onConfirmDeleteFolder = nil
         }
         boundState = state
         applyAppearance()
         state.onSelectionChange = { [weak self] model in self?.show(model) }
         state.onCommandBarRequest = { [weak self] mode in self?.showCommandBar(mode) }
+        state.onPageFocusRequest = { [weak self] in self?.focusPageSoon() }
         state.onConfirmDeleteFolder = { [weak self] folder, count, delete in
             self?.confirmDeleteFolder(folder, tabCount: count, delete: delete)
         }

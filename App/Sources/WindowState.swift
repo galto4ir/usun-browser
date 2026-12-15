@@ -126,6 +126,16 @@ final class WindowState: ObservableObject {
 
     /// The window opens its command bar (⌘T, ⌘L, a click on the address, a new profile).
     var onCommandBarRequest: ((CommandBarMode) -> Void)?
+    /// The window hands the keyboard to the selected page (on the next turn).
+    var onPageFocusRequest: (() -> Void)?
+
+    /// A click on a split row's cell: shows the split with that pane focused, and the
+    /// keyboard follows it into the page.
+    func focusSplitPane(_ id: String) {
+        guard !isShuttingDown, models[id] != nil else { return }
+        select(id)
+        onPageFocusRequest?()
+    }
 
     func requestCommandBar(_ mode: CommandBarMode) {
         guard !isShuttingDown else { return }
@@ -621,6 +631,7 @@ final class WindowState: ObservableObject {
         archiveTimer?.invalidate()
         archiveTimer = nil
         onSelectionChange = nil
+        onPageFocusRequest = nil
         for model in models.values {
             model.onClosed = nil
             model.tab?.close()

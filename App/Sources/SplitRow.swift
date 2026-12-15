@@ -85,9 +85,14 @@ struct SplitRow: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(models, id: \.id) { model in
-                Cell(model: model, isFocused: split.focusedTabID == model.id, showsFocus: isSelected)
+                let isFocused = split.focusedTabID == model.id
+                Cell(model: model, isFocused: isFocused, showsFocus: isSelected)
                     .contentShape(Rectangle())
                     .onTapGesture { actions.onSelect(model.id) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(model.displayTitle)
+                    .accessibilityAddTraits(isSelected && isFocused ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { actions.onSelect(model.id) }
                     .contextMenu {
                         Button("Remove from Split") { actions.onRemoveFromSplit(model.id) }
                         Button("Copy Link") {
@@ -95,17 +100,7 @@ struct SplitRow: View {
                             NSPasteboard.general.setString(model.url, forType: .string)
                         }
                         Divider()
-                        Button("Separate Tabs", action: actions.onSeparate)
-                        SwiftUI.Menu("Move to Folder") {
-                            Button("Pinned") { actions.onMoveToFolder(nil) }
-                                .disabled(isPinned && folderID == nil)
-                            ForEach(folders) { choice in
-                                Button(String(repeating: "    ", count: choice.depth) + choice.title) { actions.onMoveToFolder(choice.id) }
-                                    .disabled(choice.id == folderID)
-                            }
-                        }
-                        Divider()
-                        Button("Close Split", action: actions.onCloseSplit)
+                        rowMenuItems
                     }
             }
         }
@@ -113,8 +108,27 @@ struct SplitRow: View {
         .padding(3)
         .frame(height: Theme.tabRowHeight)
         .background { SplitRowBackground(isSelected: isSelected, hovering: hovering, selectionPill: selectionPill) }
+        // The padding and the gaps between cells belong to the row (its menu, hover, drag).
+        .contentShape(Rectangle())
+        .contextMenu { rowMenuItems }
         .onHover { hovering = $0 }
         .help(models.map(\.displayTitle).joined(separator: " | "))
+    }
+
+    /// The row's menu (spec §4.4); a cell's menu ends with it too.
+    @ViewBuilder
+    private var rowMenuItems: some View {
+        Button("Separate Tabs", action: actions.onSeparate)
+        SwiftUI.Menu("Move to Folder") {
+            Button("Pinned") { actions.onMoveToFolder(nil) }
+                .disabled(isPinned && folderID == nil)
+            ForEach(folders) { choice in
+                Button(String(repeating: "    ", count: choice.depth) + choice.title) { actions.onMoveToFolder(choice.id) }
+                    .disabled(choice.id == folderID)
+            }
+        }
+        Divider()
+        Button("Close Split", action: actions.onCloseSplit)
     }
 
     private struct Cell: View {
@@ -125,16 +139,5 @@ struct SplitRow: View {
         var body: some View {
             SplitCellLabel(icon: model.favicon, title: model.displayTitle, isFocused: isFocused, showsFocus: showsFocus)
         }
-    }
-}
-
-extension TabList {
-    /// The id of the sidebar row that shows `tabID`: a split's lead for any of its tabs,
-    /// else the tab itself (so a selected split inside a closed folder still shows).
-    func rowID(of tabID: String) -> String {
-        guard let split = split(containing: tabID),
-              let lead = slots.first(where: { $0.splitID == split.id })
-        else { return tabID }
-        return lead.id
     }
 }

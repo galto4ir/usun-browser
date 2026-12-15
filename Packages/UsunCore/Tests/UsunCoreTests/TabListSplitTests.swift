@@ -48,6 +48,15 @@ final class TabListSplitTests: XCTestCase {
         assertConsistent(list)
     }
 
+    func testRowIDIsTheLeadForASplitsTabsElseTheTabItself() {
+        var list = sample()
+        XCTAssertTrue(list.insert("c", beside: "a", edge: .right))
+        XCTAssertEqual(list.rowID(of: "c"), "a", "a member's row is its lead")
+        XCTAssertEqual(list.rowID(of: "a"), "a", "the lead is its own row")
+        XCTAssertEqual(list.rowID(of: "b"), "b", "a lone tab is its own row")
+        XCTAssertEqual(list.rowID(of: "nope"), "nope", "an unknown id is returned as is")
+    }
+
     func testFavoritesTheSameTabAndAFullSplitAreRefused() {
         var list = sample()
         XCTAssertFalse(list.insert("fav", beside: "a", edge: .right))

@@ -148,11 +148,7 @@ struct SidebarView: View {
                 isPinned: record.section == .pinned,
                 folders: folderChoices,
                 actions: SplitRow.Actions(
-                    onSelect: { id in
-                        state.select(id)
-                        // The keyboard follows the clicked pane (after the click has ended).
-                        DispatchQueue.main.async { state.model(id)?.tab?.focusPage() }
-                    },
+                    onSelect: { state.focusSplitPane($0) },
                     onRemoveFromSplit: { state.removeFromSplit($0) },
                     onSeparate: { state.separateTabs(split.id) },
                     onCloseSplit: { state.closeSplit(split.id) },
