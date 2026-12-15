@@ -68,6 +68,8 @@ struct SidebarPeek: View {
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
         .allowsHitTesting(false)
+        // A sliding picture of the neighbour Profile's sidebar: nothing in it is real.
+        .accessibilityHidden(true)
     }
 
     /// The row of the selected tab: its split's lead when it is in a split.
@@ -93,7 +95,6 @@ struct SidebarPeek: View {
             .padding(3)
             .frame(height: Theme.tabRowHeight)
             .background { SplitRowBackground(isSelected: isSelected, hovering: false, selectionPill: nil) }
-            .accessibilityHidden(true)
         } else {
             tabRow(record)
         }
