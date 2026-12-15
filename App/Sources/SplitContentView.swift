@@ -151,19 +151,27 @@ final class SplitContentView: NSView {
         for (id, view) in panes {
             (view as? PaneView)?.showsFocusRing = several && id == focusedID
         }
+        // layout() updates the cursor rects if the dividers moved.
         needsLayout = true
-        window?.invalidateCursorRects(for: self)
     }
 
     override func layout() {
         super.layout()
         guard let splitLayout else { frames = nil; return }
+        let old = movableDividers
         let frames = SplitFrames.compute(splitLayout, in: bounds, gap: Self.gap)
         self.frames = frames
         for pane in frames.panes {
             panes[pane.tabID]?.frame = pane.rect
         }
-        window?.invalidateCursorRects(for: self)
+        if movableDividers != old { window?.invalidateCursorRects(for: self) }
+    }
+
+    /// The dividers that can be dragged: none while the empty pane is shown (the list
+    /// refuses a layout with it in, so such a drag could never be kept).
+    private var movableDividers: [SplitFrames.Divider] {
+        guard let splitLayout, !splitLayout.contains(SplitLayout.placeholderID) else { return [] }
+        return frames?.dividers ?? []
     }
 
     /// The pane under a point in window coordinates.
@@ -176,20 +184,24 @@ final class SplitContentView: NSView {
     }
 
     override func resetCursorRects() {
-        for divider in frames?.dividers ?? [] {
+        for divider in movableDividers {
             addCursorRect(divider.rect, cursor: divider.axis == .row ? .resizeLeftRight : .resizeUpDown)
         }
     }
 
     override func mouseDown(with event: NSEvent) {
         let start = convert(event.locationInWindow, from: nil)
-        guard let layout = splitLayout, let divider = frames?.divider(at: start) else { return super.mouseDown(with: event) }
+        guard let layout = splitLayout, let divider = frames?.divider(at: start),
+              movableDividers.contains(divider) else { return super.mouseDown(with: event) }
         if event.clickCount == 2 {
             onResize?(layout.equalizing(at: divider.path))
             return
         }
         var current = layout
         while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            // Something else laid the panes out meanwhile (the list changed): that layout
+            // wins, and this drag ends without a resize.
+            guard splitLayout == current else { return }
             let point = convert(next.locationInWindow, from: nil)
             let moved = divider.axis == .row ? point.x - start.x : point.y - start.y
             current = layout.movingDivider(at: divider.path, index: divider.index,

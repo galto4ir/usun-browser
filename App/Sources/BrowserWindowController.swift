@@ -73,10 +73,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         window.delegate = self
         window.contentView = makeContent()
         splitContent.onResize = { [weak self] layout in
-            guard let self, let id = self.state.selectedID, let split = self.state.list.split(containing: id) else { return }
+            guard let self else { return }
+            // Shows what the list kept: a layout it refused springs back.
+            defer { self.layOutPanes() }
+            guard let id = self.state.selectedID, let split = self.state.list.split(containing: id) else { return }
             self.state.resizeSplit(split.id, to: layout)
-            // A layout the list refused (one with the empty pane in it) springs back.
-            self.layOutPanes()
         }
 
         if session.isSaved {
@@ -218,8 +219,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             self?.setSidebar(visible: visible)
         }
         // The panes follow the list (splits made, resized, ended) and the empty pane.
-        // @Published sends before the change, so the read waits for the next turn.
-        layoutSink = state.$list.map { _ in () }.merge(with: state.$pendingPane.map { _ in () })
+        // @Published sends before the change, so the read waits for the next turn. The
+        // current values are skipped: show() below lays them out.
+        layoutSink = state.$list.dropFirst().map { _ in () }
+            .merge(with: state.$pendingPane.dropFirst().map { _ in () })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.layOutPanes() }
         show(state.selected)
@@ -227,8 +230,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// Shows the selected tab with its split (if any) and the empty pane (if any).
     private func show(_ model: TabViewModel?) {
-        // The selection changed; a bar picking for the empty pane stays open.
-        if commandBar?.model.mode != .pickForPane { commandBar?.close() }
+        // The selection changed; a bar still picking for a waiting empty pane stays open.
+        if commandBar?.model.mode != .pickForPane || state.pendingPane == nil { commandBar?.close() }
         layOutPanes()
         emptyPanel.isHidden = model != nil
         // The window title (Window menu, Mission Control) follows the tab's title.
