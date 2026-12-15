@@ -332,7 +332,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         commandBar?.close()
         commandBar = nil
         // The bar belongs to this profile's state, even if the window switches profile later.
-        let state = self.state
+        let barState = state
         // At launch the bar can be asked for before the app is active; activating it later
         // would take the keyboard from the panel and close it (windowDidResignKey).
         // A smoke run never activates (it stays in the background).
@@ -352,7 +352,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             if let self, self.commandBar === bar { self.commandBar = nil }
             // Closed without a pick (Esc, a click elsewhere, ⌘T): the empty pane goes. After
             // a pick the pane is filled already, and this does nothing.
-            if isPick { state.cancelPendingPane() }
+            if isPick { barState.cancelPendingPane() }
         }
         commandBar = bar
         bar.show()
@@ -504,11 +504,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             confirmClearHistory()
         case CommandBarCommandID.siteBlocking:
             usunToggleSiteBlocking(nil)
-        // Later, so the bar that is closing now doesn't close the pick bar.
+        // choose() has closed this bar already; opening the pick bar on the next turn keeps
+        // it clear of anything still finishing with the old one (defensive).
         case CommandBarCommandID.splitRight:
-            DispatchQueue.main.async { self.state.beginSplit(.right) }
+            DispatchQueue.main.async { [weak self] in self?.state.beginSplit(.right) }
         case CommandBarCommandID.splitDown:
-            DispatchQueue.main.async { self.state.beginSplit(.bottom) }
+            DispatchQueue.main.async { [weak self] in self?.state.beginSplit(.bottom) }
         case CommandBarCommandID.separateTabs:
             usunSeparateTabs(nil)
         default:

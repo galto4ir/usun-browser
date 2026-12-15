@@ -209,7 +209,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         devToolsRevision += 1
     }
 
-    /// DevTools' own Dock side menu (or its ⇧⌘D): open them there next time too.
+    /// Moved from inside DevTools (its Dock side buttons or the frontend's own dock
+    /// shortcut, not the app's Toggle Dock ⌥⇧⌘D): open them there next time too.
     func tab(_ tab: UBTab, devToolsDidMoveTo dock: UBDevToolsDock) {
         DevToolsSettings.shared.choose(DevToolsDock(dock))
     }
