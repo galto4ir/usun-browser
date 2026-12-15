@@ -69,7 +69,7 @@ final class WindowState: ObservableObject {
         self.now = now
         let list = TabList(restoredTabs, folders: restoredFolders, splits: restoredSplits)
         self.list = list
-        initialSelection = selectedID.flatMap { list.contains(id: $0) ? $0 : nil } ?? list.all.first?.id
+        initialSelection = selectedID.flatMap { list.contains(id: $0) ? $0 : nil } ?? list.tab(forShortcut: 1)?.id
         for record in list.all {
             register(makeModel(record))
         }
@@ -148,6 +148,7 @@ final class WindowState: ObservableObject {
         if let closing = closingBackgroundTab, closing.id != id {
             closingBackgroundTab = nil  // the user moved on
         }
+        if let pending = pendingPane, pending.besideTabID != id { pendingPane = nil }
         selectedID = id
         if !model.load(in: profile) {
             NSLog("Usun: could not create a browser for %@", model.url)
@@ -456,7 +457,7 @@ final class WindowState: ObservableObject {
     /// ⌘D (`.right`) or ⇧⌘D (`.bottom`): an empty pane beside the selected tab, and the
     /// command bar to fill it.
     func beginSplit(_ edge: SplitEdge) {
-        guard canSplitSelected, let id = selectedID else { return }
+        guard canSplitSelected, onCommandBarRequest != nil, let id = selectedID else { return }
         pendingPane = PendingPane(besideTabID: id, edge: edge)
         requestCommandBar(.pickForPane)
     }
@@ -470,7 +471,9 @@ final class WindowState: ObservableObject {
     func fillPendingPane(withTab tabID: String) {
         guard let pending = pendingPane else { return }
         pendingPane = nil
-        guard models[tabID] != nil, list.insert(tabID, beside: pending.besideTabID, edge: pending.edge) else { return }
+        guard models[tabID] != nil else { return }
+        // If the insert refuses (the beside tab, a favorite, already in this split), the tab is just selected.
+        list.insert(tabID, beside: pending.besideTabID, edge: pending.edge)
         select(tabID)
         scheduleSave()
     }
@@ -494,30 +497,45 @@ final class WindowState: ObservableObject {
 
     /// ⌥⌘← / ⌥⌘→: the previous or next pane in reading order.
     func focusPane(offset: Int) {
-        guard let id = selectedID, let next = list.split(containing: id)?.layout.neighbor(of: id, offset: offset) else { return }
+        guard !isShuttingDown, let id = selectedID, let next = list.split(containing: id)?.layout.neighbor(of: id, offset: offset) else { return }
         select(next)
     }
 
     func removeFromSplit(_ tabID: String) {
+        guard !isShuttingDown else { return }
         list.removeFromSplit(tabID)
         scheduleSave()
     }
 
     /// "Separate Tabs": the split's tabs become separate rows; the focused one stays selected.
     func separateTabs(_ splitID: String) {
+        guard !isShuttingDown else { return }
         list.dissolveSplit(id: splitID)
         scheduleSave()
     }
 
     /// "Close Split": closes each of its tabs (⇧⌘T reopens them one at a time).
     func closeSplit(_ splitID: String) {
-        for tab in list.tabs(inSplit: splitID) {
-            closeTab(tab.id)
+        guard !isShuttingDown else { return }
+        let tabs = list.tabs(inSplit: splitID)
+        if let selectedID, !tabs.contains(where: { $0.id == selectedID }),
+           let focus = list.split(id: splitID)?.focusedTabID ?? tabs.first?.id {
+            select(focus)
+        }
+        // Each browser's close callback removes its tab; never-loaded tabs go at once.
+        for tab in tabs {
+            guard let model = models[tab.id] else { continue }
+            if let browser = model.tab, !browser.isClosed {
+                browser.requestClose()
+            } else {
+                remove(model)
+            }
         }
     }
 
     /// A divider was dragged or double-clicked.
     func resizeSplit(_ splitID: String, to layout: SplitLayout) {
+        guard !isShuttingDown else { return }
         list.setSplitLayout(id: splitID, layout)
         scheduleSave()
     }
@@ -760,6 +778,7 @@ final class WindowState: ObservableObject {
     /// a browser, and the selection moves on as for a closed tab.
     private func unload(_ model: TabViewModel) {
         guard models[model.id] != nil else { return }
+        if pendingPane?.besideTabID == model.id { pendingPane = nil }
         model.unload()
         lastNewTabRequest[model.id] = nil
         guard selectedID == model.id else {
@@ -782,6 +801,7 @@ final class WindowState: ObservableObject {
 
     private func remove(_ model: TabViewModel) {
         guard models[model.id] != nil else { return }
+        if pendingPane?.besideTabID == model.id { pendingPane = nil }
         let wasSelected = selectedID == model.id
         var next = wasSelected ? list.selectionAfterRemoving(id: model.id) : nil
         if let closing = closingBackgroundTab, closing.id == model.id {

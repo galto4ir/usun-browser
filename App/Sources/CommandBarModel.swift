@@ -46,6 +46,8 @@ final class CommandBarModel: ObservableObject {
     let mode: CommandBarMode
     /// The tab ⌘L edits (nil for ⌘T).
     let editedTabID: String?
+    /// A tab left out of the results (the one an empty pane is beside).
+    private let excludedTabID: String?
 
     @Published var query: String {
         didSet { if query != oldValue { refresh() } }
@@ -66,11 +68,12 @@ final class CommandBarModel: ObservableObject {
     private let commands: [CommandBarCommand]
 
     /// `editing` is the selected tab for ⌘L, nil for ⌘T.
-    init(session: WindowSession, mode: CommandBarMode, editing: TabViewModel?, commands: [CommandBarCommand]) {
+    init(session: WindowSession, mode: CommandBarMode, editing: TabViewModel?, excludedTabID: String? = nil, commands: [CommandBarCommand]) {
         self.session = session
         self.commands = commands
         self.mode = mode
         editedTabID = editing?.id
+        self.excludedTabID = excludedTabID
         let url = editing?.url ?? ""
         query = url == "about:blank" ? "" : url
         refresh()
@@ -139,7 +142,7 @@ final class CommandBarModel: ObservableObject {
         let store = session.profiles.store
         var sources = CommandBarSources()
         sources.currentProfileTabs = state.list.all
-        sources.excludedTabID = editedTabID
+        sources.excludedTabID = editedTabID ?? excludedTabID
         sources.commands = commands
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {

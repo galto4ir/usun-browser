@@ -306,7 +306,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// ⌘T (`.newTab`) or ⌘L (`.editCurrent`: the selected tab; with none, like ⌘T).
     func showCommandBar(_ mode: CommandBarMode) {
-        guard let window, window.attachedSheet == nil, !state.isShuttingDown else { return }
+        guard let window, window.attachedSheet == nil, !state.isShuttingDown else {
+            if mode == .pickForPane { state.cancelPendingPane() }
+            return
+        }
         commandBar?.close()
         // At launch the bar can be asked for before the app is active; activating it later
         // would take the keyboard from the panel and close it (windowDidResignKey).
@@ -314,7 +317,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if !NSApp.isActive, !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
         let editing = mode == .editCurrent ? state.selected : nil
         let model = CommandBarModel(session: session, mode: editing == nil && mode == .editCurrent ? .newTab : mode,
-                                   editing: editing, commands: availableCommands())
+                                   editing: editing,
+                                   excludedTabID: mode == .pickForPane ? state.pendingPane?.besideTabID : nil, commands: availableCommands())
         let bar = CommandBarController(model: model, parent: window)
         model.onChoose = { [weak self, weak model] item in
             guard let self, let model else { return }

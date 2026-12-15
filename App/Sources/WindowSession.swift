@@ -75,6 +75,7 @@ final class WindowSession: ObservableObject {
             next = made
             created = true
         }
+        previous.cancelPendingPane()
         next.sidebarVisible = previous.sidebarVisible
         current = next
         onSwitch?(next)
