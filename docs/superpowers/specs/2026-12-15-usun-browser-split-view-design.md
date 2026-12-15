@@ -63,7 +63,7 @@ Rules (all unit-tested):
 ### 3.4 Loading and repair
 
 When a Profile's tabs are loaded:
-- `BrowserStore.splits(profileID:)`: if a split's layout can't be decoded, it becomes one `row` of the open tabs that point at the split, in position order, at most 4 (logged).
+- `BrowserStore.splits(profileID:)`: if a split's layout can't be decoded, it becomes one `row` of the open tabs that point at the split, in position order, then the order they were saved (reading order: the snapshot writes a split's tabs that way), at most 4 (logged).
 - `TabList.init` repairs the rest in memory: a tab pointing at a split that isn't there, or a favorite, loses its `splitID`. The layout keeps only tabs that point at the split (`SplitLayout.repaired(keeping:)`), and tabs pointing at the split but missing from the layout are added; any left out lose their `splitID`. A split left with fewer than 2 tabs ends. A focus on a tab not in the layout moves to the first pane. The first tab (Pinned before Today, then by position, then saved order) leads; the members take its section, folder and position.
 - Nothing is written at load: the repaired list is written by the next save of the snapshot.
 

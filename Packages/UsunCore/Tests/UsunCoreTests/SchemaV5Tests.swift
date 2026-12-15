@@ -153,6 +153,21 @@ final class SchemaV5Tests: XCTestCase {
         XCTAssertEqual(try store.splits(profileID: "personal").first?.layout, SplitLayout.row(["a", "b"]))
     }
 
+    /// A split's tabs share their lead's position; the snapshot writes them in reading
+    /// order, and they are read back in that order (not by id).
+    func testAnUnreadableLayoutFollowsReadingOrder() throws {
+        let store = try store()
+        let layout = SplitLayout.split(.row, [.pane("c"), .split(.column, [.pane("a"), .pane("b")], [0.5, 0.5])], [0.5, 0.5])
+        let split = SplitRecord(id: "s1", profileID: "personal", layout: layout, focusedTabID: "a")
+        let list = TabList([tab("a", split: "s1"), tab("b", split: "s1"), tab("c", split: "s1"), tab("d", .today, 1)],
+                           splits: [split])
+        XCTAssertEqual(list.all.map(\.id), ["c", "a", "b", "d"])
+        try store.replaceOpenTabs(profileID: "personal", with: list.all, folders: list.folders, splits: list.splits)
+        XCTAssertEqual(try store.openTabs(profileID: "personal").map(\.id), ["c", "a", "b", "d"])
+        try store.database.query("UPDATE splits SET layout = 'garbage'")
+        XCTAssertEqual(try store.splits(profileID: "personal").first?.layout, SplitLayout.row(["c", "a", "b"]))
+    }
+
     func testARebuiltLayoutOnlyTakesTheProfilesOpenTabs() throws {
         let store = try store()
         let split = SplitRecord(id: "s1", profileID: "personal", layout: .split(.row, [.pane("a"), .pane("b")], [0.5, 0.5]))

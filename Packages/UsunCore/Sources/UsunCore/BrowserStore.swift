@@ -457,12 +457,14 @@ public final class BrowserStore {
 
     // MARK: Tabs
 
-    /// The profile's favorites, Pinned and Today tabs, by section then position (pinned
-    /// tabs in folders: build a `TabList` with `folders(profileID:)` for the sidebar order).
+    /// The profile's favorites, Pinned and Today tabs, by section then position, then in
+    /// the order they were saved (a split's tabs share a position and are saved in reading
+    /// order). Pinned tabs in folders: build a `TabList` with `folders(profileID:)` for the
+    /// sidebar order.
     public func openTabs(profileID: String) throws -> [TabRecord] {
         Self.decode(try database.query("""
             SELECT * FROM tabs WHERE profile_id = ? AND section != 'archived'
-            ORDER BY CASE section WHEN 'favorite' THEN 0 WHEN 'pinned' THEN 1 ELSE 2 END, position
+            ORDER BY CASE section WHEN 'favorite' THEN 0 WHEN 'pinned' THEN 1 ELSE 2 END, position, rowid
             """, [.text(profileID)]), Self.tab)
     }
 
@@ -493,7 +495,8 @@ public final class BrowserStore {
     }
 
     /// The profile's splits. A layout that can't be read becomes a row of the tabs that
-    /// point at the split, in position order (logged); `TabList` repairs the rest.
+    /// point at the split, in position then saved (reading) order (logged); `TabList`
+    /// repairs the rest.
     public func splits(profileID: String) throws -> [SplitRecord] {
         let rows = try database.query("SELECT * FROM splits WHERE profile_id = ? ORDER BY rowid", [.text(profileID)])
         var splits: [SplitRecord] = []
@@ -503,7 +506,7 @@ public final class BrowserStore {
             if layout == nil {
                 NSLog("Usun: a split's layout could not be read; it was rebuilt from its tabs")
                 let ids = try database.query(
-                    "SELECT id FROM tabs WHERE split_id = ? AND profile_id = ? AND section != 'archived' ORDER BY position, id",
+                    "SELECT id FROM tabs WHERE split_id = ? AND profile_id = ? AND section != 'archived' ORDER BY position, rowid",
                     [.text(id), .text(profileID)]
                 ).compactMap { $0.text("id") }
                 layout = SplitLayout.row(Array(ids.prefix(SplitLayout.maxPanes)))
