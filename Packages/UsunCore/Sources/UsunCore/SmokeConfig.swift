@@ -4,7 +4,7 @@ import Foundation
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
 /// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check,
-/// devtools, devtools-dock, command-bar, blocking, import, import-check or bench; default page),
+/// devtools, devtools-dock, command-bar, blocking, import, import-check, split-view-write, split-view-check or bench; default page),
 /// USUN_SMOKE_HOLD (seconds to stay open after writing the result, default 0).
 /// The import scenario also reads USUN_SMOKE_IMPORT_ROOT (a made-up stand-in for
 /// ~/Library/Application Support) and USUN_SMOKE_IMPORT_PASSWORD (its Safe Storage password).
@@ -55,6 +55,16 @@ public struct SmokeConfig: Sendable, Equatable {
         /// run left it) and the saved site icon of a tab that hasn't loaded; pass when the
         /// selected favorite's title is `expectedTitle`.
         case importCheck = "import-check"
+        /// Load `url` (title "Usun Smoke OK"); run the pick bar's lifecycle (cancel leaves no
+        /// pane or split, a picked tab makes a split of two, a ⌘T bar cancels the pane), then
+        /// split right (⌘D) and pick tab-two.html for the new pane; pass when both panes have
+        /// loaded (tab-two's title is `expectedTitle`) as one split of two panes, tab-two
+        /// focused. Saved on quit.
+        case splitViewWrite = "split-view-write"
+        /// Run on the data of a split-view-write run: the split comes back (row of smoke.html
+        /// and tab-two.html, tab-two focused and loaded, its neighbour loaded too); closing
+        /// the focused pane ends the split, leaving smoke.html a normal tab; pass then.
+        case splitViewCheck = "split-view-check"
         /// Load `url`, then open tab-two.html in 19 more tabs, each selected so it loads;
         /// pass when all 20 have finished loading (`elapsedMs` is the time for all of them).
         case bench

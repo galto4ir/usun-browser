@@ -42,6 +42,10 @@ final class SmokeRunner {
     private var startedProfileMenu = false
     /// session-write: the folder deletion asked for during a sheet has started.
     private var startedFolderDeletion = false
+    /// split-view-write / split-view-check: the split steps have started.
+    private var startedSplit = false
+    /// split-view-write: the pick bar's lifecycle has run through.
+    private var splitLifecycleDone = false
 
     init(config: SmokeConfig, session: WindowSession, window: NSWindow?) {
         self.config = config
@@ -113,8 +117,106 @@ final class SmokeRunner {
             checkBenchStep(selected)
         case .importBrowser:
             checkImportStep(selected, title: title, onFirstProfile: onFirstProfile)
+        case .splitViewWrite:
+            checkSplitWriteStep(title: title)
+        case .splitViewCheck:
+            checkSplitCheckStep(selected, title: title)
         case .importCheck:
             if selected.id == state.list.favorites.first?.id, title == config.expectedTitle { finish(ok: true) }
+        }
+    }
+
+    /// split-view-write: the pick bar's lifecycle on the first page, then ⌘D and a pick of
+    /// tab-two.html, and wait for both panes.
+    private func checkSplitWriteStep(title: String) {
+        if !startedSplit, title == Self.firstPageTitle {
+            startedSplit = true
+            if let problem = pickBarLifecycleProblem() { return fail(problem) }
+            return  // the picked pane's tab closes meanwhile
+        }
+        if startedSplit, !splitLifecycleDone, title == Self.firstPageTitle {
+            // The tab closed (its browser closes asynchronously): first alone again.
+            guard state.list.all.count == 1 else { return }
+            splitLifecycleDone = true
+            if let problem = pickBarCancelledByCommandBarProblem() { return fail(problem) }
+            state.beginSplit(.right)
+            guard state.pendingPane != nil else { return fail("⌘D made no empty pane") }
+            state.fillPendingPane(withURL: secondPageURL)
+            return
+        }
+        guard startedSplit, title == config.expectedTitle else { return }
+        guard let split = state.shownLayout, split.paneCount == 2,
+              case .split(.row, _, _) = split else {
+            return fail("expected a row of 2 panes, got \(String(describing: state.shownLayout))")
+        }
+        guard let first = state.list.all.first(where: { $0.url.hasSuffix("smoke.html") }),
+              state.model(first.id)?.tab?.title == Self.firstPageTitle else { return }  // wait for the left pane
+        flushThenFinish()
+    }
+
+    /// The pick bar's three ways out, each starting from the lone first tab: Esc (the bar
+    /// closes) leaves no pane and no split; a picked tab makes a split of two; a ⌘T bar
+    /// opened meanwhile takes the empty pane away. Leaves the first tab alone and selected.
+    private func pickBarLifecycleProblem() -> String? {
+        guard let controller = window?.windowController as? BrowserWindowController,
+              let firstID = state.selectedID else { return "no browser window controller" }
+        // Esc.
+        state.beginSplit(.right)
+        guard state.pendingPane != nil, controller.commandBar?.model.mode == .pickForPane else {
+            return "⌘D made no pick bar with an empty pane"
+        }
+        controller.commandBar?.close()
+        guard state.pendingPane == nil, state.list.splits.isEmpty else { return "Esc left a pane or a split" }
+        // A picked tab.
+        guard let other = state.newTab(url: secondPageURL, after: firstID, select: false) else { return "no second tab" }
+        state.beginSplit(.right)
+        guard state.pendingPane != nil else { return "⌘D (second time) made no empty pane" }
+        state.fillPendingPane(withTab: other.id)
+        controller.commandBar?.close()
+        guard state.pendingPane == nil, state.list.splits.count == 1,
+              state.list.split(containing: firstID)?.layout.paneCount == 2,
+              state.list.split(containing: other.id)?.layout.paneCount == 2 else {
+            return "picking a tab made no split of two: \(state.list.splits.map(\.layout))"
+        }
+        // Closing the focused pane ends the split (the browser closes later) and selects the
+        // first tab again.
+        state.closeTab(other.id)
+        return nil
+    }
+
+    /// The lifecycle's last way out, on the lone first tab again: ⌘T's bar opened while the
+    /// pick bar waits takes the empty pane away.
+    private func pickBarCancelledByCommandBarProblem() -> String? {
+        guard let controller = window?.windowController as? BrowserWindowController else {
+            return "no browser window controller"
+        }
+        guard state.list.splits.isEmpty, state.selectedID == state.list.all.first?.id else {
+            return "closing the picked pane left \(state.list.splits.count) split(s)"
+        }
+        state.beginSplit(.right)
+        guard state.pendingPane != nil else { return "⌘D (third time) made no empty pane" }
+        controller.showCommandBar(.newTab)
+        defer { controller.commandBar?.close() }
+        guard state.pendingPane == nil, state.list.splits.isEmpty else { return "⌘T's bar left the empty pane" }
+        return nil
+    }
+
+    /// split-view-check: the split is restored with its focus; closing the focused pane ends it.
+    private func checkSplitCheckStep(_ selected: TabViewModel, title: String) {
+        guard title == config.expectedTitle, !startedSplit else { return }
+        startedSplit = true
+        guard let split = state.list.split(containing: selected.id) else { return fail("the split was not restored") }
+        guard split.layout.paneCount == 2, split.focusedTabID == selected.id else {
+            return fail("restored split: \(split.layout.tabIDs), focus \(split.focusedTabID ?? "none")")
+        }
+        guard let other = split.layout.tabIDs.first(where: { $0 != selected.id }),
+              state.model(other)?.isLoaded == true else { return fail("the other pane was not loaded") }
+        state.closeTab(selected.id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self else { return }
+            if !self.state.list.splits.isEmpty { return self.fail("⌘W did not end the split") }
+            if self.state.list.all.count != 1 { return self.fail("expected one tab left, got \(self.state.list.all.count)") }
+            self.finish(ok: true)
         }
     }
 

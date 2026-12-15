@@ -83,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         profileManager = profiles
 
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
-        let restoring = [.sessionCheck, .profilesCheck, .importCheck].contains(smoke?.scenario)
+        let restoring = [.sessionCheck, .profilesCheck, .importCheck, .splitViewCheck].contains(smoke?.scenario)
         guard let controller = openMainWindow(startURL: restoring ? nil : smoke?.url) else { return }
         if !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
 

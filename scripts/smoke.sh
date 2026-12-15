@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
@@ -33,6 +33,10 @@
 #             install's files are left exactly as they were; a relaunch finds the imported
 #             profile again with its favorite, its folders (one closed by the first run) and
 #             the saved icon of a tab that hasn't loaded
+#   split-view  the pick bar's lifecycle (Esc leaves no pane or split, a picked tab makes a split
+#             of two, a ⌘T bar takes the empty pane away); ⌘D splits the page and the pick
+#             (tab-two.html) loads in the new pane; quit and relaunch: the split comes back
+#             (layout, focus, both panes loaded); closing the focused pane ends it
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 # SMOKE_IMPORT_PASSWORD gives the "import" run another Safe Storage password than the one
@@ -210,5 +214,9 @@ if want import; then
     echo "The import changed the source's files (import)" >&2
     exit 1
   fi
+fi
+if want split-view; then
+  run_app split-view-write smoke.html split-view-write "Usun Tab Two" "$WORK/split" tab-two.html
+  run_app split-view-check smoke.html split-view-check "Usun Tab Two" "$WORK/split" smoke.html
 fi
 echo "SMOKE PASS"

@@ -61,6 +61,14 @@ final class SmokeConfigTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .sessionCheck)
     }
 
+    func testParsesSplitViewScenarios() throws {
+        var env = full
+        env["USUN_SMOKE_SCENARIO"] = "split-view-write"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .splitViewWrite)
+        env["USUN_SMOKE_SCENARIO"] = "split-view-check"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .splitViewCheck)
+    }
+
     func testUnknownScenarioIsAConfigurationError() {
         var env = full
         env["USUN_SMOKE_SCENARIO"] = "nonsense"
