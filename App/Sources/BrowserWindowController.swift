@@ -27,6 +27,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let webContainer = NSView()
     /// The selected tab's panes (its split, or the tab alone), each a card with its page.
     private let splitContent = SplitContentView()
+    /// Above the panes during a sidebar tab drag: dropping on a pane's edge splits there.
+    private let dropOverlay = DropOverlayView()
     private let emptyPanel: NSHostingView<EmptyTabsPanel>
     private let revealEdge = EdgeHoverView()
     private let sidebarHover = HoverTracker()
@@ -78,6 +80,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             defer { self.layOutPanes() }
             guard let id = self.state.selectedID, let split = self.state.list.split(containing: id) else { return }
             self.state.resizeSplit(split.id, to: layout)
+        }
+        dropOverlay.frames = { [weak self] in self?.splitContent.frames }
+        dropOverlay.canDrop = { [weak self] tabID, paneID in
+            guard let self, tabID != paneID, let tab = self.state.list.tab(id: tabID), tab.section != .favorite,
+                  self.state.list.tab(id: paneID)?.section != .favorite,
+                  tab.splitID == nil || tab.splitID != self.state.list.tab(id: paneID)?.splitID else { return false }
+            return (self.state.list.split(containing: paneID)?.layout.paneCount ?? 1) < SplitLayout.maxPanes
+        }
+        dropOverlay.onDrop = { [weak self] tabID, paneID, edge in
+            self?.state.dropTab(tabID, beside: paneID, edge: edge)
+        }
+        TabDragTracker.shared.observe(self) { [weak self] dragging in
+            guard let self else { return }
+            self.dropOverlay.isHidden = dragging == nil || dragging !== self.state || self.state.selectedID == nil
         }
 
         if session.isSaved {
@@ -169,6 +185,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
                 panel.bottomAnchor.constraint(equalTo: webContainer.bottomAnchor),
             ])
         }
+        // Above the panes and the panels; shown only while a sidebar tab is dragged.
+        dropOverlay.frame = webContainer.bounds
+        dropOverlay.autoresizingMask = [.width, .height]
+        dropOverlay.isHidden = true
+        webContainer.addSubview(dropOverlay)
 
         let inset = Theme.contentInset
         let width = sidebar.widthAnchor.constraint(equalToConstant: Theme.sidebarWidth)
@@ -783,6 +804,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        TabDragTracker.shared.remove(self)
         commandBar?.close()
         profileMenu.commitOpenThemeEditor()
         cancelPendingFolderConfirmation()

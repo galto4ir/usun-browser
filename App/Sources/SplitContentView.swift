@@ -227,3 +227,71 @@ final class SplitContentView: NSView {
         if current != layout { onResize?(current) }
     }
 }
+
+/// Covers the content area during a sidebar tab drag (`TabDragTracker`): pages are drag
+/// destinations themselves, so a drop on them never reaches `SplitContentView`. Shows
+/// the band of the pane edge under the pointer and drops the tab there.
+final class DropOverlayView: NSView {
+    /// The pane frames to aim at (the content view's, same coordinates); nil: none.
+    var frames: () -> SplitFrames? = { nil }
+    /// Whether that tab may go beside that pane.
+    var canDrop: (_ tabID: String, _ paneID: String) -> Bool = { _, _ in false }
+    var onDrop: ((_ tabID: String, _ paneID: String, _ edge: SplitEdge) -> Void)?
+
+    private let band = NSView()
+    override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.string])
+        band.wantsLayer = true
+        band.layer?.backgroundColor = NSColor(srgbRed: 0, green: 0xC2 / 255.0, blue: 1, alpha: 0.25).cgColor
+        band.layer?.cornerRadius = 8
+        band.isHidden = true
+        addSubview(band)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var isHidden: Bool {
+        didSet { if isHidden { band.isHidden = true } }
+    }
+
+    private func target(_ info: NSDraggingInfo) -> (tabID: String, paneID: String, edge: SplitEdge, rect: CGRect)? {
+        guard let payload = info.draggingPasteboard.string(forType: .string),
+              case .tab(let tabID) = SidebarDragItem(payload: payload) else { return nil }
+        let point = convert(info.draggingLocation, from: nil)
+        guard let pane = frames()?.panes.first(where: { $0.rect.contains(point) }),
+              pane.tabID != SplitLayout.placeholderID,
+              let edge = SplitFrames.dropEdge(at: point, in: pane.rect),
+              canDrop(tabID, pane.tabID) else { return nil }
+        var rect = pane.rect
+        switch edge {
+        case .left: rect.size.width /= 2
+        case .right: rect.origin.x += rect.width / 2; rect.size.width /= 2
+        case .top: rect.size.height /= 2
+        case .bottom: rect.origin.y += rect.height / 2; rect.size.height /= 2
+        }
+        return (tabID, pane.tabID, edge, rect)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let target = target(sender) else { band.isHidden = true; return [] }
+        band.frame = target.rect
+        band.isHidden = false
+        return .move
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { band.isHidden = true }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        band.isHidden = true
+        guard let target = target(sender) else { return false }
+        onDrop?(target.tabID, target.paneID, target.edge)
+        TabDragTracker.shared.ended()
+        return true
+    }
+}
