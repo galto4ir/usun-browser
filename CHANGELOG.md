@@ -10,7 +10,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Split view: two to four tabs of a Profile side by side or stacked. ⌘D splits right and
   ⇧⌘D splits down; the new pane opens the command bar (pick a tab of this Profile and it
   moves there, or anything else opens there; Esc removes the empty pane). Each split
-  divides the focused pane, so rows and columns nest.
+  divides the focused pane, so rows and columns nest. The command bar has the commands
+  Split Right, Split Down and Separate Tabs too.
 - Drag a tab from the sidebar onto the left, right, top or bottom of a pane to split there.
 - The focused pane has a thin Astral Blue ring; click a pane or use ⌥⌘← / ⌥⌘→. The
   address, ⌘L, reload, back and forward, zoom and DevTools act on it. Each pane has its own
@@ -18,7 +19,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Drag the gaps between panes to resize (at least 15%); double-click one to make its sides equal.
 - In the sidebar a split is one row with a cell per pane; it moves, pins and goes into
   folders as one. Its menu: Remove from Split, Copy Link, Separate Tabs, Move to Folder,
-  Close Split. ⌘W closes the focused pane; a split of one tab ends. A Today split is
+  Close Split. Remove from Split keeps the rest of the split in view. ⌘W closes the
+  focused pane; a split of one tab ends. A Today split is
   archived when all its tabs have been idle for 12 hours.
 - Splits are saved (schema v5: a `splits` table and `tabs.split_id`) and restored at launch;
   a damaged split is repaired from its tabs.
