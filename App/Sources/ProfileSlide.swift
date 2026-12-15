@@ -6,9 +6,12 @@ import UsunCore
 /// How a window's sidebar moves between profiles. The shown profile's sidebar sits at
 /// `position` (a fraction of the sidebar's width: 0 at rest, -1 fully out to the left),
 /// with its neighbours' sidebars right beside it, and the theme colour blends toward
-/// the neighbour coming in. A swipe drives `position` with the fingers; a click or shortcut
-/// springs it. The profile switches once the neighbour has slid fully in, so the swap is
-/// invisible. With Reduce Motion on, nothing slides: the sidebar and tint cross-fade.
+/// the neighbour coming in. A swipe drives `position` with the fingers. The profile (and
+/// its page) switches the moment the switch is decided, as in Arc: on a click or shortcut,
+/// or when the fingers lift past the threshold. Its sidebar then settles from where the
+/// slide had got to, with the old profile's still copy sliding out beside it, and a swipe's
+/// speed carries into the settle. With Reduce Motion on, nothing slides: the sidebar and
+/// tint cross-fade.
 final class ProfileSlide: ObservableObject {
     let session: WindowSession
 
@@ -21,8 +24,6 @@ final class ProfileSlide: ObservableObject {
     /// Frames where horizontal swipes belong to the view under them (SwipeExclusionKey).
     var swipeExclusions: [CGRect] = []
 
-    /// The profile being slid to; it is shown once the slide ends.
-    private var pending: String?
     /// Bumped by every new slide, so an older slide's completion does nothing.
     private var generation = 0
     /// The fingers' travel in the current swipe (points, right is positive).
@@ -34,6 +35,8 @@ final class ProfileSlide: ObservableObject {
     static let commitFraction: CGFloat = 0.3
     /// …or the fingers leave faster than this (points per second) toward it.
     static let commitVelocity: CGFloat = 350
+    /// The settle after a switch: quick and without overshoot.
+    static let settleSpring = Spring(duration: 0.3, bounce: 0)
 
     init(session: WindowSession) {
         self.session = session
@@ -87,7 +90,7 @@ final class ProfileSlide: ObservableObject {
         if let state = session.states[id] {
             return SidebarPeek.Snapshot(
                 profile: profile, favorites: state.list.favorites, pinnedTree: state.list.pinnedTree,
-                today: state.list.today, selectedID: state.selectedID,
+                today: state.list.today, selectedID: state.selectionToShow,
                 favicons: state.models.compactMapValues(\.favicon),
                 splitRows: SidebarPeek.Snapshot.splitRows(state.list)
             )
@@ -119,9 +122,9 @@ final class ProfileSlide: ObservableObject {
 
     // MARK: Click, shortcuts, new profile
 
-    /// Slides to `id` (or cross-fades with Reduce Motion) and shows it.
+    /// Shows `id` at once and slides its sidebar in (or cross-fades with Reduce Motion).
     func show(_ id: String) {
-        finishPending()
+        settleNow()
         guard id != currentID, session.profiles.profile(id) != nil else { return }
         if Theme.reduceMotion {
             withAnimation(Theme.crossFade) { _ = session.switchTo(id) }
@@ -130,17 +133,13 @@ final class ProfileSlide: ObservableObject {
         let order = session.profiles.profiles.map(\.id)
         let from = order.firstIndex(of: currentID) ?? 0
         let to = order.firstIndex(of: id) ?? 0
-        let side: Side = to >= from ? .trailing : .leading
-        if neighbour(side) != id {
-            target = (id, side)
-        }
-        slide(to: id, side: side)
+        switchAndSettle(to: id, side: to >= from ? .trailing : .leading)
     }
 
     // MARK: Swipe (SidebarSwipeTracker)
 
     func swipeBegan() {
-        finishPending()
+        settleNow()
         generation += 1
         translation = 0
         peekCache = [:]
@@ -168,7 +167,7 @@ final class ProfileSlide: ObservableObject {
         if Theme.reduceMotion {
             withAnimation(Theme.crossFade) { _ = session.switchTo(id) }
         } else {
-            slide(to: id, side: side)
+            switchAndSettle(to: id, side: side, velocity: velocity)
         }
     }
 
@@ -180,34 +179,56 @@ final class ProfileSlide: ObservableObject {
 
     // MARK: Private
 
-    /// Springs the neighbour on `side` fully in, then shows its profile.
-    private func slide(to id: String, side: Side) {
-        generation += 1
-        let slide = generation
-        pending = id
-        withAnimation(Theme.spring, completionCriteria: .logicallyComplete) {
-            position = side == .trailing ? -1 : 1
-        } completion: { [weak self] in
-            guard let self, self.generation == slide else { return }
-            self.finishPending()
-        }
-    }
-
-    /// Ends a slide now: the profile slid in becomes the shown one, at rest. If it can't
-    /// be shown (its context failed), the shown profile springs back.
-    private func finishPending() {
-        guard let id = pending else { return }
-        pending = nil
+    /// Switches to `id` now (its page shows at once), coming in from `side`, then settles
+    /// its sidebar from where the slide had got to. The old profile becomes the still copy
+    /// on the other side, exactly where its live sidebar was, so nothing jumps; `velocity`
+    /// (points per second, right positive) is the fingers' speed at lift. If the profile
+    /// can't be shown (its context failed), the shown one springs back.
+    private func switchAndSettle(to id: String, side: Side, velocity: CGFloat = 0) {
+        let previous = currentID
+        let other: Side = side == .trailing ? .leading : .trailing
         var instant = Transaction()
         instant.disablesAnimations = true
         let switched = withTransaction(instant) { () -> Bool in
-            let switched = session.switchTo(id)
+            guard session.switchTo(id) else { return false }
             target = nil
-            if switched { position = 0 }
-            return switched
+            if neighbour(other) != previous {
+                target = (previous, other)
+            }
+            position += side == .trailing ? 1 : -1
+            return true
         }
-        if !switched {
+        guard switched else {
             withAnimation(Theme.spring) { position = 0 }
+            return
+        }
+        generation += 1
+        let slide = generation
+        let distance = -position  // the change still to come, in sidebar widths
+        guard abs(distance) > 0.001 else {
+            withTransaction(instant) { position = 0; target = nil }
+            return
+        }
+        // The spring's initial velocity is relative to the change still to come.
+        let initial = Double(max(0, min(30, (velocity / width) / distance)))
+        withAnimation(.interpolatingSpring(Self.settleSpring, initialVelocity: initial),
+                      completionCriteria: .logicallyComplete) {
+            position = 0
+        } completion: { [weak self] in
+            guard let self, self.generation == slide else { return }
+            withTransaction(instant) { self.target = nil }
+        }
+    }
+
+    /// Ends a settle still running: the shown profile's sidebar is at rest at once.
+    private func settleNow() {
+        guard position != 0 || target != nil else { return }
+        generation += 1
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) {
+            position = 0
+            target = nil
         }
     }
 }

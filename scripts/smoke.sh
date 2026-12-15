@@ -14,7 +14,8 @@
 #             relaunch, and the main window comes back on profile 2 with its tab; there the
 #             theme editor's model makes it dark (the window follows at once, the store only
 #             when the editor closes; a rename meanwhile saves the name, not the previewed
-#             theme), and the Profile menu's icon and rename actions save
+#             theme), and the Profile menu's icon and rename actions save; profile 1, beside
+#             it, is prepared in the background and switching to it shows its loaded page
 #   devtools  DevTools opens docked right of the page inside the window (as in Chrome: it
 #             fills the tab's area and the page lies above it, exactly in the room DevTools
 #             left for it; connected, same profile, not a tab), and the app quits with it

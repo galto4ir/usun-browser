@@ -83,6 +83,19 @@ final class WindowState: ObservableObject {
     func model(_ id: String) -> TabViewModel? { models[id] }
 
     /// Shows the restored selection. Call once the window is ready to display it.
+    /// The tab selected, or before the state is first shown, the one it will select.
+    var selectionToShow: String? { selectedID ?? initialSelection }
+
+    /// A profile prepared in the background: loads the tab it will select when first shown
+    /// (and the rest of its split), without selecting it, so the switch shows a ready page.
+    func preloadInitialTab() {
+        guard !isShuttingDown, let id = initialSelection, models[id] != nil else { return }
+        let ids = list.split(containing: id)?.layout.tabIDs ?? [id]
+        for tabID in ids {
+            models[tabID]?.load(in: profile)
+        }
+    }
+
     func showInitialTab() {
         if let id = initialSelection, models[id] != nil {
             select(id)
@@ -591,7 +604,8 @@ final class WindowState: ObservableObject {
         do {
             try store.replaceOpenTabs(profileID: profileRecord.id, with: list.all, folders: list.folders,
                                         splits: list.splits)
-            try store.setSetting(SettingKey.selectedTab(profileID: profileRecord.id), to: selectedID)
+            // Not shown yet (prepared in the background): keep the selection it will show.
+            try store.setSetting(SettingKey.selectedTab(profileID: profileRecord.id), to: selectionToShow)
         } catch {
             NSLog("Usun: could not save tabs: %@", "\(error)")
         }
