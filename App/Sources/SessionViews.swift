@@ -69,6 +69,8 @@ struct SessionSidebar: View {
             }
             .clipped()
 
+            MemoryFooter()
+
             ProfileBar(
                 profiles: session.profiles,
                 currentID: session.current.profileRecord.id,

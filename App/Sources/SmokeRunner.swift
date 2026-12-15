@@ -39,6 +39,7 @@ final class SmokeRunner {
     private var importController: ImportController?
     private var importedProfileID: String?
     /// profiles-check: the Profile menu's checks have started.
+    private var checkedMemory = false
     private var startedProfileMenu = false
     /// session-write: the folder deletion asked for during a sheet has started.
     private var startedFolderDeletion = false
@@ -79,7 +80,12 @@ final class SmokeRunner {
         let title = selected.tab?.title ?? ""
         let onFirstProfile = state.profileRecord.id == ProfileRecord.firstProfile.id
         switch config.scenario {
-        case .page, .sessionCheck:
+        case .page:
+            if title == config.expectedTitle, !checkedMemory {
+                checkedMemory = true
+                checkMemory(selected, deadline: Date().addingTimeInterval(5))
+            }
+        case .sessionCheck:
             if title == config.expectedTitle { finish(ok: true) }
         case .sessionWrite:
             if !openedSecondTab, title == Self.firstPageTitle {
@@ -920,6 +926,35 @@ final class SmokeRunner {
             }
             self.checkPreparedNeighbour(deadline: Date().addingTimeInterval(8))
         }
+    }
+
+    /// page: the memory meter counts real processes. The tab knows its page's renderer
+    /// process, that process is one of the app's (so the meter includes it), and the total is
+    /// at least the app's own footprint plus the page's.
+    private func checkMemory(_ model: TabViewModel, deadline: Date) {
+        guard let pid = model.tab?.rendererPID, pid > 0, let page = model.processMemory else {
+            guard Date() < deadline else { return fail("the tab never learned its renderer process") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.checkMemory(model, deadline: deadline)
+            }
+            return
+        }
+        let tree = MemoryUsage.processTree(root: getpid()) { parent in
+            let count = proc_listchildpids(parent, nil, 0)
+            guard count > 0 else { return [] }
+            var pids = [Int32](repeating: 0, count: Int(count) + 8)
+            let found = pids.withUnsafeMutableBytes { proc_listchildpids(parent, $0.baseAddress, Int32($0.count)) }
+            return Array(pids.prefix(Int(max(0, found))))
+        }
+        guard tree.contains(pid) else { return fail("the renderer \(pid) is not under the app (\(tree))") }
+        let usage = MemoryMeter.read()
+        let own = MemoryMeter.footprint(of: getpid()) ?? 0
+        guard usage.total == ProcessInfo.processInfo.physicalMemory, page > 0, own > 0,
+              usage.used >= own + page else {
+            return fail("memory: total \(usage.used) B, app \(own) B, page \(page) B")
+        }
+        NSLog("Usun smoke: memory %@ (%d processes, page %@)", usage.summary, tree.count, MemoryUsage.format(page))
+        finish(ok: true)
     }
 
     /// profiles-check: profile 1, beside the shown one, is prepared in the background (its

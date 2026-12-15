@@ -57,6 +57,13 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     var displayTitle: String { record.displayTitle }
     var isLoaded: Bool { tab != nil }
 
+    /// The memory of the renderer process the page runs in, in bytes (nil while it isn't
+    /// loaded or before the page has started loading). Read when asked, e.g. on hover.
+    var processMemory: UInt64? {
+        guard let pid = tab?.rendererPID, pid > 0 else { return nil }
+        return MemoryMeter.footprint(of: pid)
+    }
+
     /// Creates the browser if it doesn't exist yet. Returns false if Chromium could not.
     @discardableResult
     func load(in profile: UBProfileContext) -> Bool {

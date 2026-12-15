@@ -2,7 +2,8 @@
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
 # and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm
 # runs one (devtools also runs devtools-dock).
-#   page     smoke.html renders (its JavaScript sets the title)
+#   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
+#            process and the memory meter counts it with the app's other processes
 #   popup    popup.html's popups are cancelled and don't take over the tab
 #   session  tabs are saved on quit and restored on the next launch (lazily): a favorite, a
 #             folder (closed) holding a nested folder and a tab, and a Today tab; a tab archived

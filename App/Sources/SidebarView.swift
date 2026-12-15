@@ -357,6 +357,13 @@ struct TabRowView: View {
     @State private var renameFinished = false
     @FocusState private var draftFocused: Bool
 
+    /// The title with the memory of the page's process, read when the pointer comes over it.
+    private var memoryHelp: String {
+        guard model.isLoaded else { return "\(model.displayTitle)\nNot loaded: uses no memory" }
+        guard let bytes = model.processMemory else { return model.displayTitle }
+        return "\(model.displayTitle)\nMemory: \(MemoryUsage.format(bytes))"
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             TabIcon(model: model)
@@ -383,6 +390,7 @@ struct TabRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .foregroundColor(palette.primaryText.color)
+                    .help(hovering ? memoryHelp : "")
             }
 
             Spacer(minLength: 0)

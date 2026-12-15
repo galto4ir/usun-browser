@@ -81,6 +81,12 @@ class UBTabClient : public CefClient,
                         const CefString& target_url,
                         WindowOpenDisposition target_disposition,
                         bool user_gesture) override;
+  // CefClient
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+                                CefRefPtr<CefFrame> frame,
+                                CefProcessId source_process,
+                                CefRefPtr<CefProcessMessage> message) override;
+
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
                                  TerminationStatus status,
                                  int error_code,

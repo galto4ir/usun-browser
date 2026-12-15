@@ -1,5 +1,8 @@
 #import "UBRendererApp.h"
 #import "UBDevToolsIPC.h"
+#import "UBRendererIPC.h"
+
+#include <unistd.h>
 
 #include <string>
 
@@ -88,6 +91,17 @@ void UBRendererApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser,
 
 void UBRendererApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) {
   devtools_browsers_.erase(browser->GetIdentifier());
+}
+
+void UBRendererApp::OnLoadStart(CefRefPtr<CefBrowser> browser,
+                                CefRefPtr<CefFrame> frame,
+                                TransitionType transition_type) {
+  if (!frame->IsMain() || devtools_browsers_.contains(browser->GetIdentifier())) {
+    return;
+  }
+  CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(UB_RENDERER_PID_MESSAGE);
+  message->GetArgumentList()->SetInt(0, static_cast<int>(getpid()));
+  frame->SendProcessMessage(PID_BROWSER, message);
 }
 
 void UBRendererApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
