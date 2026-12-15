@@ -6,6 +6,8 @@ import UsunCore
 enum CommandBarMode {
     case newTab
     case editCurrent
+    /// Picks what an empty split pane shows (⌘D, ⇧⌘D).
+    case pickForPane
 }
 
 /// Ids of the commands the command bar offers (spec §6.4; splits come with split view).
@@ -17,6 +19,9 @@ enum CommandBarCommandID {
     static let bookmark = "bookmark"
     static let clearHistory = "clear-history"
     static let siteBlocking = "site-blocking"
+    static let splitRight = "split-right"
+    static let splitDown = "split-down"
+    static let separateTabs = "separate-tabs"
 }
 
 /// How one result row looks.
@@ -41,6 +46,8 @@ final class CommandBarModel: ObservableObject {
     let mode: CommandBarMode
     /// The tab ⌘L edits (nil for ⌘T).
     let editedTabID: String?
+    /// Tabs left out of the results (those of the split an empty pane is added to).
+    private let excludedTabIDs: Set<String>
 
     @Published var query: String {
         didSet { if query != oldValue { refresh() } }
@@ -61,11 +68,12 @@ final class CommandBarModel: ObservableObject {
     private let commands: [CommandBarCommand]
 
     /// `editing` is the selected tab for ⌘L, nil for ⌘T.
-    init(session: WindowSession, editing: TabViewModel?, commands: [CommandBarCommand]) {
+    init(session: WindowSession, mode: CommandBarMode, editing: TabViewModel?, excludedTabIDs: Set<String> = [], commands: [CommandBarCommand]) {
         self.session = session
         self.commands = commands
-        mode = editing == nil ? .newTab : .editCurrent
+        self.mode = mode
         editedTabID = editing?.id
+        self.excludedTabIDs = excludedTabIDs
         let url = editing?.url ?? ""
         query = url == "about:blank" ? "" : url
         refresh()
@@ -134,7 +142,7 @@ final class CommandBarModel: ObservableObject {
         let store = session.profiles.store
         var sources = CommandBarSources()
         sources.currentProfileTabs = state.list.all
-        sources.excludedTabID = editedTabID
+        sources.excludedTabIDs = excludedTabIDs.union(editedTabID.map { [$0] } ?? [])
         sources.commands = commands
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {

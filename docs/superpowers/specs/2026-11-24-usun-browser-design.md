@@ -172,6 +172,7 @@ The look follows the **USUN Brand Identity Guidelines v1.0** (`docs/brand/usun-b
 - Keyboard: ↑/↓ choose, Enter opens, Esc closes.
 
 ### 6.5 Split view
+Detailed design: `2026-12-15-usun-browser-split-view-design.md` (nested tree, saved, favorites excluded; DevTools Toggle Dock moves to ⌥⇧⌘D).
 - 2 to 4 tabs in one view.
 - **⌘D** splits right and **⌘⇧D** splits down, the same keys as Terminal. The new pane opens the command bar so you can pick a tab or URL.
 - Tabs can also be dragged onto the edge of the content area.
@@ -191,6 +192,8 @@ The look follows the **USUN Brand Identity Guidelines v1.0** (`docs/brand/usun-b
 | Find in page | ⌘F |
 | Zoom | ⌘+ / ⌘− / ⌘0 |
 | Reopen closed tab | ⌘⇧T |
+| Split right / down | ⌘D / ⌘⇧D |
+| Focus previous / next pane | ⌥⌘← / ⌥⌘→ |
 
 Note: the two-finger swipe on the **page** is Back/Forward, and the two-finger swipe on the **sidebar** switches Profile.
 

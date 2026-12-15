@@ -23,8 +23,8 @@ final class BrowserStoreTests: XCTestCase {
         return dir
     }
 
-    func testFreshStoreIsAtSchemaVersion4() throws {
-        XCTAssertEqual(try makeStore().database.userVersion(), 4)
+    func testFreshStoreIsAtTheCurrentSchemaVersion() throws {
+        XCTAssertEqual(try makeStore().database.userVersion(), BrowserStore.schemaVersion)
     }
 
     private func record(_ id: String, profile: String, _ section: TabSection = .today, _ position: Int = 0) -> TabRecord {

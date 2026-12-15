@@ -26,7 +26,7 @@ struct SidebarView: View {
     }
 
     var body: some View {
-        let pinnedRows = PinnedRow.rows(state.list.pinnedTree, selectedID: state.selectedID)
+        let pinnedRows = PinnedRow.rows(state.list.pinnedTree, selectedID: state.selectedID.map(state.list.rowID(of:)))
         VStack(alignment: .leading, spacing: 10) {
             AddressPill(url: selected?.url ?? "", blockedCount: selected?.blockedCount ?? 0) { state.requestCommandBar(.editCurrent) }
 
@@ -139,7 +139,32 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func row(_ record: TabRecord, depth: Int) -> some View {
-        if let model = state.model(record.id) {
+        if let split = state.list.split(containing: record.id) {
+            SplitRow(
+                split: split,
+                models: split.layout.tabIDs.compactMap { state.model($0) },
+                isSelected: state.selectedID.map(split.layout.contains) ?? false,
+                folderID: record.folderID,
+                isPinned: record.section == .pinned,
+                folders: folderChoices,
+                actions: SplitRow.Actions(
+                    onSelect: { state.focusSplitPane($0) },
+                    onRemoveFromSplit: { state.removeFromSplit($0) },
+                    onSeparate: { state.separateTabs(split.id) },
+                    onCloseSplit: { state.closeSplit(split.id) },
+                    onMoveToFolder: { state.moveTab(record.id, toFolder: $0) }
+                ),
+                selectionPill: reduceMotion ? nil : selectionPill
+            )
+            .padding(.leading, PinnedRow.indent(depth))
+            // A split drags as a whole (its lead's id), and only within the sidebar: it
+            // never offers the panes' drop bands, which would pull one tab out of it.
+            .onDrag {
+                NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString)
+            }
+            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .before(record.id)))
+            .transition(rowTransition)
+        } else if let model = state.model(record.id) {
             TabRowView(
                 model: model,
                 isSelected: state.selectedID == record.id,
@@ -160,7 +185,8 @@ struct SidebarView: View {
                 onFinishRename: { name in
                     if let name { state.rename(record.id, to: name) }
                     renamingID = nil
-                }
+                },
+                onDragStart: { TabDragTracker.shared.began(state: state) }
             )
             .padding(.leading, PinnedRow.indent(depth))
             .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .before(record.id)))
@@ -273,7 +299,7 @@ struct AddressPill: View {
     }
 }
 
-private struct TabRowView: View {
+struct TabRowView: View {
     struct FolderChoice: Identifiable {
         let id: String
         let title: String
@@ -304,6 +330,8 @@ private struct TabRowView: View {
     let onStartRename: () -> Void
     /// The new name, or nil when renaming was cancelled.
     let onFinishRename: (String?) -> Void
+    /// A drag of the row begins (the content area shows its drop overlay).
+    let onDragStart: () -> Void
 
     @State private var hovering = false
     @Environment(\.themePalette) private var palette
@@ -392,7 +420,10 @@ private struct TabRowView: View {
             Divider()
             Button("Close Tab", action: onClose)
         }
-        .onDrag { NSItemProvider(object: SidebarDragItem.tab(model.id).payload as NSString) }
+        .onDrag {
+            onDragStart()
+            return NSItemProvider(object: SidebarDragItem.tab(model.id).payload as NSString)
+        }
     }
 
     /// Ends renaming once: Enter, Esc (nil) or losing focus, whichever comes first.
@@ -511,6 +542,43 @@ enum SidebarDragItem: Equatable {
         } else {
             self = .tab(payload)
         }
+    }
+}
+
+/// Knows when a sidebar tab is being dragged, so the content area can show its drop
+/// overlay. SwiftUI says when a drag starts but not when it ends: the mouse button
+/// coming up ends it. Each window observes it (there may be several).
+final class TabDragTracker {
+    static let shared = TabDragTracker()
+    /// Told the window state whose sidebar started the drag; nil: the drag ended.
+    private var observers: [ObjectIdentifier: (WindowState?) -> Void] = [:]
+    private var timer: Timer?
+
+    func observe(_ owner: AnyObject, _ block: @escaping (WindowState?) -> Void) {
+        observers[ObjectIdentifier(owner)] = block
+    }
+
+    func remove(_ owner: AnyObject) {
+        observers[ObjectIdentifier(owner)] = nil
+    }
+
+    func began(state: WindowState) {
+        notify(state)
+        timer?.invalidate()
+        // The drag runs in the event tracking run loop mode, so this fires once it is over.
+        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            if NSEvent.pressedMouseButtons & 1 == 0 { self?.ended() }
+        }
+    }
+
+    func ended() {
+        timer?.invalidate()
+        timer = nil
+        notify(nil)
+    }
+
+    private func notify(_ state: WindowState?) {
+        for block in observers.values { block(state) }
     }
 }
 

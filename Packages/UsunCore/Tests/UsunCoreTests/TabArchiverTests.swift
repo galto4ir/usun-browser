@@ -49,4 +49,20 @@ final class TabArchiverTests: XCTestCase {
         XCTAssertEqual(list.tab(id: "deep")?.folderID, "G")
         XCTAssertEqual(TabArchiver.idsToArchive(in: list, selectedID: nil, now: now), ["old"])
     }
+
+    func testASplitArchivesOnlyWhenAllItsTabsAreIdleAndNoneIsSelected() {
+        let now = Date(timeIntervalSinceReferenceDate: 900_000_000)
+        let old = now.addingTimeInterval(-13 * 3600)
+        let recent = now.addingTimeInterval(-3600)
+        func tab(_ id: String, _ position: Int, _ date: Date) -> TabRecord {
+            TabRecord(id: id, profileID: "personal", section: .today, position: position,
+                      url: "https://example.com/\(id)", lastActive: date, created: date)
+        }
+        var list = TabList([tab("a", 0, old), tab("b", 1, old), tab("c", 2, recent), tab("d", 3, old)])
+        list.insert("b", beside: "a", edge: .right)
+        list.insert("d", beside: "c", edge: .right)
+        XCTAssertEqual(Set(TabArchiver.idsToArchive(in: list, selectedID: nil, now: now)), ["a", "b"],
+                       "c is recent, so its split stays")
+        XCTAssertEqual(TabArchiver.idsToArchive(in: list, selectedID: "b", now: now), [], "a selected pane keeps its split")
+    }
 }

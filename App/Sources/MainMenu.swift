@@ -51,6 +51,14 @@ enum MainMenu {
         let view = submenu(in: main, title: "View")
         view.addItem(item("Hide Sidebar", #selector(BrowserWindowController.usunToggleSidebar(_:)), "s"))
         view.addItem(.separator())
+        view.addItem(item("Split Right", #selector(BrowserWindowController.usunSplitRight(_:)), "d"))
+        view.addItem(item("Split Down", #selector(BrowserWindowController.usunSplitDown(_:)), "d", [.command, .shift]))
+        view.addItem(item("Focus Previous Pane", #selector(BrowserWindowController.usunFocusPreviousPane(_:)),
+                          arrowKey(NSLeftArrowFunctionKey), [.command, .option]))
+        view.addItem(item("Focus Next Pane", #selector(BrowserWindowController.usunFocusNextPane(_:)),
+                          arrowKey(NSRightArrowFunctionKey), [.command, .option]))
+        view.addItem(item("Separate Tabs", #selector(BrowserWindowController.usunSeparateTabs(_:)), ""))
+        view.addItem(.separator())
         view.addItem(item("Reload Page", #selector(BrowserWindowController.usunReload(_:)), "r"))
         view.addItem(item("Back", #selector(BrowserWindowController.usunGoBack(_:)), "["))
         view.addItem(item("Forward", #selector(BrowserWindowController.usunGoForward(_:)), "]"))
@@ -73,7 +81,7 @@ enum MainMenu {
             dock.tag = index
             developer.addItem(dock)
         }
-        developer.addItem(item("Toggle Dock", #selector(BrowserWindowController.usunToggleDevToolsDock(_:)), "d", [.command, .shift]))
+        developer.addItem(item("Toggle Dock", #selector(BrowserWindowController.usunToggleDevToolsDock(_:)), "d", [.command, .shift, .option]))
         let developerItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
         developerItem.submenu = developer
         view.addItem(developerItem)
@@ -102,10 +110,10 @@ enum MainMenu {
         profile.addItem(item("Edit Profile…", #selector(AppDelegate.usunEditProfile(_:)), ","))
         profile.addItem(item("Delete Profile…", #selector(AppDelegate.usunDeleteProfile(_:)), ""))
         profile.addItem(.separator())
-        let down = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
-        let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
-        profile.addItem(item("Next Profile", #selector(BrowserWindowController.usunNextProfile(_:)), down, [.command, .option]))
-        profile.addItem(item("Previous Profile", #selector(BrowserWindowController.usunPreviousProfile(_:)), up, [.command, .option]))
+        profile.addItem(item("Next Profile", #selector(BrowserWindowController.usunNextProfile(_:)),
+                             arrowKey(NSDownArrowFunctionKey), [.command, .option]))
+        profile.addItem(item("Previous Profile", #selector(BrowserWindowController.usunPreviousProfile(_:)),
+                             arrowKey(NSUpArrowFunctionKey), [.command, .option]))
         for number in 1...9 {
             let select = item("Switch to Profile \(number)",
                               #selector(BrowserWindowController.usunSelectProfileNumber(_:)), "\(number)", [.command, .option])
@@ -126,6 +134,11 @@ enum MainMenu {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.keyEquivalentModifierMask = modifiers
         return item
+    }
+
+    /// The key equivalent for an arrow key (`NSLeftArrowFunctionKey` and its kin).
+    private static func arrowKey(_ key: Int) -> String {
+        String(Character(UnicodeScalar(key)!))
     }
 
     /// A shortcut that works but doesn't clutter the menu.

@@ -83,8 +83,12 @@ with `security find-identity -v -p codesigning`.
 | | Reload | <kbd>⌘</kbd><kbd>R</kbd> |
 | | Zoom | <kbd>⌘</kbd><kbd>=</kbd> / <kbd>⌘</kbd><kbd>-</kbd> / <kbd>⌘</kbd><kbd>0</kbd> |
 | | Inspect (DevTools, toggles) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>I</kbd> · right-click › Inspect |
-| | DevTools: docked ↔ separate window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> · View › Developer › Dock to Right / Bottom / Left · DevTools' own ⋮ › Dock side |
+| | DevTools: docked ↔ separate window | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>D</kbd> · View › Developer › Dock to Right / Bottom / Left · DevTools' own ⋮ › Dock side |
 | | View source (new tab) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>U</kbd> |
+| **Split view** | Split right / down | <kbd>⌘</kbd><kbd>D</kbd> / <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> · drag a sidebar tab onto a pane's edge |
+| | Focus previous / next pane | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>←</kbd> / <kbd>→</kbd> · click a pane |
+| | Resize · equalize | Drag a divider · double-click it |
+| | Separate tabs | View › Separate Tabs · right-click the split |
 | **Command bar** | Choose · open · close | <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>Return</kbd> · <kbd>Esc</kbd> |
 | **Import** | Import from another browser | File › Import from Another Browser… |
 | **Windows** | New window | <kbd>⌘</kbd><kbd>N</kbd> |

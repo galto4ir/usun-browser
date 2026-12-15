@@ -56,6 +56,7 @@ final class WindowState: ObservableObject {
         favicons: FaviconCache? = nil,
         restoredTabs: [TabRecord] = [],
         restoredFolders: [FolderRecord] = [],
+        restoredSplits: [SplitRecord] = [],
         selectedID: String? = nil,
         now: @escaping () -> Date = Date.init
     ) {
@@ -66,9 +67,9 @@ final class WindowState: ObservableObject {
         self.bookmarks = bookmarks
         self.favicons = favicons
         self.now = now
-        let list = TabList(restoredTabs, folders: restoredFolders)
+        let list = TabList(restoredTabs, folders: restoredFolders, splits: restoredSplits)
         self.list = list
-        initialSelection = selectedID.flatMap { list.contains(id: $0) ? $0 : nil } ?? list.all.first?.id
+        initialSelection = selectedID.flatMap { list.contains(id: $0) ? $0 : nil } ?? list.tab(forShortcut: 1)?.id
         for record in list.all {
             register(makeModel(record))
         }
@@ -125,6 +126,16 @@ final class WindowState: ObservableObject {
 
     /// The window opens its command bar (⌘T, ⌘L, a click on the address, a new profile).
     var onCommandBarRequest: ((CommandBarMode) -> Void)?
+    /// The window hands the keyboard to the selected page (on the next turn).
+    var onPageFocusRequest: (() -> Void)?
+
+    /// A click on a split row's cell: shows the split with that pane focused, and the
+    /// keyboard follows it into the page.
+    func focusSplitPane(_ id: String) {
+        guard !isShuttingDown, models[id] != nil else { return }
+        select(id)
+        onPageFocusRequest?()
+    }
 
     func requestCommandBar(_ mode: CommandBarMode) {
         guard !isShuttingDown else { return }
@@ -147,6 +158,7 @@ final class WindowState: ObservableObject {
         if let closing = closingBackgroundTab, closing.id != id {
             closingBackgroundTab = nil  // the user moved on
         }
+        if let pending = pendingPane, pending.besideTabID != id { pendingPane = nil }
         selectedID = id
         if !model.load(in: profile) {
             NSLog("Usun: could not create a browser for %@", model.url)
@@ -155,6 +167,12 @@ final class WindowState: ObservableObject {
         // Re-render whoever observes the window when the selected tab changes.
         selectedSink = model.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
+        }
+        if let split = list.split(containing: id) {
+            list.setSplitFocus(id: split.id, tabID: id)
+            for other in split.layout.tabIDs where other != id {
+                models[other]?.load(in: profile)
+            }
         }
         onSelectionChange?(model)
         scheduleSave()
@@ -285,7 +303,7 @@ final class WindowState: ObservableObject {
 
     /// "Add to Favorites", or a tab dropped on the grid: the tab goes to the end of Favorites.
     func addToFavorites(_ id: String) {
-        guard let tab = list.tab(id: id), tab.section != .favorite else { return }
+        guard let tab = list.tab(id: id), tab.section != .favorite, tab.splitID == nil else { return }
         list.move(id: id, to: .favorite, index: list.favorites.count)
         scheduleSave()
     }
@@ -350,7 +368,7 @@ final class WindowState: ObservableObject {
     /// reopens them one by one).
     func deleteFolder(_ id: String) {
         guard !isShuttingDown, list.folder(id: id) != nil else { return }
-        let records = list.pinned
+        let records = list.all
         let tabIDs = list.removeFolder(id: id)
         if let renaming = renamingFolderID, list.folder(id: renaming) == nil { renamingFolderID = nil }
         let removed = records.filter { tabIDs.contains($0.id) }
@@ -419,6 +437,127 @@ final class WindowState: ObservableObject {
         models[id]?.update { $0.customTitle = trimmed.isEmpty ? nil : trimmed }
     }
 
+    // MARK: Split view
+
+    /// An empty pane waiting for the command bar's pick (⌘D, ⇧⌘D): beside `besideTabID`.
+    struct PendingPane: Equatable {
+        let besideTabID: String
+        let edge: SplitEdge
+    }
+
+    @Published private(set) var pendingPane: PendingPane?
+
+    /// The panes to show: the selected tab's split, or the selected tab alone, plus the
+    /// pending pane (`SplitLayout.placeholderID`). Nil when no tab is selected.
+    var shownLayout: SplitLayout? {
+        guard let id = selectedID else { return nil }
+        let layout = list.split(containing: id)?.layout ?? .pane(id)
+        guard let pendingPane else { return layout }
+        return layout.inserting(SplitLayout.placeholderID, beside: pendingPane.besideTabID, edge: pendingPane.edge) ?? layout
+    }
+
+    /// Whether the selected tab can be split: not a favorite, fewer than 4 panes, no pane
+    /// already waiting.
+    var canSplitSelected: Bool {
+        guard !isShuttingDown, pendingPane == nil, let id = selectedID,
+              let tab = list.tab(id: id), tab.section != .favorite else { return false }
+        return (list.split(containing: id)?.layout.paneCount ?? 1) < SplitLayout.maxPanes
+    }
+
+    /// ⌘D (`.right`) or ⇧⌘D (`.bottom`): an empty pane beside the selected tab, and the
+    /// command bar to fill it.
+    func beginSplit(_ edge: SplitEdge) {
+        guard canSplitSelected, onCommandBarRequest != nil, let id = selectedID else { return }
+        pendingPane = PendingPane(besideTabID: id, edge: edge)
+        requestCommandBar(.pickForPane)
+    }
+
+    /// Esc, or the bar closed without a pick: the empty pane goes.
+    func cancelPendingPane() {
+        pendingPane = nil
+    }
+
+    /// An open tab of this profile picked for the empty pane: it moves there, focused.
+    func fillPendingPane(withTab tabID: String) {
+        guard let pending = pendingPane else { return }
+        pendingPane = nil
+        guard models[tabID] != nil else { return }
+        // If the insert refuses (the beside tab, a favorite, already in this split), the tab is just selected.
+        list.insert(tabID, beside: pending.besideTabID, edge: pending.edge)
+        select(tabID)
+        scheduleSave()
+    }
+
+    /// Anything else picked for the empty pane: a new tab with `url` there, focused.
+    func fillPendingPane(withURL url: URL) {
+        guard let pending = pendingPane else { return }
+        pendingPane = nil
+        guard let model = newTab(url: url, after: pending.besideTabID, select: false) else { return }
+        list.insert(model.id, beside: pending.besideTabID, edge: pending.edge)
+        select(model.id)
+        scheduleSave()
+    }
+
+    /// A sidebar tab dropped on a pane's edge.
+    func dropTab(_ tabID: String, beside paneID: String, edge: SplitEdge) {
+        guard !isShuttingDown, list.insert(tabID, beside: paneID, edge: edge) else { return }
+        select(tabID)
+        scheduleSave()
+    }
+
+    /// ⌥⌘← / ⌥⌘→: the previous or next pane in reading order.
+    func focusPane(offset: Int) {
+        guard !isShuttingDown, let id = selectedID, let next = list.split(containing: id)?.layout.neighbor(of: id, offset: offset) else { return }
+        select(next)
+    }
+
+    /// "Remove from Split": the tab gets its own row right after the split. If it was
+    /// shown, its neighbour pane is selected, so the rest of the split stays in view (or,
+    /// if the split ended, its last tab).
+    func removeFromSplit(_ tabID: String) {
+        guard !isShuttingDown, let layout = list.split(containing: tabID)?.layout else { return }
+        let neighbor = selectedID == tabID
+            ? layout.neighbor(of: tabID, offset: 1) ?? layout.neighbor(of: tabID, offset: -1) : nil
+        list.removeFromSplit(tabID)
+        if let neighbor, models[neighbor] != nil { select(neighbor) }
+        scheduleSave()
+    }
+
+    /// "Separate Tabs": the split's tabs become separate rows; the focused one stays selected.
+    func separateTabs(_ splitID: String) {
+        guard !isShuttingDown else { return }
+        list.dissolveSplit(id: splitID)
+        scheduleSave()
+    }
+
+    /// "Close Split": closes each of its tabs (⇧⌘T reopens them one at a time). If the
+    /// split is shown, the row past it is selected first, so the panes' closes never
+    /// select one another; a selection elsewhere stays where it is.
+    func closeSplit(_ splitID: String) {
+        guard !isShuttingDown else { return }
+        let tabs = list.tabs(inSplit: splitID)
+        if let selectedID, tabs.contains(where: { $0.id == selectedID }),
+           let next = list.selectionAfterRemovingSplit(id: splitID), models[next] != nil {
+            select(next)
+        }
+        // Each browser's close callback removes its tab; never-loaded tabs go at once.
+        for tab in tabs {
+            guard let model = models[tab.id] else { continue }
+            if let browser = model.tab, !browser.isClosed {
+                browser.requestClose()
+            } else {
+                remove(model)
+            }
+        }
+    }
+
+    /// A divider was dragged or double-clicked.
+    func resizeSplit(_ splitID: String, to layout: SplitLayout) {
+        guard !isShuttingDown else { return }
+        list.setSplitLayout(id: splitID, layout)
+        scheduleSave()
+    }
+
     // MARK: History and bookmarks
 
     /// Whether the tab's page is bookmarked in this profile.
@@ -472,7 +611,8 @@ final class WindowState: ObservableObject {
         saveWork = nil
         guard let store, !isShuttingDown else { return }
         do {
-            try store.replaceOpenTabs(profileID: profileRecord.id, with: list.all, folders: list.folders)
+            try store.replaceOpenTabs(profileID: profileRecord.id, with: list.all, folders: list.folders,
+                                        splits: list.splits)
             try store.setSetting(SettingKey.selectedTab(profileID: profileRecord.id), to: selectedID)
         } catch {
             NSLog("Usun: could not save tabs: %@", "\(error)")
@@ -483,6 +623,7 @@ final class WindowState: ObservableObject {
     /// and the browsers closing now must not empty the saved tabs.
     func shutDown() {
         saveNow()
+        pendingPane = nil
         isShuttingDown = true
         archiveTimer?.invalidate()
         archiveTimer = nil
@@ -493,10 +634,12 @@ final class WindowState: ObservableObject {
     func discard() {
         saveWork?.cancel()
         saveWork = nil
+        pendingPane = nil
         isShuttingDown = true
         archiveTimer?.invalidate()
         archiveTimer = nil
         onSelectionChange = nil
+        onPageFocusRequest = nil
         for model in models.values {
             model.onClosed = nil
             model.tab?.close()
@@ -527,7 +670,9 @@ final class WindowState: ObservableObject {
     /// them one by one.
     func clearToday() {
         guard !isShuttingDown else { return }
-        archive(list.today.map(\.id))
+        archive(list.today.flatMap { row in
+            row.splitID.map { list.tabs(inSplit: $0).map(\.id) } ?? [row.id]
+        })
     }
 
     /// Moves `ids` to the archive (see archiveIdleTabs) and force-closes their browsers.
@@ -538,7 +683,7 @@ final class WindowState: ObservableObject {
         if let store {
             do {
                 // The folders too: ones made since the last save aren't in the store yet.
-                try store.archive(records, keepingOpen: remainingList.all, folders: remainingList.folders,
+                try store.archive(records, keepingOpen: remainingList.all, folders: remainingList.folders, splits: remainingList.splits,
                                   profileID: profileRecord.id)
             } catch {
                 NSLog("Usun: could not archive tabs: %@", "\(error)")
@@ -652,6 +797,7 @@ final class WindowState: ObservableObject {
     /// a browser, and the selection moves on as for a closed tab.
     private func unload(_ model: TabViewModel) {
         guard models[model.id] != nil else { return }
+        if pendingPane?.besideTabID == model.id { pendingPane = nil }
         model.unload()
         lastNewTabRequest[model.id] = nil
         guard selectedID == model.id else {
@@ -674,6 +820,7 @@ final class WindowState: ObservableObject {
 
     private func remove(_ model: TabViewModel) {
         guard models[model.id] != nil else { return }
+        if pendingPane?.besideTabID == model.id { pendingPane = nil }
         let wasSelected = selectedID == model.id
         var next = wasSelected ? list.selectionAfterRemoving(id: model.id) : nil
         if let closing = closingBackgroundTab, closing.id == model.id {

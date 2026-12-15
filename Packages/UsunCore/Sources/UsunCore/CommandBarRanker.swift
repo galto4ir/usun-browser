@@ -29,8 +29,9 @@ public struct CommandBarSources: Sendable {
     public var bookmarks: [BookmarkRecord] = []
     public var history: [HistoryEntry] = []
     public var commands: [CommandBarCommand] = []
-    /// The tab being edited (⌘L): never offered as a tab to switch to.
-    public var excludedTabID: String?
+    /// Tabs never offered to switch to: the one being edited (⌘L), or the tabs of the
+    /// split an empty pane is being added to.
+    public var excludedTabIDs: Set<String> = []
 
     public init() {}
 }
@@ -95,7 +96,7 @@ public struct CommandBarRanker: Sendable {
             let address = Self.displayURL(word)
             return SearchText.fold(address.isEmpty ? word : address)
         }
-        let tabs = sources.currentProfileTabs.filter { $0.id != sources.excludedTabID }
+        let tabs = sources.currentProfileTabs.filter { !sources.excludedTabIDs.contains($0.id) }
         guard !words.isEmpty else {
             return tabs.sorted { $0.lastActive > $1.lastActive }.prefix(limits.emptyQueryTabs).map { .openTab($0) }
         }
@@ -104,7 +105,7 @@ public struct CommandBarRanker: Sendable {
             Self.score(words, title: tab.displayTitle, url: tab.url).map { $0 + Self.recency(tab.lastActive, now: now) }
         }
         let current = Array(Self.ranked(tabs, tabScore).prefix(limits.currentTabs))
-        let others = Array(Self.ranked(sources.otherProfileTabs.filter { $0.id != sources.excludedTabID }, tabScore)
+        let others = Array(Self.ranked(sources.otherProfileTabs.filter { !sources.excludedTabIDs.contains($0.id) }, tabScore)
             .prefix(limits.otherTabs))
         var seen = Set((current + others).map { Self.key($0.url) })
         // Keeps the best `limit` items whose URL isn't shown yet, and marks theirs as shown.

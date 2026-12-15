@@ -88,7 +88,8 @@ final class ProfileSlide: ObservableObject {
             return SidebarPeek.Snapshot(
                 profile: profile, favorites: state.list.favorites, pinnedTree: state.list.pinnedTree,
                 today: state.list.today, selectedID: state.selectedID,
-                favicons: state.models.compactMapValues(\.favicon)
+                favicons: state.models.compactMapValues(\.favicon),
+                splitRows: SidebarPeek.Snapshot.splitRows(state.list)
             )
         }
         if let cached = peekCache[id], cached.profile == profile { return cached }
@@ -97,10 +98,12 @@ final class ProfileSlide: ObservableObject {
         )
         let store = session.profiles.store
         if session.isSaved, let tabs = try? store.openTabs(profileID: id) {
-            let list = TabList(tabs, folders: (try? store.folders(profileID: id)) ?? [])
+            let list = TabList(tabs, folders: (try? store.folders(profileID: id)) ?? [],
+                           splits: (try? store.splits(profileID: id)) ?? [])
             snapshot.favorites = list.favorites
             snapshot.pinnedTree = list.pinnedTree
             snapshot.today = list.today
+            snapshot.splitRows = SidebarPeek.Snapshot.splitRows(list)
             snapshot.selectedID = ((try? store.setting(SettingKey.selectedTab(profileID: id))) ?? nil)
                 ?? list.all.first?.id
             let favicons = session.profiles.favicons

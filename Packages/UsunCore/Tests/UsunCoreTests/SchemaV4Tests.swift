@@ -125,7 +125,7 @@ final class SchemaV4Tests: XCTestCase {
         let (store, backup) = try BrowserStore.open(at: file)
         XCTAssertNil(backup, "a v3 file is not damaged")
         let db = store.database
-        XCTAssertEqual(try db.userVersion(), 4)
+        XCTAssertEqual(try db.userVersion(), BrowserStore.schemaVersion)
 
         // Profiles, with the theme defaults for existing profiles.
         let profiles = try store.profiles()
@@ -203,7 +203,7 @@ final class SchemaV4Tests: XCTestCase {
         let (store, backup) = try BrowserStore.open(at: file)
         XCTAssertNil(backup)
         let db = store.database
-        XCTAssertEqual(try db.userVersion(), 4)
+        XCTAssertEqual(try db.userVersion(), BrowserStore.schemaVersion)
         XCTAssertEqual(try db.query("SELECT id FROM tabs WHERE id LIKE 'orphan%'").count, 0, "the orphans are gone")
         XCTAssertEqual(try db.query("SELECT id FROM history WHERE profile_id = 'p-nobody00'").count, 0)
         XCTAssertEqual(try db.query("PRAGMA foreign_key_check").count, 0)

@@ -5,9 +5,10 @@ import UsunCore
 
 /// One browser window: a see-through frame in the shown profile's theme (vibrancy, colour
 /// and grain, as in Arc), the sidebar (tabs and profile icons) on the left and the
-/// selected tab's web view in an opaque rounded card on the right (or the "no tabs" /
-/// "page crashed" panels). It shows its session's current profile and rebinds on every
-/// switch; its appearance (light or dark controls and menus) follows that profile's theme.
+/// selected tab's panes on the right (its split, or the tab alone), each an opaque rounded
+/// card with its page (or the "no tabs" panel). It shows its session's current profile and
+/// rebinds on every switch; its appearance (light or dark controls and menus) follows that
+/// profile's theme.
 final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     let session: WindowSession
     /// How the sidebar moves between profiles (swipe, click, shortcuts).
@@ -24,22 +25,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private static let autosaveName = "UsunBrowserWindow"
     private let webContainer = NSView()
-    /// The selected tab's page, with its DevTools when they are docked.
-    private let tabContent = TabContentView()
+    /// The selected tab's panes (its split, or the tab alone), each a card with its page.
+    private let splitContent = SplitContentView()
+    /// Above the panes during a sidebar tab drag: dropping on a pane's edge splits there.
+    private let dropOverlay = DropOverlayView()
     private let emptyPanel: NSHostingView<EmptyTabsPanel>
-    private let crashPanel: NSHostingView<CrashedTabPanel>
     private let revealEdge = EdgeHoverView()
     private let sidebarHover = HoverTracker()
     private var sidebarHost: NSView?
     private var sidebarWidth: NSLayoutConstraint?
     private var webLeading: NSLayoutConstraint?
-    private var crashSink: AnyCancellable?
     private var titleSink: AnyCancellable?
-    private var devToolsSink: AnyCancellable?
+    private var layoutSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
     private var profilesSink: AnyCancellable?
     private weak var boundState: WindowState?
     private var swipeMonitor: Any?
+    private var clickMonitor: Any?
     private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
     private(set) var commandBar: CommandBarController?
@@ -52,9 +54,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         profileMenu = ProfileMenuModel(session: session)
         emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak session] in
             session?.current.requestCommandBar(.newTab)
-        })
-        crashPanel = NSHostingView(rootView: CrashedTabPanel { [weak session] in
-            session?.current.selected?.tab?.reload()
         })
 
         let window = NSWindow(
@@ -75,6 +74,29 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         super.init(window: window)
         window.delegate = self
         window.contentView = makeContent()
+        splitContent.onResize = { [weak self] layout in
+            guard let self else { return }
+            // Shows what the list kept: a layout it refused springs back.
+            defer { self.layOutPanes() }
+            guard let id = self.state.selectedID, let split = self.state.list.split(containing: id) else { return }
+            self.state.resizeSplit(split.id, to: layout)
+        }
+        dropOverlay.frames = { [weak self] in self?.splitContent.frames }
+        dropOverlay.canDrop = { [weak self] tabID, paneID in
+            guard let self, tabID != paneID, let tab = self.state.list.tab(id: tabID), tab.section != .favorite,
+                  self.state.list.tab(id: paneID)?.section != .favorite,
+                  tab.splitID == nil else { return false }
+            // Counted on the list, not the shown layout: with 3 panes and an empty pane
+            // waiting, the dropped tab takes the empty pane's place (selecting it cancels that).
+            return (self.state.list.split(containing: paneID)?.layout.paneCount ?? 1) < SplitLayout.maxPanes
+        }
+        dropOverlay.onDrop = { [weak self] tabID, paneID, edge in
+            self?.state.dropTab(tabID, beside: paneID, edge: edge)
+        }
+        TabDragTracker.shared.observe(self) { [weak self] dragging in
+            guard let self else { return }
+            self.dropOverlay.isHidden = dragging == nil || dragging !== self.state || self.state.selectedID == nil
+        }
 
         if session.isSaved {
             // The main window remembers its size and place.
@@ -100,6 +122,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         swipe.onCancelled = { [weak self] in self?.slide.swipeCancelled() }
         swipeMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             self?.swipe.handle(event) ?? event
+        }
+        // A click in a pane focuses it. Pages take mouse events themselves, so this
+        // watches the click on its way and lets it through to the page.
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self, event.window === self.window, self.isOverPanes(event),
+                  let id = self.splitContent.pane(atWindowPoint: event.locationInWindow),
+                  id != SplitLayout.placeholderID, id != self.state.selectedID else { return event }
+            self.state.select(id)
+            return event
         }
     }
 
@@ -132,21 +163,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         revealEdge.onEnter = { [weak self] in self?.revealSidebarOverPage() }
         revealEdge.isHidden = true
 
-        // The page's card is opaque, whatever shows through the frame around it.
-        webContainer.wantsLayer = true
-        webContainer.layer?.cornerRadius = 8
-        webContainer.layer?.masksToBounds = true
-        webContainer.layer?.backgroundColor = Theme.nsBackground.cgColor
+        // Each pane is its own opaque card (PaneView); so is the "no tabs" panel.
+        emptyPanel.wantsLayer = true
+        emptyPanel.layer?.cornerRadius = 8
+        emptyPanel.layer?.masksToBounds = true
 
         // Order matters: the sidebar sits above the page so it can slide out over it.
         for view in [background, webContainer, sidebar, revealEdge] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
-        tabContent.frame = webContainer.bounds
-        tabContent.autoresizingMask = [.width, .height]
-        webContainer.addSubview(tabContent)
-        for panel in [emptyPanel as NSView, crashPanel] {
+        splitContent.frame = webContainer.bounds
+        splitContent.autoresizingMask = [.width, .height]
+        webContainer.addSubview(splitContent)
+        for panel in [emptyPanel as NSView] {
             panel.translatesAutoresizingMaskIntoConstraints = false
             panel.isHidden = true
             webContainer.addSubview(panel)
@@ -157,6 +187,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
                 panel.bottomAnchor.constraint(equalTo: webContainer.bottomAnchor),
             ])
         }
+        // Above the panes and the panels; shown only while a sidebar tab is dragged.
+        dropOverlay.frame = webContainer.bounds
+        dropOverlay.autoresizingMask = [.width, .height]
+        dropOverlay.isHidden = true
+        webContainer.addSubview(dropOverlay)
 
         let inset = Theme.contentInset
         let width = sidebar.widthAnchor.constraint(equalToConstant: Theme.sidebarWidth)
@@ -194,38 +229,36 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if let old = boundState, old !== state {
             old.onSelectionChange = nil
             old.onCommandBarRequest = nil
+            old.onPageFocusRequest = nil
             old.onConfirmDeleteFolder = nil
         }
         boundState = state
         applyAppearance()
         state.onSelectionChange = { [weak self] model in self?.show(model) }
         state.onCommandBarRequest = { [weak self] mode in self?.showCommandBar(mode) }
+        state.onPageFocusRequest = { [weak self] in self?.focusPageSoon() }
         state.onConfirmDeleteFolder = { [weak self] folder, count, delete in
             self?.confirmDeleteFolder(folder, tabCount: count, delete: delete)
         }
         sidebarSink = state.$sidebarVisible.dropFirst().removeDuplicates().sink { [weak self] visible in
             self?.setSidebar(visible: visible)
         }
+        // The panes follow the list (splits made, resized, ended) and the empty pane.
+        // @Published sends before the change, so the read waits for the next turn. The
+        // current values are skipped: show() below lays them out.
+        layoutSink = state.$list.dropFirst().map { _ in () }
+            .merge(with: state.$pendingPane.dropFirst().map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.layOutPanes() }
         show(state.selected)
     }
 
-    /// Puts the selected tab's view in the content area (below the panels), with its
-    /// DevTools if they are docked. Another tab's docked DevTools leave with that tab.
+    /// Shows the selected tab with its split (if any) and the empty pane (if any).
     private func show(_ model: TabViewModel?) {
-        commandBar?.close()  // the selection changed
-        layOutTab(model)
-        devToolsSink = model?.$devToolsRevision.dropFirst().sink { [weak self, weak model] _ in
-            // After the change is published (the tab has updated its state by then).
-            DispatchQueue.main.async {
-                guard let self, let model, model === self.state.selected else { return }
-                self.layOutTab(model)
-            }
-        }
+        // The selection changed; a bar still picking for a waiting empty pane stays open.
+        if commandBar?.model.mode != .pickForPane || state.pendingPane == nil { commandBar?.close() }
+        layOutPanes()
         emptyPanel.isHidden = model != nil
-        crashPanel.isHidden = true
-        crashSink = model?.$isCrashed.sink { [weak self] crashed in
-            self?.crashPanel.isHidden = !crashed
-        }
         // The window title (Window menu, Mission Control) follows the tab's title.
         window?.title = "Usun Browser"
         titleSink = model?.$record.map(\.displayTitle).removeDuplicates().sink { [weak self] title in
@@ -233,10 +266,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
-    private func layOutTab(_ model: TabViewModel?) {
-        let tab = model?.tab
-        tabContent.show(page: tab?.view, devTools: tab?.dockedDevToolsView,
-                        inspectedPageBounds: tab?.devToolsInspectedPageBounds ?? .zero)
+    private func layOutPanes() {
+        let state = self.state
+        splitContent.show(layout: state.shownLayout, focusedID: state.selectedID) { state.model($0) }
+    }
+
+    /// Whether a click lands on the panes themselves, not on something above them (the
+    /// sidebar slid out over the page).
+    private func isOverPanes(_ event: NSEvent) -> Bool {
+        guard let content = window?.contentView else { return false }
+        let point = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+        return content.hitTest(point)?.isDescendant(of: splitContent) ?? false
     }
 
     /// Light or dark controls, menus and alerts, as the shown profile's theme draws its
@@ -304,16 +344,30 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: Command bar
 
-    /// ⌘T (`.newTab`) or ⌘L (`.editCurrent`: the selected tab; with none, like ⌘T).
+    /// ⌘T (`.newTab`), ⌘L (`.editCurrent`: the selected tab; with none, like ⌘T), or
+    /// ⌘D/⇧⌘D's `.pickForPane` (what the waiting empty pane shows).
     func showCommandBar(_ mode: CommandBarMode) {
-        guard let window, window.attachedSheet == nil, !state.isShuttingDown else { return }
+        guard let window, window.attachedSheet == nil, !state.isShuttingDown else {
+            if mode == .pickForPane { state.cancelPendingPane() }
+            return
+        }
+        // A pick bar's pane was set just before this call (beginSplit): the old bar closing
+        // here must not take it away.
+        if mode == .pickForPane { commandBar?.onClose = nil }
         commandBar?.close()
+        commandBar = nil
+        // The bar belongs to this profile's state, even if the window switches profile later.
+        let barState = state
         // At launch the bar can be asked for before the app is active; activating it later
         // would take the keyboard from the panel and close it (windowDidResignKey).
         // A smoke run never activates (it stays in the background).
         if !NSApp.isActive, !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
+        let isPick = mode == .pickForPane
         let editing = mode == .editCurrent ? state.selected : nil
-        let model = CommandBarModel(session: session, editing: editing, commands: availableCommands())
+        let model = CommandBarModel(session: session, mode: editing == nil && mode == .editCurrent ? .newTab : mode,
+                                   editing: editing,
+                                   excludedTabIDs: isPick ? splitTabIDs(beside: state.pendingPane?.besideTabID, in: state) : [],
+                                   commands: isPick ? [] : availableCommands())
         let bar = CommandBarController(model: model, parent: window)
         model.onChoose = { [weak self, weak model] item in
             guard let self, let model else { return }
@@ -321,9 +375,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         bar.onClose = { [weak self, weak bar] in
             if let self, self.commandBar === bar { self.commandBar = nil }
+            // Closed without a pick (Esc, a click elsewhere, ⌘T): the empty pane goes. After
+            // a pick the pane is filled already, and this does nothing.
+            if isPick { barState.cancelPendingPane() }
         }
         commandBar = bar
         bar.show()
+    }
+
+    /// The tabs the pane picker leaves out: the tab an empty pane is beside and, if it is
+    /// in a split, every tab of that split (they are in it already).
+    private func splitTabIDs(beside tabID: String?, in state: WindowState) -> Set<String> {
+        guard let tabID else { return [] }
+        return Set(state.list.split(containing: tabID)?.layout.tabIDs ?? [tabID])
     }
 
     private func availableCommands() -> [CommandBarCommand] {
@@ -348,6 +412,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
             commands.append(CommandBarCommand(id: CommandBarCommandID.archiveTab, title: "Archive Tab",
                                               keywords: ["close"]))
+            if state.canSplitSelected {
+                commands.append(CommandBarCommand(id: CommandBarCommandID.splitRight, title: "Split Right",
+                                                  keywords: ["split", "side"], shortcut: "⌘D"))
+                commands.append(CommandBarCommand(id: CommandBarCommandID.splitDown, title: "Split Down",
+                                                  keywords: ["split", "stack"], shortcut: "⇧⌘D"))
+            }
+            if state.list.split(containing: selected.id) != nil {
+                commands.append(CommandBarCommand(id: CommandBarCommandID.separateTabs, title: "Separate Tabs",
+                                                  keywords: ["split", "unsplit"]))
+            }
         }
         if let site = selectedSite {
             commands.append(CommandBarCommand(id: CommandBarCommandID.siteBlocking, title: siteBlockingTitle(site),
@@ -359,6 +433,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     private func choose(_ item: CommandBarItem, mode: CommandBarMode, editedTabID: String?) {
+        if mode == .pickForPane {
+            pick(item)
+            commandBar?.close()
+            return
+        }
         commandBar?.close()
         switch item {
         case .command(let command):
@@ -375,6 +454,36 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .go(let url), .search(_, let url):
             open(url.absoluteString, mode: mode, editedTabID: editedTabID)
         }
+    }
+
+    /// What the empty pane shows: a tab of this profile moves there; anything else opens
+    /// in a new tab there (a favorite, an archived tab or another profile's tab: its address).
+    private func pick(_ item: CommandBarItem) {
+        let url: URL?
+        switch item {
+        case .openTab(let record) where record.profileID == state.profileRecord.id
+            && state.model(record.id) != nil && state.list.tab(id: record.id)?.section != .favorite:
+            state.fillPendingPane(withTab: record.id)
+            focusPageSoon()
+            return
+        case .openTab(let record), .archivedTab(let record):
+            url = URL(string: record.url)
+        case .bookmark(let bookmark):
+            url = URL(string: bookmark.url)
+        case .history(let entry):
+            url = URL(string: entry.url)
+        case .go(let address), .search(_, let address):
+            url = address
+        case .command:
+            url = nil
+        }
+        guard let url, url.scheme?.lowercased() != "mailto" else {
+            if let url { NSWorkspace.shared.open(url) }
+            state.cancelPendingPane()
+            return
+        }
+        state.fillPendingPane(withURL: url)
+        focusPageSoon()
     }
 
     /// A tab chosen in the command bar. Another profile's tab: the window cross-fades to
@@ -427,6 +536,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             confirmClearHistory()
         case CommandBarCommandID.siteBlocking:
             usunToggleSiteBlocking(nil)
+        // choose() has closed this bar already; opening the pick bar on the next turn keeps
+        // it clear of anything still finishing with the old one (defensive).
+        case CommandBarCommandID.splitRight:
+            DispatchQueue.main.async { [weak self] in self?.state.beginSplit(.right) }
+        case CommandBarCommandID.splitDown:
+            DispatchQueue.main.async { [weak self] in self?.state.beginSplit(.bottom) }
+        case CommandBarCommandID.separateTabs:
+            usunSeparateTabs(nil)
         default:
             break
         }
@@ -445,6 +562,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunNextTab(_ sender: Any?) { state.selectNeighbor(offset: 1) }
     @objc func usunPreviousTab(_ sender: Any?) { state.selectNeighbor(offset: -1) }
     @objc func usunToggleSidebar(_ sender: Any?) { state.sidebarVisible.toggle() }
+    @objc func usunSplitRight(_ sender: Any?) { state.beginSplit(.right) }
+    @objc func usunSplitDown(_ sender: Any?) { state.beginSplit(.bottom) }
+    /// ⌥⌘← / ⌥⌘→: the ring moves, and the keyboard with it.
+    @objc func usunFocusPreviousPane(_ sender: Any?) {
+        state.focusPane(offset: -1)
+        focusPageSoon()
+    }
+    @objc func usunFocusNextPane(_ sender: Any?) {
+        state.focusPane(offset: 1)
+        focusPageSoon()
+    }
+    @objc func usunSeparateTabs(_ sender: Any?) {
+        if let id = state.selectedID, let split = state.list.split(containing: id) { state.separateTabs(split.id) }
+    }
     @objc func usunGoBack(_ sender: Any?) { state.selected?.tab?.goBack() }
     @objc func usunGoForward(_ sender: Any?) { state.selected?.tab?.goForward() }
     @objc func usunReload(_ sender: Any?) { state.selected?.tab?.reload() }
@@ -472,7 +603,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         state.selected?.tab?.moveDevTools(to: dock.engineDock)
     }
 
-    /// ⇧⌘D: open DevTools go between the last docked side and a separate window.
+    /// ⌥⇧⌘D: open DevTools go between the last docked side and a separate window.
     @objc func usunToggleDevToolsDock(_ sender: Any?) {
         guard let tab = state.selected?.tab, tab.hasDevTools else { return }
         Self.toggleDock(of: tab)
@@ -648,9 +779,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case #selector(usunReopenClosedTab(_:)):
             return state.canReopenClosedTab
         case #selector(usunNextTab(_:)), #selector(usunPreviousTab(_:)):
-            return state.list.all.count > 1
+            return state.list.slots.count > 1
         case #selector(usunSelectTabNumber(_:)):
             return state.list.tab(forShortcut: item.tag) != nil
+        case #selector(usunSplitRight(_:)), #selector(usunSplitDown(_:)):
+            return state.canSplitSelected && window?.attachedSheet == nil
+        case #selector(usunFocusPreviousPane(_:)), #selector(usunFocusNextPane(_:)), #selector(usunSeparateTabs(_:)):
+            return state.selectedID.flatMap { state.list.split(containing: $0) } != nil
         case #selector(usunToggleSidebar(_:)):
             item.title = state.sidebarVisible ? "Hide Sidebar" : "Show Sidebar"
             return true
@@ -678,12 +813,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        TabDragTracker.shared.remove(self)
         commandBar?.close()
         profileMenu.commitOpenThemeEditor()
         cancelPendingFolderConfirmation()
         if let swipeMonitor {
             NSEvent.removeMonitor(swipeMonitor)
             self.swipeMonitor = nil
+        }
+        if let clickMonitor {
+            NSEvent.removeMonitor(clickMonitor)
+            self.clickMonitor = nil
         }
         // Save first: the browsers closing below must not change the saved tabs.
         session.shutDown()
