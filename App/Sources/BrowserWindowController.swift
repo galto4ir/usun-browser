@@ -319,21 +319,30 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: Command bar
 
-    /// ⌘T (`.newTab`) or ⌘L (`.editCurrent`: the selected tab; with none, like ⌘T).
+    /// ⌘T (`.newTab`), ⌘L (`.editCurrent`: the selected tab; with none, like ⌘T), or
+    /// ⌘D/⇧⌘D's `.pickForPane` (what the waiting empty pane shows).
     func showCommandBar(_ mode: CommandBarMode) {
         guard let window, window.attachedSheet == nil, !state.isShuttingDown else {
             if mode == .pickForPane { state.cancelPendingPane() }
             return
         }
+        // A pick bar's pane was set just before this call (beginSplit): the old bar closing
+        // here must not take it away.
+        if mode == .pickForPane { commandBar?.onClose = nil }
         commandBar?.close()
+        commandBar = nil
+        // The bar belongs to this profile's state, even if the window switches profile later.
+        let state = self.state
         // At launch the bar can be asked for before the app is active; activating it later
         // would take the keyboard from the panel and close it (windowDidResignKey).
         // A smoke run never activates (it stays in the background).
         if !NSApp.isActive, !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
+        let isPick = mode == .pickForPane
         let editing = mode == .editCurrent ? state.selected : nil
         let model = CommandBarModel(session: session, mode: editing == nil && mode == .editCurrent ? .newTab : mode,
                                    editing: editing,
-                                   excludedTabID: mode == .pickForPane ? state.pendingPane?.besideTabID : nil, commands: availableCommands())
+                                   excludedTabID: isPick ? state.pendingPane?.besideTabID : nil,
+                                   commands: isPick ? [] : availableCommands())
         let bar = CommandBarController(model: model, parent: window)
         model.onChoose = { [weak self, weak model] item in
             guard let self, let model else { return }
@@ -341,6 +350,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         bar.onClose = { [weak self, weak bar] in
             if let self, self.commandBar === bar { self.commandBar = nil }
+            // Closed without a pick (Esc, a click elsewhere, ⌘T): the empty pane goes. After
+            // a pick the pane is filled already, and this does nothing.
+            if isPick { state.cancelPendingPane() }
         }
         commandBar = bar
         bar.show()
@@ -368,6 +380,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
             commands.append(CommandBarCommand(id: CommandBarCommandID.archiveTab, title: "Archive Tab",
                                               keywords: ["close"]))
+            if state.canSplitSelected {
+                commands.append(CommandBarCommand(id: CommandBarCommandID.splitRight, title: "Split Right",
+                                                  keywords: ["split", "side"], shortcut: "⌘D"))
+                commands.append(CommandBarCommand(id: CommandBarCommandID.splitDown, title: "Split Down",
+                                                  keywords: ["split", "stack"], shortcut: "⇧⌘D"))
+            }
+            if state.list.split(containing: selected.id) != nil {
+                commands.append(CommandBarCommand(id: CommandBarCommandID.separateTabs, title: "Separate Tabs",
+                                                  keywords: ["split", "unsplit"]))
+            }
         }
         if let site = selectedSite {
             commands.append(CommandBarCommand(id: CommandBarCommandID.siteBlocking, title: siteBlockingTitle(site),
@@ -379,6 +401,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     private func choose(_ item: CommandBarItem, mode: CommandBarMode, editedTabID: String?) {
+        if mode == .pickForPane {
+            pick(item)
+            commandBar?.close()
+            return
+        }
         commandBar?.close()
         switch item {
         case .command(let command):
@@ -395,6 +422,36 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .go(let url), .search(_, let url):
             open(url.absoluteString, mode: mode, editedTabID: editedTabID)
         }
+    }
+
+    /// What the empty pane shows: a tab of this profile moves there; anything else opens
+    /// in a new tab there (a favorite, an archived tab or another profile's tab: its address).
+    private func pick(_ item: CommandBarItem) {
+        let url: URL?
+        switch item {
+        case .openTab(let record) where record.profileID == state.profileRecord.id
+            && state.model(record.id) != nil && state.list.tab(id: record.id)?.section != .favorite:
+            state.fillPendingPane(withTab: record.id)
+            focusPageSoon()
+            return
+        case .openTab(let record), .archivedTab(let record):
+            url = URL(string: record.url)
+        case .bookmark(let bookmark):
+            url = URL(string: bookmark.url)
+        case .history(let entry):
+            url = URL(string: entry.url)
+        case .go(let address), .search(_, let address):
+            url = address
+        case .command:
+            url = nil
+        }
+        guard let url, url.scheme?.lowercased() != "mailto" else {
+            if let url { NSWorkspace.shared.open(url) }
+            state.cancelPendingPane()
+            return
+        }
+        state.fillPendingPane(withURL: url)
+        focusPageSoon()
     }
 
     /// A tab chosen in the command bar. Another profile's tab: the window cross-fades to
@@ -447,6 +504,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             confirmClearHistory()
         case CommandBarCommandID.siteBlocking:
             usunToggleSiteBlocking(nil)
+        // Later, so the bar that is closing now doesn't close the pick bar.
+        case CommandBarCommandID.splitRight:
+            DispatchQueue.main.async { self.state.beginSplit(.right) }
+        case CommandBarCommandID.splitDown:
+            DispatchQueue.main.async { self.state.beginSplit(.bottom) }
+        case CommandBarCommandID.separateTabs:
+            usunSeparateTabs(nil)
         default:
             break
         }
@@ -465,6 +529,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunNextTab(_ sender: Any?) { state.selectNeighbor(offset: 1) }
     @objc func usunPreviousTab(_ sender: Any?) { state.selectNeighbor(offset: -1) }
     @objc func usunToggleSidebar(_ sender: Any?) { state.sidebarVisible.toggle() }
+    @objc func usunSplitRight(_ sender: Any?) { state.beginSplit(.right) }
+    @objc func usunSplitDown(_ sender: Any?) { state.beginSplit(.bottom) }
+    /// ⌥⌘← / ⌥⌘→: the ring moves, and the keyboard with it.
+    @objc func usunFocusPreviousPane(_ sender: Any?) {
+        state.focusPane(offset: -1)
+        focusPageSoon()
+    }
+    @objc func usunFocusNextPane(_ sender: Any?) {
+        state.focusPane(offset: 1)
+        focusPageSoon()
+    }
+    @objc func usunSeparateTabs(_ sender: Any?) {
+        if let id = state.selectedID, let split = state.list.split(containing: id) { state.separateTabs(split.id) }
+    }
     @objc func usunGoBack(_ sender: Any?) { state.selected?.tab?.goBack() }
     @objc func usunGoForward(_ sender: Any?) { state.selected?.tab?.goForward() }
     @objc func usunReload(_ sender: Any?) { state.selected?.tab?.reload() }
@@ -492,7 +570,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         state.selected?.tab?.moveDevTools(to: dock.engineDock)
     }
 
-    /// ⇧⌘D: open DevTools go between the last docked side and a separate window.
+    /// ⌥⇧⌘D: open DevTools go between the last docked side and a separate window.
     @objc func usunToggleDevToolsDock(_ sender: Any?) {
         guard let tab = state.selected?.tab, tab.hasDevTools else { return }
         Self.toggleDock(of: tab)
@@ -671,6 +749,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return state.list.slots.count > 1
         case #selector(usunSelectTabNumber(_:)):
             return state.list.tab(forShortcut: item.tag) != nil
+        case #selector(usunSplitRight(_:)), #selector(usunSplitDown(_:)):
+            return state.canSplitSelected && window?.attachedSheet == nil
+        case #selector(usunFocusPreviousPane(_:)), #selector(usunFocusNextPane(_:)), #selector(usunSeparateTabs(_:)):
+            return state.selectedID.flatMap { state.list.split(containing: $0) } != nil
         case #selector(usunToggleSidebar(_:)):
             item.title = state.sidebarVisible ? "Hide Sidebar" : "Show Sidebar"
             return true

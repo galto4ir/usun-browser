@@ -176,7 +176,7 @@ final class SmokeRunner {
         dockStep += 1
     }
 
-    /// devtools-dock: docked right, then DevTools' own Dock side picks bottom, ⇧⌘D puts it
+    /// devtools-dock: docked right, then DevTools' own Dock side picks bottom, ⌥⇧⌘D puts it
     /// in a separate window, its Dock side docks it left, and the menu's Open in Separate
     /// Window undocks it again; the app then quits with that window open. Each move must
     /// be remembered as the app's choice.
@@ -196,7 +196,7 @@ final class SmokeRunner {
             tab.chooseDevToolsDock(inFrontend: .bottom)
         case 2:
             guard dockedProblem(tab, side: .bottom) == nil, remembered == .bottom else { return }
-            BrowserWindowController.toggleDock(of: tab)  // ⇧⌘D
+            BrowserWindowController.toggleDock(of: tab)  // ⌥⇧⌘D
         case 3:
             guard undockedProblem(tab) == nil, remembered == .undocked else { return }
             tab.chooseDevToolsDock(inFrontend: .left)

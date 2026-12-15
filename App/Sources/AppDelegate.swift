@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         tabOfKeyDevToolsWindow?.moveDevTools(to: dock.engineDock)
     }
 
-    /// ⇧⌘D from a DevTools window: docks it again, on the last side.
+    /// ⌥⇧⌘D from a DevTools window: docks it again, on the last side.
     @objc func usunToggleDevToolsDock(_ sender: Any?) {
         if let tab = tabOfKeyDevToolsWindow { BrowserWindowController.toggleDock(of: tab) }
     }

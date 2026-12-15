@@ -51,6 +51,14 @@ enum MainMenu {
         let view = submenu(in: main, title: "View")
         view.addItem(item("Hide Sidebar", #selector(BrowserWindowController.usunToggleSidebar(_:)), "s"))
         view.addItem(.separator())
+        view.addItem(item("Split Right", #selector(BrowserWindowController.usunSplitRight(_:)), "d"))
+        view.addItem(item("Split Down", #selector(BrowserWindowController.usunSplitDown(_:)), "d", [.command, .shift]))
+        view.addItem(item("Focus Previous Pane", #selector(BrowserWindowController.usunFocusPreviousPane(_:)),
+                          String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!)), [.command, .option]))
+        view.addItem(item("Focus Next Pane", #selector(BrowserWindowController.usunFocusNextPane(_:)),
+                          String(Character(UnicodeScalar(NSRightArrowFunctionKey)!)), [.command, .option]))
+        view.addItem(item("Separate Tabs", #selector(BrowserWindowController.usunSeparateTabs(_:)), ""))
+        view.addItem(.separator())
         view.addItem(item("Reload Page", #selector(BrowserWindowController.usunReload(_:)), "r"))
         view.addItem(item("Back", #selector(BrowserWindowController.usunGoBack(_:)), "["))
         view.addItem(item("Forward", #selector(BrowserWindowController.usunGoForward(_:)), "]"))
@@ -73,7 +81,7 @@ enum MainMenu {
             dock.tag = index
             developer.addItem(dock)
         }
-        developer.addItem(item("Toggle Dock", #selector(BrowserWindowController.usunToggleDevToolsDock(_:)), "d", [.command, .shift]))
+        developer.addItem(item("Toggle Dock", #selector(BrowserWindowController.usunToggleDevToolsDock(_:)), "d", [.command, .shift, .option]))
         let developerItem = NSMenuItem(title: "Developer", action: nil, keyEquivalent: "")
         developerItem.submenu = developer
         view.addItem(developerItem)

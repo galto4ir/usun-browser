@@ -19,7 +19,7 @@
 #             fills the tab's area and the page lies above it, exactly in the room DevTools
 #             left for it; connected, same profile, not a tab), and the app quits with it
 #             docked: every browser closes in time, no helper is left
-#   devtools-dock  DevTools' own Dock side buttons, ⇧⌘D and Open in Separate Window move the
+#   devtools-dock  DevTools' own Dock side buttons, ⌥⇧⌘D and Open in Separate Window move the
 #             same DevTools (bottom, window, left, window); the app quits with the window open
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab;
 #             other profiles' tabs show their profile's emoji, symbol or letter
