@@ -36,18 +36,22 @@ public struct SplitFrames: Equatable, Sendable {
                 for (index, child) in children.enumerated() {
                     // Each child but the last gets its rounded share; the last takes the rest.
                     let isLast = index == children.count - 1
-                    let size = isLast ? max(full - start, 0) : (length * CGFloat(fractions[index])).rounded()
+                    // A missing fraction is an equal share; nothing goes past the split's far edge.
+                    let share = index < fractions.count ? CGFloat(fractions[index]) : 1 / CGFloat(children.count)
+                    let size = isLast ? max(full - start, 0) : min(max((length * share).rounded(), 0), max(full - start, 0))
                     let childRect = axis == .row
                         ? CGRect(x: rect.minX + start, y: rect.minY, width: size, height: rect.height)
                         : CGRect(x: rect.minX, y: rect.minY + start, width: rect.width, height: size)
                     place(child, childRect, path + [index])
                     if !isLast {
+                        let room = max(full - start - size, 0)
+                        let thickness = min(gap, room)
                         let dividerRect = axis == .row
-                            ? CGRect(x: rect.minX + start + size, y: rect.minY, width: gap, height: rect.height)
-                            : CGRect(x: rect.minX, y: rect.minY + start + size, width: rect.width, height: gap)
+                            ? CGRect(x: rect.minX + start + size, y: rect.minY, width: thickness, height: rect.height)
+                            : CGRect(x: rect.minX, y: rect.minY + start + size, width: rect.width, height: thickness)
                         dividers.append(Divider(path: path, index: index, axis: axis, rect: dividerRect, length: length))
                     }
-                    start += size + gap
+                    start = min(start + size + gap, full)
                 }
             }
         }
@@ -66,6 +70,8 @@ public struct SplitFrames: Equatable, Sendable {
         panes.first { $0.rect.contains(point) }?.tabID
     }
 
+    /// The divider under `point`, or nil. Where hit areas overlap, the outer divider wins
+    /// (the list is sorted outermost first).
     public func divider(at point: CGPoint) -> Divider? {
         dividers.first { $0.rect.contains(point) }
     }
