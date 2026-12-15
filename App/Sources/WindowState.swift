@@ -278,6 +278,13 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
+    /// Drag and drop onto a sidebar row: before or after it, or into a folder (which opens),
+    /// at any depth (`TabList.drop`).
+    func drop(_ item: TabListItem, on target: TabListItem, zone: DropZone) {
+        guard !isShuttingDown, list.drop(item, on: target, zone: zone) else { return }
+        scheduleSave()
+    }
+
     /// Drag and drop below the last tab of a section (for Pinned: its top level).
     func moveTab(_ id: String, toEndOf section: TabSection) {
         guard let source = list.tab(id: id) else { return }
@@ -379,54 +386,25 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
-    /// Drag and drop onto a folder row, or the tab menu's "Move to Folder": the tab goes to
-    /// the end of `folderID` (nil: of Pinned's top level).
+    /// The tab menu's "Move to Folder": the tab goes to the end of `folderID`, which opens so
+    /// the tab stays in sight (nil: the end of Pinned's top level).
     func moveTab(_ id: String, toFolder folderID: String?) {
         guard list.contains(id: id) else { return }
         let siblings = list.items(inFolder: folderID)
         let isThere = siblings.contains(.tab(id))
         if list.moveTab(id: id, toFolder: folderID, index: isThere ? siblings.count - 1 : siblings.count) {
+            if let folderID { list.setFolder(id: folderID, isOpen: true) }
             scheduleSave()
         }
     }
 
-    /// Drag and drop of a folder onto a folder row: it goes inside, at the end (the TabList
-    /// refuses a folder into itself or its own subfolders).
+    /// Drag and drop of a folder below Pinned's last row (`parentID` nil): it goes to the
+    /// end of the top level; into a folder, at its end (the TabList refuses a folder into
+    /// itself or its own subfolders).
     func moveFolder(_ id: String, intoFolder parentID: String?) {
         let siblings = list.items(inFolder: parentID)
         let isThere = siblings.contains(.folder(id))
         if list.moveFolder(id: id, toFolder: parentID, index: isThere ? siblings.count - 1 : siblings.count) {
-            scheduleSave()
-        }
-    }
-
-    /// Drag and drop of a folder between Pinned rows: it goes just before `target` (a
-    /// pinned tab or a folder), in the target's parent. Other targets are refused.
-    func moveFolder(_ id: String, before target: TabListItem) {
-        guard target != .folder(id) else { return }
-        let parent: String??
-        switch target {
-        case .tab(let tabID):
-            parent = list.tab(id: tabID).flatMap { $0.section == .pinned ? .some($0.folderID) : nil }
-        case .folder(let folderID):
-            parent = list.folder(id: folderID).map(\.parentID)
-        }
-        guard let parent else { return }
-        let siblings = list.items(inFolder: parent)
-        guard var index = siblings.firstIndex(of: target) else { return }
-        if let sourceIndex = siblings.firstIndex(of: .folder(id)), sourceIndex < index { index -= 1 }
-        if list.moveFolder(id: id, toFolder: parent, index: index) {
-            scheduleSave()
-        }
-    }
-
-    /// Drag and drop of a tab onto the top edge of a folder row: just before that folder.
-    func moveTab(_ id: String, beforeFolder folderID: String) {
-        guard let folder = list.folder(id: folderID), list.contains(id: id) else { return }
-        let siblings = list.items(inFolder: folder.parentID)
-        guard var index = siblings.firstIndex(of: .folder(folderID)) else { return }
-        if let sourceIndex = siblings.firstIndex(of: .tab(id)), sourceIndex < index { index -= 1 }
-        if list.moveTab(id: id, toFolder: folder.parentID, index: index) {
             scheduleSave()
         }
     }
