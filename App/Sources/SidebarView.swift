@@ -26,7 +26,7 @@ struct SidebarView: View {
     }
 
     var body: some View {
-        let pinnedRows = PinnedRow.rows(state.list.pinnedTree, selectedID: state.selectedID)
+        let pinnedRows = PinnedRow.rows(state.list.pinnedTree, selectedID: state.selectedID.map(state.list.rowID(of:)))
         VStack(alignment: .leading, spacing: 10) {
             AddressPill(url: selected?.url ?? "", blockedCount: selected?.blockedCount ?? 0) { state.requestCommandBar(.editCurrent) }
 
@@ -139,7 +139,33 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func row(_ record: TabRecord, depth: Int) -> some View {
-        if let model = state.model(record.id) {
+        if let split = state.list.split(containing: record.id) {
+            SplitRow(
+                split: split,
+                models: split.layout.tabIDs.compactMap { state.model($0) },
+                isSelected: state.selectedID.map(split.layout.contains) ?? false,
+                folderID: record.folderID,
+                isPinned: record.section == .pinned,
+                folders: folderChoices,
+                actions: SplitRow.Actions(
+                    onSelect: { id in
+                        state.select(id)
+                        // The keyboard follows the clicked pane (after the click has ended).
+                        DispatchQueue.main.async { state.model(id)?.tab?.focusPage() }
+                    },
+                    onRemoveFromSplit: { state.removeFromSplit($0) },
+                    onSeparate: { state.separateTabs(split.id) },
+                    onCloseSplit: { state.closeSplit(split.id) },
+                    onMoveToFolder: { state.moveTab(record.id, toFolder: $0) }
+                ),
+                selectionPill: reduceMotion ? nil : selectionPill
+            )
+            .padding(.leading, PinnedRow.indent(depth))
+            // A split drags as a whole: its lead's id.
+            .onDrag { NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString) }
+            .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .before(record.id)))
+            .transition(rowTransition)
+        } else if let model = state.model(record.id) {
             TabRowView(
                 model: model,
                 isSelected: state.selectedID == record.id,
@@ -273,7 +299,7 @@ struct AddressPill: View {
     }
 }
 
-private struct TabRowView: View {
+struct TabRowView: View {
     struct FolderChoice: Identifiable {
         let id: String
         let title: String
