@@ -4,6 +4,21 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Fix: crash on "Sign in with …" prompts (2026-12-15)
+
+**Fixed**
+- The app crashed when a site asked for a FedCM sign-in (the browser's own "Sign in with
+  Google"-style account prompt) and you were signed in to that provider. Chrome's account
+  dialog needs a Chrome window around the tab, which an embedded tab doesn't have. FedCM is
+  now turned off, as in Chrome with third-party sign-in blocked: the site's request is
+  refused and it falls back to its own sign-in button or popup.
+
+**Tests**
+- New smoke run `fedcm`: a page on `http://localhost` asks a local identity provider
+  (`scripts/fedcm-idp.py`) for a sign-in; the app must not crash and the request is refused.
+- Smoke runs launch with `-ApplePersistenceIgnoreState YES`, so the macOS "reopen windows?"
+  alert after a crash of the real app can't hang them.
+
 ### Plan 4: split view (2026-12-15)
 
 **New**

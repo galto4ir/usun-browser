@@ -24,10 +24,16 @@ BOOL g_quit_loop_called = NO;
 /// Seconds closeAllTabsAndQuit waits for tabs before ending the loop anyway.
 constexpr int64_t kQuitWatchdogSeconds = 3;
 
-/// Features that call home or advertise. Merged into any existing --disable-features.
+/// Merged into any existing --disable-features: features that call home or advertise, and
+/// FedCm ("Sign in with Google" style prompts, navigator.credentials.get({identity})): its
+/// account dialog is Chrome's and needs a Chrome browser window around the tab, which a CEF
+/// tab doesn't have, so showing it crashed the app (null dereference in
+/// chrome/browser/ui/webid/identity_dialog_controller.cc, 2026-12-15). Without it the request
+/// is refused, as in Chrome with third-party sign-in blocked, and sites fall back to their
+/// own sign-in buttons and popups.
 constexpr char kDisabledFeatures[] =
     "MediaRouter,DialMediaRouteProvider,PrivacySandboxAdsAPIs,"
-    "OptimizationHints,InterestFeedContentSuggestions";
+    "OptimizationHints,InterestFeedContentSuggestions,FedCm";
 
 bool AllBrowsersClosed() {
   return g_open_tabs.count == 0 && g_open_devtools.empty();
