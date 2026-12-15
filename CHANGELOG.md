@@ -4,6 +4,25 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Fix: dragging into folders inside folders (2026-12-15)
+
+**Fixed**
+- Dropping into a folder inside another folder works at any depth. A tab or split row has a
+  top half (drop before it) and a bottom half (after it), so the end of a nested folder can
+  be reached; before, drops below a nested folder's last tab fell out to the outer folder.
+- A folder row: top quarter before the folder, middle into it (at its end), bottom quarter
+  after it, or the start of its contents when it is open.
+- An empty folder's "Empty" line takes drops.
+- A folder opens when something is dropped or moved into it ("Move to Folder" too), so the
+  tab doesn't vanish; a closed folder springs open when a drag rests on it (0.6 s).
+- While dragging, a blue line shows where the drop goes (at its depth), or an outline
+  shows the folder it goes into.
+- A nested row's indent takes drops too.
+
+**Internals**
+- `TabList.drop(_:on:zone:)` and `TabList.dropZone(atY:height:folder:)` hold the rules,
+  with 16 unit tests (TabListDropTests).
+
 ### Fix: crash on "Sign in with …" prompts (2026-12-15)
 
 **Fixed**
