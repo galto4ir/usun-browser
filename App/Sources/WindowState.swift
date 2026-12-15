@@ -511,9 +511,15 @@ final class WindowState: ObservableObject {
         select(next)
     }
 
+    /// "Remove from Split": the tab gets its own row right after the split. If it was
+    /// shown, its neighbour pane is selected, so the rest of the split stays in view (or,
+    /// if the split ended, its last tab).
     func removeFromSplit(_ tabID: String) {
-        guard !isShuttingDown else { return }
+        guard !isShuttingDown, let layout = list.split(containing: tabID)?.layout else { return }
+        let neighbor = selectedID == tabID
+            ? layout.neighbor(of: tabID, offset: 1) ?? layout.neighbor(of: tabID, offset: -1) : nil
         list.removeFromSplit(tabID)
+        if let neighbor, models[neighbor] != nil { select(neighbor) }
         scheduleSave()
     }
 
