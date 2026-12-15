@@ -192,6 +192,8 @@ Detailed design: `2026-12-15-usun-browser-split-view-design.md` (nested tree, sa
 | Find in page | ⌘F |
 | Zoom | ⌘+ / ⌘− / ⌘0 |
 | Reopen closed tab | ⌘⇧T |
+| Split right / down | ⌘D / ⌘⇧D |
+| Focus previous / next pane | ⌥⌘← / ⌥⌘→ |
 
 Note: the two-finger swipe on the **page** is Back/Forward, and the two-finger swipe on the **sidebar** switches Profile.
 

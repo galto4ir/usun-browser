@@ -4,6 +4,32 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Plan 4: split view (2026-12-15)
+
+**New**
+- Split view: two to four tabs of a Profile side by side or stacked. ⌘D splits right and
+  ⇧⌘D splits down; the new pane opens the command bar (pick a tab of this Profile and it
+  moves there, or anything else opens there; Esc removes the empty pane). Each split
+  divides the focused pane, so rows and columns nest.
+- Drag a tab from the sidebar onto the left, right, top or bottom of a pane to split there.
+- The focused pane has a thin Astral Blue ring; click a pane or use ⌥⌘← / ⌥⌘→. The
+  address, ⌘L, reload, back and forward, zoom and DevTools act on it. Each pane has its own
+  docked DevTools and crash panel.
+- Drag the gaps between panes to resize (at least 15%); double-click one to make its sides equal.
+- In the sidebar a split is one row with a cell per pane; it moves, pins and goes into
+  folders as one. Its menu: Remove from Split, Copy Link, Separate Tabs, Move to Folder,
+  Close Split. ⌘W closes the focused pane; a split of one tab ends. A Today split is
+  archived when all its tabs have been idle for 12 hours.
+- Splits are saved (schema v5: a `splits` table and `tabs.split_id`) and restored at launch;
+  a damaged split is repaired from its tabs.
+
+**Changed**
+- Developer › Toggle Dock is now ⌥⇧⌘D (⇧⌘D is Split Down).
+
+**Tests**
+- Unit tests for `SplitLayout`, `SplitFrames`, splits in `TabList`, archiving and schema v5.
+  New smoke run `split-view`: split, relaunch, close.
+
 ### Fixes (2026-12-15)
 - The two-finger swipe on the sidebar now goes the other way: fingers left bring in the
   previous Profile, fingers right the next one.
