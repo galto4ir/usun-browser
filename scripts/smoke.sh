@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title)
 #   popup    popup.html's popups are cancelled and don't take over the tab
@@ -37,6 +37,9 @@
 #             of two, a ⌘T bar takes the empty pane away); ⌘D splits the page and the pick
 #             (tab-two.html) loads in the new pane; quit and relaunch: the split comes back
 #             (layout, focus, both panes loaded); closing the focused pane ends it
+#   fedcm    a page on http://localhost asks a local identity provider (scripts/fedcm-idp.py)
+#             for a FedCM sign-in: the request is refused and the app does not crash (Chrome's
+#             FedCM account dialog needs a Chrome window, which a CEF tab doesn't have)
 # Every run must quit by itself, with exit status 0, without the quit watchdog firing.
 # SMOKE_EXPECT / SMOKE_TIMEOUT change the "page" run, to prove the check can fail.
 # SMOKE_IMPORT_PASSWORD gives the "import" run another Safe Storage password than the one
@@ -48,24 +51,34 @@ HELPERS="$APP/Contents/Frameworks/Usun Browser Helper"
 [ -d "$APP" ] || { echo "App not built: run 'make build CONFIG=${CONFIG:-Debug}'" >&2; exit 1; }
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+SERVER_PID=""
+trap '[ -z "$SERVER_PID" ] || kill "$SERVER_PID" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 # run_app NAME PAGE SCENARIO EXPECTED_TITLE DATA_DIR EXPECTED_URL_PAGE [TIMEOUT]
+# PAGE is a fixture's file name, or a whole http:// URL.
 run_app() {
   local name="$1" page="$2" scenario="$3" expect="$4" data="$5" url_page="$6" timeout="${7:-30}"
-  local out="$WORK/$name.json" log="$WORK/$name.log"
-  [ -f "$ROOT/tests/Fixtures/$page" ] || { echo "No such fixture: tests/Fixtures/$page" >&2; exit 1; }
+  local out="$WORK/$name.json" log="$WORK/$name.log" url
+  if [[ "$page" == http://* ]]; then
+    url="$page"
+  else
+    [ -f "$ROOT/tests/Fixtures/$page" ] || { echo "No such fixture: tests/Fixtures/$page" >&2; exit 1; }
+    url="file://$ROOT/tests/Fixtures/$page"
+  fi
   echo "Smoke: $name"
 
   # --disable-popup-blocking: otherwise Chromium drops popup.html's gesture-less popups
   # before CEF sees them, and the popup test would prove nothing.
+  # -ApplePersistenceIgnoreState: macOS's window restoration is shared with the real app (it
+  # goes by bundle id), and after a crash it asks in an alert whether to reopen windows,
+  # which would hang every run here.
   USUN_DATA_ROOT="$data" \
-  USUN_SMOKE_URL="file://$ROOT/tests/Fixtures/$page" \
+  USUN_SMOKE_URL="$url" \
   USUN_SMOKE_TITLE="$expect" \
   USUN_SMOKE_SCENARIO="$scenario" \
   USUN_SMOKE_OUT="$out" \
   USUN_SMOKE_TIMEOUT="$timeout" \
-    "$APP/Contents/MacOS/Usun Browser" --disable-popup-blocking >"$log" 2>&1 &
+    "$APP/Contents/MacOS/Usun Browser" --disable-popup-blocking -ApplePersistenceIgnoreState YES >"$log" 2>&1 &
   local pid=$!
 
   # The app writes its result within the timeout; allow 15 s more to start up.
@@ -214,6 +227,19 @@ if want import; then
     echo "The import changed the source's files (import)" >&2
     exit 1
   fi
+fi
+if want fedcm; then
+  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 -I "$ROOT/scripts/fedcm-idp.py" "$port" 2>"$WORK/fedcm-server.log" &
+  SERVER_PID=$!
+  for _ in $(seq 1 20); do
+    curl -sf "http://localhost:$port/rp.html" >/dev/null && break
+    sleep 0.25
+  done
+  run_app fedcm "http://localhost:$port/rp.html" page "FEDCM-REJECTED" "$WORK/fedcm" rp.html
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=""
 fi
 if want split-view; then
   run_app split-view-write smoke.html split-view-write "Usun Tab Two" "$WORK/split" tab-two.html
