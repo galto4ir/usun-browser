@@ -4,6 +4,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Fixes (2026-12-15)
+- The two-finger swipe on the sidebar now goes the other way: fingers left bring in the
+  previous Profile, fingers right the next one.
+
 ### Plan 2C: Arc-style sidebar (2026-11-27)
 
 **New**
