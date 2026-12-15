@@ -14,7 +14,8 @@ final class SidebarSwipeTracker {
     /// Whether a gesture beginning with this event is over the swipe area.
     var isInSwipeArea: (NSEvent) -> Bool = { _ in false }
     var onBegan: () -> Void = {}
-    /// The fingers' travel since the gesture began (points, right positive).
+    /// The swipe's travel since the gesture began (points, right positive; the reverse of
+    /// the fingers' movement).
     var onChanged: (CGFloat) -> Void = { _ in }
     /// The fingers lifted, moving at this many points per second (right positive).
     var onEnded: (CGFloat) -> Void = { _ in }
@@ -98,8 +99,10 @@ final class SidebarSwipeTracker {
 
     /// Adds the event's finger movement and updates the (smoothed) horizontal velocity.
     private func accumulate(_ event: NSEvent) {
-        // Movement of the fingers, whatever the "natural scrolling" setting is.
-        let dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+        // The reverse of the fingers' movement, whatever the "natural scrolling" setting
+        // is: swiping the fingers left brings in the previous Profile, right the next one
+        // (the user asked for this direction on 2026-12-15).
+        let dx = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaX : event.scrollingDeltaX
         sumX += dx
         sumY += abs(event.scrollingDeltaY)
         let dt = event.timestamp - lastTimestamp
