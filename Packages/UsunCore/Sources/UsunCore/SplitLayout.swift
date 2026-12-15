@@ -41,11 +41,19 @@ public indirect enum SplitLayout: Equatable, Sendable {
 
     public func contains(_ tabID: String) -> Bool { tabIDs.contains(tabID) }
 
-    /// `tabIDs` side by side with equal shares (one tab: just its pane; none: nil).
+    /// `tabIDs` side by side with equal shares. Repeated ids are dropped (the first stays)
+    /// and at most `maxPanes` are used. One tab: just its pane; none: nil.
     public static func row(_ tabIDs: [String]) -> SplitLayout? {
-        guard let first = tabIDs.first else { return nil }
-        guard tabIDs.count > 1 else { return .pane(first) }
-        return .split(.row, tabIDs.map { .pane($0) }, Array(repeating: 1 / Double(tabIDs.count), count: tabIDs.count))
+        let ids = Array(unique(tabIDs).prefix(maxPanes))
+        guard let first = ids.first else { return nil }
+        guard ids.count > 1 else { return .pane(first) }
+        return .split(.row, ids.map { .pane($0) }, Array(repeating: 1 / Double(ids.count), count: ids.count))
+    }
+
+    /// `ids` without repeats, in order.
+    private static func unique(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted }
     }
 
     // MARK: Changing
@@ -127,7 +135,7 @@ public indirect enum SplitLayout: Equatable, Sendable {
     /// by `delta` (a share of that split's length). Both sides keep at least the minimum.
     public func movingDivider(at path: [Int], index: Int, by delta: Double) -> SplitLayout {
         changingSplit(at: path) { children, fractions in
-            guard index >= 0, index + 1 < fractions.count else { return }
+            guard delta.isFinite, index >= 0, index + 1 < fractions.count else { return }
             let pair = fractions[index] + fractions[index + 1]
             let least = Self.least(count: fractions.count)
             let left = min(max(fractions[index] + delta, least), pair - least)
@@ -163,8 +171,11 @@ public indirect enum SplitLayout: Equatable, Sendable {
 
     /// The layout with exactly the tabs of `ids` that fit: panes not in `ids` are removed,
     /// and ids missing from it are added at the end (right of the last pane), up to
-    /// `maxPanes`. If none of its panes is kept, a row of the first `maxPanes` ids.
-    public func repaired(keeping ids: [String]) -> SplitLayout? {
+    /// `maxPanes`. If none of its panes is kept, a row of the first `maxPanes` ids. The
+    /// result may be a single pane, or leave out ids beyond `maxPanes`; the caller must
+    /// clear the split of those tabs. Repeated ids count once.
+    public func repaired(keeping allIDs: [String]) -> SplitLayout? {
+        let ids = Self.unique(allIDs)
         let wanted = Set(ids)
         var layout: SplitLayout? = self
         for id in tabIDs where !wanted.contains(id) {
@@ -203,17 +214,20 @@ public indirect enum SplitLayout: Equatable, Sendable {
 
     /// `{"pane":"<id>"}` or `{"axis":"row","children":[…],"fractions":[…]}`.
     public var json: String {
-        let data = (try? JSONEncoder().encode(Node(self))) ?? Data()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = (try? encoder.encode(Node(self))) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Nil unless `json` is a valid layout: every split has 2 or more children, one
-    /// positive share per child, and no tab appears twice.
+    /// Nil unless `json` is a valid layout: at most `maxPanes` panes, no empty or
+    /// placeholder pane id, every split has 2 or more children and one positive share per
+    /// child, and no tab appears twice. A split inside a split of the same axis is merged.
     public init?(json: String) {
         guard let node = try? JSONDecoder().decode(Node.self, from: Data(json.utf8)),
               let layout = node.layout else { return nil }
         let ids = layout.tabIDs
-        guard Set(ids).count == ids.count else { return nil }
+        guard Set(ids).count == ids.count, ids.count <= Self.maxPanes else { return nil }
         self = layout
     }
 
@@ -235,12 +249,16 @@ public indirect enum SplitLayout: Equatable, Sendable {
         }
 
         var layout: SplitLayout? {
-            if let pane { return .pane(pane) }
+            if let pane {
+                guard axis == nil, children == nil, fractions == nil,
+                      !pane.isEmpty, pane != SplitLayout.placeholderID else { return nil }
+                return .pane(pane)
+            }
             guard let axis, let children, let fractions, children.count >= 2, fractions.count == children.count,
                   fractions.allSatisfy({ $0 > 0 && $0.isFinite }) else { return nil }
             let layouts = children.compactMap(\.layout)
             guard layouts.count == children.count else { return nil }
-            return .split(axis, layouts, SplitLayout.clamped(fractions))
+            return SplitLayout.flattened(axis, Array(zip(layouts, fractions)))
         }
     }
 }

@@ -24,23 +24,25 @@ Two to four tabs of one Profile, shown together in the content area and saved ac
 A pure value tree:
 
 ```swift
-public indirect enum SplitLayout: Equatable, Sendable, Codable {
-    case pane(tabID: String)
-    case split(axis: SplitAxis, children: [SplitLayout], fractions: [Double])
+public indirect enum SplitLayout: Equatable, Sendable {
+    case pane(String)                                // a tab id
+    case split(SplitAxis, [SplitLayout], [Double])   // axis, children, fractions
 }
 public enum SplitAxis: String, Sendable, Codable { case row, column } // row = side by side
+public enum SplitEdge: Sendable, Equatable { case left, right, top, bottom }
 ```
 
 Rules (all unit-tested):
-- `split(pane:axis:newTab:)` puts the new tab right of (`row`) or below (`column`) the pane. If the pane's parent already has that axis, the new tab joins it as a sibling, and the pane's share is halved between the two. Otherwise the pane becomes a nested split of two halves.
-- `maxPanes = 4`. Splitting a 4-pane layout returns nil.
-- `remove(tabID:)`: the removed pane's share goes to its neighbours in proportion. A split left with one child is replaced by that child. Removing the last pane returns nil.
-- `setFractions(path:fractions:)` clamps each pane to at least 15% of its parent and makes them sum to 1.
-- `equalize(path:)` gives every child of that split the same share.
+- `inserting(_:beside:edge:)` puts the new tab on the left, right, top or bottom edge of a pane (`SplitEdge.axis` is `row` for left/right and `column` for top/bottom; left and top go first). If the pane's parent already has that axis, the new tab joins it as a sibling, and the pane's share is halved between the two. Otherwise the pane becomes a nested split of two halves. Nil for an unknown pane or a tab already in the layout.
+- `maxPanes = 4`. Inserting into a 4-pane layout returns nil.
+- `removing(_:)`: the removed pane's share goes to its neighbours in proportion. A split left with one child is replaced by that child, and a child split of the same axis as its parent is merged into it. Removing the last pane returns nil.
+- `movingDivider(at:index:by:)` moves the divider between two children of the split at a path, keeping each at least 15% (`minFraction`) and the sum 1. A non-finite delta or a wrong path changes nothing.
+- `equalizing(at:)` gives every child of that split the same share.
 - `tabIDs` lists the tabs in reading order (depth first: left to right, top to bottom).
-- `neighbor(of:offset:)` gives the previous (−1) or next (+1) tab in reading order, or nil at either end (no wrapping).
-- `contains(tabID:)` and `paneCount` are also provided.
-- JSON through `Codable`. Decoding validates the tree: no empty splits, `fractions.count == children.count`, fractions positive, no tab twice. Anything else fails to decode.
+- `neighbor(of:offset:)` gives the previous (-1) or next (+1) tab in reading order, or nil at either end (no wrapping).
+- `repaired(keeping:)` removes panes whose tab is not in the list and appends missing tabs on the right, up to `maxPanes`; with no pane kept it is a row of the first tabs. It may return a single pane or leave tabs out, which the caller must then clear.
+- `contains(_:)`, `paneCount`, `child(at:)` and `row(_:)` are also provided.
+- JSON through `json` and `init?(json:)`. Decoding validates the tree: at most 4 panes, no empty or placeholder id, no empty splits, `fractions.count == children.count`, fractions positive, no tab twice. Anything else gives nil. A split inside a split of the same axis is merged.
 
 ### 3.2 Schema v5
 

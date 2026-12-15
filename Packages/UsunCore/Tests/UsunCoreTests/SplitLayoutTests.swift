@@ -128,4 +128,33 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertNil(SplitLayout.pane("x").repaired(keeping: []))
         XCTAssertEqual(describe(SplitLayout.row(["a", "b", "c"])), "row(a b c)")
     }
+
+    func testANonFiniteDividerMoveChangesNothing() {
+        let layout = SplitLayout.split(.row, [.pane("a"), .pane("b")], [0.5, 0.5])
+        XCTAssertEqual(layout.movingDivider(at: [], index: 0, by: .nan), layout)
+        XCTAssertEqual(layout.movingDivider(at: [], index: 0, by: .infinity), layout)
+        XCTAssertEqual(layout.movingDivider(at: [], index: 0, by: -.infinity), layout)
+    }
+
+    func testStoredLayoutsAreValidatedHarder() {
+        let pane = { (id: String) in #"{"pane":"\#(id)"}"# }
+        let five = (1...5).map { pane("t\($0)") }.joined(separator: ",")
+        XCTAssertNil(SplitLayout(json: #"{"axis":"row","children":[\#(five)],"fractions":[0.2,0.2,0.2,0.2,0.2]}"#), "5 panes")
+        XCTAssertNil(SplitLayout(json: pane("")), "empty id")
+        XCTAssertNil(SplitLayout(json: pane(SplitLayout.placeholderID)), "placeholder")
+        XCTAssertNil(SplitLayout(json: #"{"pane":"a","axis":"row","children":[{"pane":"b"},{"pane":"c"}],"fractions":[0.5,0.5]}"#), "both kinds")
+        let nested = SplitLayout(json: #"{"axis":"row","children":[{"axis":"row","children":[{"pane":"a"},{"pane":"b"}],"fractions":[0.5,0.5]},{"pane":"c"}],"fractions":[0.5,0.5]}"#)
+        XCTAssertEqual(nested, .split(.row, [.pane("a"), .pane("b"), .pane("c")], [0.25, 0.25, 0.5]))
+    }
+
+    func testRowAndRepairDropDuplicatesAndCap() {
+        XCTAssertEqual(describe(SplitLayout.row(["a", "b", "a"])), "row(a b)")
+        XCTAssertEqual(SplitLayout.row(["a", "b", "c", "d", "e", "f"])?.paneCount, 4)
+        XCTAssertEqual(describe(SplitLayout.pane("x").repaired(keeping: ["a", "a"])), "a")
+    }
+
+    func testJSONIsStable() {
+        XCTAssertEqual(SplitLayout.split(.row, [.pane("a"), .pane("b")], [0.5, 0.5]).json,
+                       #"{"axis":"row","children":[{"pane":"a"},{"pane":"b"}],"fractions":[0.5,0.5]}"#)
+    }
 }
