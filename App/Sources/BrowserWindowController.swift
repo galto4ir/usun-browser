@@ -313,7 +313,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         // A smoke run never activates (it stays in the background).
         if !NSApp.isActive, !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
         let editing = mode == .editCurrent ? state.selected : nil
-        let model = CommandBarModel(session: session, editing: editing, commands: availableCommands())
+        let model = CommandBarModel(session: session, mode: editing == nil && mode == .editCurrent ? .newTab : mode,
+                                   editing: editing, commands: availableCommands())
         let bar = CommandBarController(model: model, parent: window)
         model.onChoose = { [weak self, weak model] item in
             guard let self, let model else { return }

@@ -157,6 +157,12 @@ final class WindowState: ObservableObject {
         selectedSink = model.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        if let split = list.split(containing: id) {
+            list.setSplitFocus(id: split.id, tabID: id)
+            for other in split.layout.tabIDs where other != id {
+                models[other]?.load(in: profile)
+            }
+        }
         onSelectionChange?(model)
         scheduleSave()
     }
@@ -420,6 +426,102 @@ final class WindowState: ObservableObject {
         models[id]?.update { $0.customTitle = trimmed.isEmpty ? nil : trimmed }
     }
 
+    // MARK: Split view
+
+    /// An empty pane waiting for the command bar's pick (⌘D, ⇧⌘D): beside `besideTabID`.
+    struct PendingPane: Equatable {
+        let besideTabID: String
+        let edge: SplitEdge
+    }
+
+    @Published private(set) var pendingPane: PendingPane?
+
+    /// The panes to show: the selected tab's split, or the selected tab alone, plus the
+    /// pending pane (`SplitLayout.placeholderID`). Nil when no tab is selected.
+    var shownLayout: SplitLayout? {
+        guard let id = selectedID else { return nil }
+        let layout = list.split(containing: id)?.layout ?? .pane(id)
+        guard let pendingPane else { return layout }
+        return layout.inserting(SplitLayout.placeholderID, beside: pendingPane.besideTabID, edge: pendingPane.edge) ?? layout
+    }
+
+    /// Whether the selected tab can be split: not a favorite, fewer than 4 panes, no pane
+    /// already waiting.
+    var canSplitSelected: Bool {
+        guard !isShuttingDown, pendingPane == nil, let id = selectedID,
+              let tab = list.tab(id: id), tab.section != .favorite else { return false }
+        return (list.split(containing: id)?.layout.paneCount ?? 1) < SplitLayout.maxPanes
+    }
+
+    /// ⌘D (`.right`) or ⇧⌘D (`.bottom`): an empty pane beside the selected tab, and the
+    /// command bar to fill it.
+    func beginSplit(_ edge: SplitEdge) {
+        guard canSplitSelected, let id = selectedID else { return }
+        pendingPane = PendingPane(besideTabID: id, edge: edge)
+        requestCommandBar(.pickForPane)
+    }
+
+    /// Esc, or the bar closed without a pick: the empty pane goes.
+    func cancelPendingPane() {
+        pendingPane = nil
+    }
+
+    /// An open tab of this profile picked for the empty pane: it moves there, focused.
+    func fillPendingPane(withTab tabID: String) {
+        guard let pending = pendingPane else { return }
+        pendingPane = nil
+        guard models[tabID] != nil, list.insert(tabID, beside: pending.besideTabID, edge: pending.edge) else { return }
+        select(tabID)
+        scheduleSave()
+    }
+
+    /// Anything else picked for the empty pane: a new tab with `url` there, focused.
+    func fillPendingPane(withURL url: URL) {
+        guard let pending = pendingPane else { return }
+        pendingPane = nil
+        guard let model = newTab(url: url, after: pending.besideTabID, select: false) else { return }
+        list.insert(model.id, beside: pending.besideTabID, edge: pending.edge)
+        select(model.id)
+        scheduleSave()
+    }
+
+    /// A sidebar tab dropped on a pane's edge.
+    func dropTab(_ tabID: String, beside paneID: String, edge: SplitEdge) {
+        guard !isShuttingDown, list.insert(tabID, beside: paneID, edge: edge) else { return }
+        select(tabID)
+        scheduleSave()
+    }
+
+    /// ⌥⌘← / ⌥⌘→: the previous or next pane in reading order.
+    func focusPane(offset: Int) {
+        guard let id = selectedID, let next = list.split(containing: id)?.layout.neighbor(of: id, offset: offset) else { return }
+        select(next)
+    }
+
+    func removeFromSplit(_ tabID: String) {
+        list.removeFromSplit(tabID)
+        scheduleSave()
+    }
+
+    /// "Separate Tabs": the split's tabs become separate rows; the focused one stays selected.
+    func separateTabs(_ splitID: String) {
+        list.dissolveSplit(id: splitID)
+        scheduleSave()
+    }
+
+    /// "Close Split": closes each of its tabs (⇧⌘T reopens them one at a time).
+    func closeSplit(_ splitID: String) {
+        for tab in list.tabs(inSplit: splitID) {
+            closeTab(tab.id)
+        }
+    }
+
+    /// A divider was dragged or double-clicked.
+    func resizeSplit(_ splitID: String, to layout: SplitLayout) {
+        list.setSplitLayout(id: splitID, layout)
+        scheduleSave()
+    }
+
     // MARK: History and bookmarks
 
     /// Whether the tab's page is bookmarked in this profile.
@@ -485,6 +587,7 @@ final class WindowState: ObservableObject {
     /// and the browsers closing now must not empty the saved tabs.
     func shutDown() {
         saveNow()
+        pendingPane = nil
         isShuttingDown = true
         archiveTimer?.invalidate()
         archiveTimer = nil
@@ -495,6 +598,7 @@ final class WindowState: ObservableObject {
     func discard() {
         saveWork?.cancel()
         saveWork = nil
+        pendingPane = nil
         isShuttingDown = true
         archiveTimer?.invalidate()
         archiveTimer = nil

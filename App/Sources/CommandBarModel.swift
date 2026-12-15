@@ -6,6 +6,8 @@ import UsunCore
 enum CommandBarMode {
     case newTab
     case editCurrent
+    /// Picks what an empty split pane shows (⌘D, ⇧⌘D).
+    case pickForPane
 }
 
 /// Ids of the commands the command bar offers (spec §6.4; splits come with split view).
@@ -17,6 +19,9 @@ enum CommandBarCommandID {
     static let bookmark = "bookmark"
     static let clearHistory = "clear-history"
     static let siteBlocking = "site-blocking"
+    static let splitRight = "split-right"
+    static let splitDown = "split-down"
+    static let separateTabs = "separate-tabs"
 }
 
 /// How one result row looks.
@@ -61,10 +66,10 @@ final class CommandBarModel: ObservableObject {
     private let commands: [CommandBarCommand]
 
     /// `editing` is the selected tab for ⌘L, nil for ⌘T.
-    init(session: WindowSession, editing: TabViewModel?, commands: [CommandBarCommand]) {
+    init(session: WindowSession, mode: CommandBarMode, editing: TabViewModel?, commands: [CommandBarCommand]) {
         self.session = session
         self.commands = commands
-        mode = editing == nil ? .newTab : .editCurrent
+        self.mode = mode
         editedTabID = editing?.id
         let url = editing?.url ?? ""
         query = url == "about:blank" ? "" : url
