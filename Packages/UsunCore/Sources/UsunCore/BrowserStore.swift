@@ -501,7 +501,8 @@ public final class BrowserStore {
             if layout == nil {
                 NSLog("Usun: a split's layout could not be read; it was rebuilt from its tabs")
                 let ids = try database.query(
-                    "SELECT id FROM tabs WHERE split_id = ? ORDER BY position, id", [.text(id)]
+                    "SELECT id FROM tabs WHERE split_id = ? AND profile_id = ? AND section != 'archived' ORDER BY position, id",
+                    [.text(id), .text(profileID)]
                 ).compactMap { $0.text("id") }
                 layout = SplitLayout.row(Array(ids.prefix(SplitLayout.maxPanes)))
             }
@@ -567,7 +568,8 @@ public final class BrowserStore {
     /// are kept. `folders` must all be this profile's, with parents among them, and only
     /// pinned tabs may have a folder, one of `folders` (a precondition: see `folderProblem`).
     /// Throws, changing nothing, if a tab's id is already used by an archived tab or by
-    /// another profile's tab, or a folder's id by another profile's folder.
+    /// another profile's tab, or a folder's id by another profile's folder. It also removes
+    /// the profile's splits, so `tabs` must have no `splitID`.
     public func replaceOpenTabs(profileID: String, with tabs: [TabRecord], folders: [FolderRecord]) throws {
         try replaceOpenTabs(profileID: profileID, with: tabs, folders: folders, splits: [])
     }

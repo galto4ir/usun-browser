@@ -108,6 +108,7 @@ final class SchemaV5Tests: XCTestCase {
         // A new snapshot without the split removes it and its tabs' links.
         try store.replaceOpenTabs(profileID: "personal", with: [tab("a"), tab("b", .today, 1)], folders: [], splits: [])
         XCTAssertEqual(try store.splits(profileID: "personal"), [])
+        XCTAssertTrue(try store.openTabs(profileID: "personal").allSatisfy { $0.splitID == nil })
     }
 
     func testArchivingTakesATabOutOfItsSplit() throws {
@@ -128,6 +129,18 @@ final class SchemaV5Tests: XCTestCase {
         let split = SplitRecord(id: "s1", profileID: "personal", layout: .split(.row, [.pane("a"), .pane("b")], [0.5, 0.5]))
         try store.replaceOpenTabs(profileID: "personal", with: [tab("b", .today, 1, split: "s1"), tab("a", .today, 0, split: "s1")],
                                   folders: [], splits: [split])
+        try store.database.query("UPDATE splits SET layout = 'garbage'")
+        XCTAssertEqual(try store.splits(profileID: "personal").first?.layout, SplitLayout.row(["a", "b"]))
+    }
+
+    func testARebuiltLayoutOnlyTakesTheProfilesOpenTabs() throws {
+        let store = try store()
+        let split = SplitRecord(id: "s1", profileID: "personal", layout: .split(.row, [.pane("a"), .pane("b")], [0.5, 0.5]))
+        try store.replaceOpenTabs(profileID: "personal", with: [tab("a", split: "s1"), tab("b", .today, 1, split: "s1")],
+                                  folders: [], splits: [split])
+        try store.archive([tab("z")], keepingOpen: [tab("a", split: "s1"), tab("b", .today, 1, split: "s1")],
+                          folders: [], splits: [split], profileID: "personal")
+        try store.database.query("UPDATE tabs SET split_id = 's1' WHERE id = 'z'")
         try store.database.query("UPDATE splits SET layout = 'garbage'")
         XCTAssertEqual(try store.splits(profileID: "personal").first?.layout, SplitLayout.row(["a", "b"]))
     }
