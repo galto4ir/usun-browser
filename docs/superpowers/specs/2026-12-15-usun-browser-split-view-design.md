@@ -19,6 +19,8 @@ Two to four tabs of one Profile, shown together in the content area and saved ac
 
 ## 3. Data (UsunCore)
 
+> **Refinement (2026-12-15).** Planning (see the plan's "Spec refinement") changed where splits live in the code and how they are saved, not how they behave. A split is **one sidebar row led by its lead tab**, which sits in Pinned, Today or a folder like any tab; the split's other tabs are **members** that share the lead's section, folder and position. There is no `.split` list item or tree node, and no per-operation store calls: `TabList` does the split operations, and the app saves the whole snapshot (tabs, folders and splits) as before. Damaged splits are repaired in memory at load and written by the next save. §3.3–3.6 below describe what was built.
+
 ### 3.1 `SplitLayout`
 
 A pure value tree:
@@ -53,38 +55,38 @@ Rules (all unit-tested):
 
 ### 3.3 Invariants
 
-- Every tab of a split has the same `profileID`, `section` and `folderID`. In that section or folder, the tabs sit at consecutive positions in layout reading order.
-- A split has at least 2 tabs. The store deletes a split that would drop below 2, and clears its last tab's `split_id`.
-- A tab in `favorite` or `archived` never has a `split_id`.
+- Every tab of a split has the same `profileID`, `section`, `folderID` and `position`: those of the split's lead, the tab that is its row (in Pinned, a folder or Today). The other tabs (members) take the lead's values whenever the list changes. Their order is the layout's reading order, which the layout JSON keeps; the snapshot also writes a split's tabs in reading order, so on load the first in reading order leads.
+- A split has 2–4 tabs. A split that would drop below 2 ends, and its last tab's `splitID` is cleared.
+- A tab in `favorite` or `archived` never has a `splitID`.
+- `BrowserStore.splitProblem` checks a snapshot before it is saved: split ids unique, every split the Profile's with at least 2 of the saved tabs in it, and every tab's split one of the saved splits, never on a favorite. A snapshot that breaks these is a bug (precondition failure).
 
 ### 3.4 Loading and repair
 
 When a Profile's tabs are loaded:
-- If a split's layout can't be decoded, or it disagrees with the tabs that point at the split, it is rebuilt from those tabs. A missing tab is dropped from the layout. A tab that points at the split but isn't in the layout is added. If the layout can't be decoded at all, the tabs become one `row`, in position order.
-- Then the invariants in 3.3 are re-established: positions are made consecutive, and section and folder are taken from the first tab.
-- Splits with fewer than 2 tabs are deleted.
-- Repairs are written back in one transaction.
+- `BrowserStore.splits(profileID:)`: if a split's layout can't be decoded, it becomes one `row` of the open tabs that point at the split, in position order, at most 4 (logged).
+- `TabList.init` repairs the rest in memory: a tab pointing at a split that isn't there, or a favorite, loses its `splitID`. The layout keeps only tabs that point at the split (`SplitLayout.repaired(keeping:)`), and tabs pointing at the split but missing from the layout are added; any left out lose their `splitID`. A split left with fewer than 2 tabs ends. A focus on a tab not in the layout moves to the first pane. The first tab (Pinned before Today, then by position, then saved order) leads; the members take its section, folder and position.
+- Nothing is written at load: the repaired list is written by the next save of the snapshot.
 
 ### 3.5 `TabList`
 
-- `TabListItem` gains `.split(id)`, and `PinnedNode` gains `.split(SplitRecord, tabs:)`.
-- Today and Pinned yield one split item in place of the run of its tabs.
-- ⌘1–9, `neighbor`, `selectionAfterRemoving` and moving by drag treat a split as one item. Moving a split moves all its tabs, in order.
-- `split(containing tabID:)` is provided.
+- `TabListItem` and `PinnedNode` are unchanged: a split is its lead's `.tab` item. `TabList.splits` holds the `SplitRecord`s; `slots` lists the rows (a split is its lead) and `all` every tab, a split's in reading order at its row.
+- `split(id:)`, `split(containing:)`, `tabs(inSplit:)` and `rowID(of:)` (a member's row is its lead's) are provided.
+- ⌘1–9 and `neighbor` treat a split as one row and give its focused tab. `selectionAfterRemoving` gives, for a tab in a split, the next pane (else the previous). Moves given a member's id move its split's row, with all its tabs.
 
-### 3.6 Store operations (`BrowserStore`)
+### 3.6 Split operations (`TabList`) and saving
+
+The operations are `TabList` methods; the store has none.
 
 | Operation | What it does |
 |---|---|
-| `createSplit(anchor:, newTab:, axis:)` | Makes a 2-pane split. |
-| `addToSplit(splitID:, pane:, axis:, tab:)` | Adds a tab. An existing tab leaves its old split first, and is moved next to the split's tabs. |
-| `removeFromSplit(tabID:)` | The tab goes right after the split as a normal tab. |
-| `dissolveSplit(id:)` | All its tabs become normal tabs, in place. |
-| `updateSplitLayout(id:, layout:)` | Saves divider positions. |
-| `setSplitFocus(id:, tabID:)` | Saves the focused pane. |
-| Closing or archiving a tab | Removes it from its split first. |
+| `insert(_:beside:edge:)` | Puts a tab beside a pane on an edge. A pane on its own becomes a 2-pane split; the tab leaves its row (or its old split) and gets the focus. False, changing nothing, for favorites, unknown ids, a tab already in that split or a full split. |
+| `removeFromSplit(_:)` | The tab gets a row of its own right after the split's (a lead hands the row to the next tab). A split left with one tab ends. |
+| `dissolveSplit(id:)` | All its tabs become rows of their own, in reading order, where the split's row was. |
+| `setSplitLayout(id:_:)` | Divider positions: the same tabs in new places or shares (anything else is ignored). |
+| `setSplitFocus(id:tabID:)` | The focused pane. |
+| `remove(id:)` (closing or archiving a tab) | Takes it out of its split first. |
 
-Every operation keeps the invariants in 3.3 and runs in one transaction.
+Every operation keeps the invariants in 3.3. The app saves as for any tab change: the whole snapshot, `BrowserStore.replaceOpenTabs(profileID:with:folders:splits:)` (and `archive(_:keepingOpen:folders:splits:profileID:)` when archiving), in one transaction, 1 s after the last change.
 
 ### 3.7 Archiving
 
@@ -104,10 +106,10 @@ A Today split is archived when the latest `lastActive` among its tabs is more th
   - Dropping onto a single, unsplit tab makes a split.
 
 ### 4.2 Inside a split
-- A click in a pane focuses it (`setSplitFocus`). ⌥⌘← / ⌥⌘→ move focus in reading order.
+- A click in a pane focuses it (`TabList.setSplitFocus`, saved with the next save). ⌥⌘← / ⌥⌘→ move focus in reading order.
 - `WindowState.selected` is the focused tab. The address pill, ⌘L, ⌘R, back and forward, zoom, find, View Source, bookmarks and DevTools all act on it.
 - With 2 or more panes, the focused pane gets a 1.5 pt Astral Blue (`#00C2FF`) ring inside its rounded card. Each pane is its own rounded card, with `Theme.contentInset` between cards.
-- Dividers are the gaps between cards. Dragging one resizes its two sides (15% minimum, saved about 300 ms after the drag ends), and double-clicking one equalizes that split. The pointer is the resize cursor over a divider.
+- Dividers are the gaps between cards. Dragging one resizes its two sides (15% minimum, saved with the normal 1 s save delay after the drag ends), and double-clicking one equalizes that split. The pointer is the resize cursor over a divider.
 - Each pane has its own docked DevTools and its own crash panel.
 - Picking a tab that is in a split (in the sidebar or the command bar) shows the split and focuses that tab.
 
@@ -119,7 +121,7 @@ A Today split is archived when the latest `lastActive` among its tabs is more th
 
 ### 4.4 Sidebar
 - The split row is 32 pt high, with up to 4 equal cells. Each cell has a 16 pt site icon and a truncated title, in reading order.
-- When the split is selected, the row has the selection pill, and the focused cell is drawn as a pill inside it in the selected text colour.
+- When the split is selected, the row has the selection pill, and the focused cell has the selection fill, as an inner pill.
 - Clicking a cell selects the split and focuses that pane.
 - The row can be dragged like a tab: within Pinned and Today, and into folders.
 - Menus:
@@ -138,7 +140,7 @@ A Today split is archived when the latest `lastActive` among its tabs is more th
 ## 5. App structure
 
 - `SplitContentView` replaces the window's single `TabContentView`. Given a `SplitLayout`, the tabs' views and the focused id, it lays out one `TabContentView` per pane (each with its DevTools and crash panel) and the dividers, and handles divider drags and drop bands. Frames are computed by a small pure function (`SplitFrames.compute(layout:bounds:gap:)`), which is unit-tested in UsunCore.
-- `WindowState` gains split operations that call the store and update the `TabList`, along with `focusedPaneID` and the placeholder pane.
+- `WindowState` gains split operations that update the `TabList` and save the snapshot, along with the placeholder pane (`pendingPane`).
 - `BrowserWindowController.show` lays out the split containing the selected tab, or a single pane. Its menu items and validation are extended.
 - `SidebarView` gets a `SplitRow`.
 - The command bar gets the "pick for pane" mode and the commands Split right, Split down and Separate Tabs.
@@ -147,9 +149,10 @@ A Today split is archived when the latest `lastActive` among its tabs is more th
 - **Unit tests (UsunCore):**
   - `SplitLayout`: split, joining a sibling versus nesting, the 4-pane limit, remove and collapse, fractions clamping and equalize, reading order, neighbours, and JSON round trip and validation;
   - `SplitFrames`;
-  - `TabList` split items, shortcuts, neighbours and moves;
-  - the store operations and invariants;
-  - repair;
+  - `TabList` split rows (leads and members), shortcuts, neighbours and moves;
+  - the `TabList` split operations (`insert`, `removeFromSplit`, `dissolveSplit`, `setSplitLayout`, `setSplitFocus`) and the invariants;
+  - saving and reading the snapshot with splits, and `BrowserStore.splitProblem`;
+  - repair: an unreadable layout in the store, and `TabList.init`'s repair of damaged splits;
   - archiving;
   - the v4→v5 migration on a v4 file with data in every table.
 - **Smoke run `split-view`:** open a page, ⌘D, pick an address, and both panes load. Relaunch, and the split comes back with its layout and focus. Then ⌘W, and the split ends with one normal tab left.
