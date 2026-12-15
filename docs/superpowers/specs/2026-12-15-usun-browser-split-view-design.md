@@ -99,7 +99,7 @@ A Today split is archived when the latest `lastActive` among its tabs is more th
   - anything else (an address, a search, history, a bookmark, a favorite, another Profile's tab or an archived tab) opens a new tab with that address in the pane. A favorite stays a favorite.
   - **Esc**, or closing the bar, removes the placeholder. A split that was only being created is not made.
 - Greyed out when the focused tab is a favorite, when the split has 4 panes, or when no tab is shown.
-- **Drag to the edge:** dragging a tab of this Profile from the sidebar over the content area shows a highlighted band on the left, right, top or bottom quarter of the pane under the pointer. Dropping puts the tab on that side, as a sibling if the axis matches and nested otherwise.
+- **Drag to the edge:** dragging a tab of this Profile from the sidebar over the content area shows, when the pointer is within the outer quarter of the pane under it, a highlighted band over the half of that pane on the nearest side (left, right, top or bottom). A split's row drags only within the sidebar; it never offers these bands. Dropping puts the tab on that side, as a sibling if the axis matches and nested otherwise.
   - Not offered when the split already has 4 panes, for favorites, or for the tab being dragged onto its own pane.
   - Dropping onto a single, unsplit tab makes a split.
 

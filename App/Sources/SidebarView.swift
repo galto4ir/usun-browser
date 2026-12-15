@@ -157,10 +157,10 @@ struct SidebarView: View {
                 selectionPill: reduceMotion ? nil : selectionPill
             )
             .padding(.leading, PinnedRow.indent(depth))
-            // A split drags as a whole: its lead's id.
+            // A split drags as a whole (its lead's id), and only within the sidebar: it
+            // never offers the panes' drop bands, which would pull one tab out of it.
             .onDrag {
-                TabDragTracker.shared.began(state: state)
-                return NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString)
+                NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString)
             }
             .onDrop(of: [.text], delegate: TabDropDelegate(state: state, target: .before(record.id)))
             .transition(rowTransition)

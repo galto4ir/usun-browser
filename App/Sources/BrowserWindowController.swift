@@ -85,7 +85,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         dropOverlay.canDrop = { [weak self] tabID, paneID in
             guard let self, tabID != paneID, let tab = self.state.list.tab(id: tabID), tab.section != .favorite,
                   self.state.list.tab(id: paneID)?.section != .favorite,
-                  tab.splitID == nil || tab.splitID != self.state.list.tab(id: paneID)?.splitID else { return false }
+                  tab.splitID == nil else { return false }
+            // Counted on the list, not the shown layout: with 3 panes and an empty pane
+            // waiting, the dropped tab takes the empty pane's place (selecting it cancels that).
             return (self.state.list.split(containing: paneID)?.layout.paneCount ?? 1) < SplitLayout.maxPanes
         }
         dropOverlay.onDrop = { [weak self] tabID, paneID, edge in
