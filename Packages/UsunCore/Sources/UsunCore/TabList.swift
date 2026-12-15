@@ -30,7 +30,9 @@ public enum PinnedNode: Equatable, Sendable, Identifiable {
 /// A split (2–4 tabs shown together) is one row: its **lead** tab is in Pinned or Today
 /// like any tab, and its other tabs (`members`) are kept aside with the lead's section,
 /// folder and position. `slots` are the rows; `all` lists every tab, a split's in reading
-/// order. Operations given a member's id act on its split's row.
+/// order. Operations given a member's id act on its split's row. Which tab leads may
+/// change across a reload (after loading, the first in reading order leads), so row ids
+/// are not stable across launches.
 public struct TabList: Equatable, Sendable {
     public private(set) var favorites: [TabRecord] = []
     /// Every pinned tab, depth-first (a folder's tabs follow the folder's place, closed
@@ -393,7 +395,11 @@ public struct TabList: Equatable, Sendable {
         if let splitID = moving.splitID, splitID == pane.splitID { return false }
         let base = pane.splitID.flatMap { split(id: $0) }?.layout ?? .pane(paneID)
         guard let layout = base.inserting(tabID, beside: paneID, edge: edge) else { return false }
-        if let other = moving.splitID { takeOutOfSplit(tabID, splitID: other) }
+        if let other = moving.splitID {
+            takeOutOfSplit(tabID, splitID: other)
+            // Only a bug could keep it there; removing it would leave its split without a lead.
+            guard tab(id: tabID)?.splitID == nil else { return false }
+        }
         guard var record = removeRow(tabID) else { return false }
         let splitID: String
         if let existing = tab(id: paneID)?.splitID, let index = splits.firstIndex(where: { $0.id == existing }) {
@@ -433,10 +439,12 @@ public struct TabList: Equatable, Sendable {
         }
     }
 
-    /// Divider moves: the same tabs in new places or shares (anything else is ignored).
+    /// Divider moves: the same tabs in new places or shares (anything else, or a layout
+    /// that couldn't be loaded again from its JSON, is ignored).
     public mutating func setSplitLayout(id: String, _ layout: SplitLayout) {
         guard let index = splits.firstIndex(where: { $0.id == id }),
-              layout.tabIDs.sorted() == splits[index].layout.tabIDs.sorted() else { return }
+              layout.tabIDs.sorted() == splits[index].layout.tabIDs.sorted(),
+              SplitLayout(json: layout.json) != nil else { return }
         splits[index].layout = layout
     }
 

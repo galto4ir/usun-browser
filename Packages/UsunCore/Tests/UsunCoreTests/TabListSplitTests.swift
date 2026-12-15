@@ -238,4 +238,16 @@ final class TabListSplitTests: XCTestCase {
         XCTAssertNil(list.tab(id: "p0"))
         XCTAssertTrue(list.splits.isEmpty)
     }
+
+    func testLayoutsThatCouldNotBeLoadedAgainAreIgnored() {
+        var list = sample()
+        list.insert("b", beside: "a", edge: .right)
+        let id = list.split(containing: "a")!.id
+        let before = list.split(id: id)?.layout
+        list.setSplitLayout(id: id, .split(.row, [.pane("a"), .pane("b")], [-5, 9]))
+        XCTAssertEqual(list.split(id: id)?.layout, before, "negative share: ignored")
+        list.setSplitLayout(id: id, .split(.row, [.split(.column, [.pane("a")], [1]), .pane("b")], [0.5, 0.5]))
+        XCTAssertEqual(list.split(id: id)?.layout, before, "a split of one child: ignored")
+        assertConsistent(list)
+    }
 }
