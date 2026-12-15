@@ -417,7 +417,8 @@ final class SmokeRunner {
             problems.append("its theme is \(record.appearance) \(record.intensity) \(record.grain), not dark 0.6 0.4")
         }
         // The Arc profile's favorite in Favorites; Pinned with its folders; Today.
-        let list = TabList((try? store.openTabs(profileID: id)) ?? [], folders: (try? store.folders(profileID: id)) ?? [])
+        let list = TabList((try? store.openTabs(profileID: id)) ?? [], folders: (try? store.folders(profileID: id)) ?? [],
+                       splits: (try? store.splits(profileID: id)) ?? [])
         let tree = Self.describe(list.pinnedTree)
         let expectedTree = Self.importedTree
         if list.favorites.count != 1 || !(list.favorites.first?.url.hasSuffix("/smoke.html?favorite") ?? false)

@@ -56,6 +56,7 @@ final class WindowState: ObservableObject {
         favicons: FaviconCache? = nil,
         restoredTabs: [TabRecord] = [],
         restoredFolders: [FolderRecord] = [],
+        restoredSplits: [SplitRecord] = [],
         selectedID: String? = nil,
         now: @escaping () -> Date = Date.init
     ) {
@@ -66,7 +67,7 @@ final class WindowState: ObservableObject {
         self.bookmarks = bookmarks
         self.favicons = favicons
         self.now = now
-        let list = TabList(restoredTabs, folders: restoredFolders)
+        let list = TabList(restoredTabs, folders: restoredFolders, splits: restoredSplits)
         self.list = list
         initialSelection = selectedID.flatMap { list.contains(id: $0) ? $0 : nil } ?? list.all.first?.id
         for record in list.all {
@@ -285,7 +286,7 @@ final class WindowState: ObservableObject {
 
     /// "Add to Favorites", or a tab dropped on the grid: the tab goes to the end of Favorites.
     func addToFavorites(_ id: String) {
-        guard let tab = list.tab(id: id), tab.section != .favorite else { return }
+        guard let tab = list.tab(id: id), tab.section != .favorite, tab.splitID == nil else { return }
         list.move(id: id, to: .favorite, index: list.favorites.count)
         scheduleSave()
     }
@@ -350,7 +351,7 @@ final class WindowState: ObservableObject {
     /// reopens them one by one).
     func deleteFolder(_ id: String) {
         guard !isShuttingDown, list.folder(id: id) != nil else { return }
-        let records = list.pinned
+        let records = list.all
         let tabIDs = list.removeFolder(id: id)
         if let renaming = renamingFolderID, list.folder(id: renaming) == nil { renamingFolderID = nil }
         let removed = records.filter { tabIDs.contains($0.id) }
@@ -472,7 +473,8 @@ final class WindowState: ObservableObject {
         saveWork = nil
         guard let store, !isShuttingDown else { return }
         do {
-            try store.replaceOpenTabs(profileID: profileRecord.id, with: list.all, folders: list.folders)
+            try store.replaceOpenTabs(profileID: profileRecord.id, with: list.all, folders: list.folders,
+                                        splits: list.splits)
             try store.setSetting(SettingKey.selectedTab(profileID: profileRecord.id), to: selectedID)
         } catch {
             NSLog("Usun: could not save tabs: %@", "\(error)")
@@ -527,7 +529,9 @@ final class WindowState: ObservableObject {
     /// them one by one.
     func clearToday() {
         guard !isShuttingDown else { return }
-        archive(list.today.map(\.id))
+        archive(list.today.flatMap { row in
+            row.splitID.map { list.tabs(inSplit: $0).map(\.id) } ?? [row.id]
+        })
     }
 
     /// Moves `ids` to the archive (see archiveIdleTabs) and force-closes their browsers.
@@ -538,7 +542,7 @@ final class WindowState: ObservableObject {
         if let store {
             do {
                 // The folders too: ones made since the last save aren't in the store yet.
-                try store.archive(records, keepingOpen: remainingList.all, folders: remainingList.folders,
+                try store.archive(records, keepingOpen: remainingList.all, folders: remainingList.folders, splits: remainingList.splits,
                                   profileID: profileRecord.id)
             } catch {
                 NSLog("Usun: could not archive tabs: %@", "\(error)")

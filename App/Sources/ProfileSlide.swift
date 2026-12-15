@@ -97,7 +97,8 @@ final class ProfileSlide: ObservableObject {
         )
         let store = session.profiles.store
         if session.isSaved, let tabs = try? store.openTabs(profileID: id) {
-            let list = TabList(tabs, folders: (try? store.folders(profileID: id)) ?? [])
+            let list = TabList(tabs, folders: (try? store.folders(profileID: id)) ?? [],
+                           splits: (try? store.splits(profileID: id)) ?? [])
             snapshot.favorites = list.favorites
             snapshot.pinnedTree = list.pinnedTree
             snapshot.today = list.today

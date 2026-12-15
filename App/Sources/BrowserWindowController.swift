@@ -648,7 +648,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case #selector(usunReopenClosedTab(_:)):
             return state.canReopenClosedTab
         case #selector(usunNextTab(_:)), #selector(usunPreviousTab(_:)):
-            return state.list.all.count > 1
+            return state.list.slots.count > 1
         case #selector(usunSelectTabNumber(_:)):
             return state.list.tab(forShortcut: item.tag) != nil
         case #selector(usunToggleSidebar(_:)):

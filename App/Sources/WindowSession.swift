@@ -161,12 +161,14 @@ final class WindowSession: ObservableObject {
         do {
             let restored = try store.openTabs(profileID: profileID)
             let folders = try store.folders(profileID: profileID)
+            let splits = try store.splits(profileID: profileID)
             // Only a preference: a failed read just selects the first tab.
             let selected = (try? store.setting(SettingKey.selectedTab(profileID: profileID))) ?? nil
             return WindowState(
                 profileRecord: record, profile: context, store: store,
                 history: profiles.store.history, bookmarks: profiles.store.bookmarks,
-                favicons: profiles.favicons, restoredTabs: restored, restoredFolders: folders, selectedID: selected
+                favicons: profiles.favicons, restoredTabs: restored, restoredFolders: folders, restoredSplits: splits,
+                selectedID: selected
             )
         } catch {
             // Never overwrite a session we couldn't read: this profile's tabs aren't saved now.
