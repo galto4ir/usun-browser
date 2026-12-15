@@ -1,0 +1,246 @@
+import Foundation
+
+/// How a split lays out its children: `row` side by side (left to right), `column`
+/// stacked (top to bottom).
+public enum SplitAxis: String, Sendable, Codable {
+    case row
+    case column
+}
+
+/// Where a new pane goes beside an existing one.
+public enum SplitEdge: Sendable, Equatable {
+    case left, right, top, bottom
+
+    public var axis: SplitAxis { self == .left || self == .right ? .row : .column }
+    /// Left and top put the new pane first.
+    var isBefore: Bool { self == .left || self == .top }
+}
+
+/// The panes of a split view (spec 2026-12-15 §3.1): a tab, or a row or column of
+/// children with their shares (`fractions`, positive, summing to 1). Panes are tab ids.
+public indirect enum SplitLayout: Equatable, Sendable {
+    case pane(String)
+    case split(SplitAxis, [SplitLayout], [Double])
+
+    public static let maxPanes = 4
+    /// The smallest share a child gets (less when its split has more than 6 children,
+    /// which 4 panes never make).
+    public static let minFraction = 0.15
+    /// The pane id of the empty pane waiting for the command bar (never saved).
+    public static let placeholderID = "usun-placeholder-pane"
+
+    /// The tabs in reading order: depth first, left to right, top to bottom.
+    public var tabIDs: [String] {
+        switch self {
+        case .pane(let id): return [id]
+        case .split(_, let children, _): return children.flatMap(\.tabIDs)
+        }
+    }
+
+    public var paneCount: Int { tabIDs.count }
+
+    public func contains(_ tabID: String) -> Bool { tabIDs.contains(tabID) }
+
+    /// `tabIDs` side by side with equal shares (one tab: just its pane; none: nil).
+    public static func row(_ tabIDs: [String]) -> SplitLayout? {
+        guard let first = tabIDs.first else { return nil }
+        guard tabIDs.count > 1 else { return .pane(first) }
+        return .split(.row, tabIDs.map { .pane($0) }, Array(repeating: 1 / Double(tabIDs.count), count: tabIDs.count))
+    }
+
+    // MARK: Changing
+
+    /// The layout with `tabID` beside pane `paneID` on `edge`. In a parent of the same
+    /// axis it joins as a sibling and the pane's share is halved between them; otherwise
+    /// the pane becomes a split of two halves. Nil for a full layout, an unknown pane or a
+    /// tab already in it.
+    public func inserting(_ tabID: String, beside paneID: String, edge: SplitEdge) -> SplitLayout? {
+        guard paneCount < Self.maxPanes, contains(paneID), !contains(tabID) else { return nil }
+        return inserted(tabID, beside: paneID, edge: edge)
+    }
+
+    private func inserted(_ tabID: String, beside paneID: String, edge: SplitEdge) -> SplitLayout {
+        switch self {
+        case .pane(let id):
+            let pair: [SplitLayout] = edge.isBefore ? [.pane(tabID), .pane(id)] : [.pane(id), .pane(tabID)]
+            return .split(edge.axis, pair, [0.5, 0.5])
+        case .split(let axis, var children, var fractions):
+            guard let index = children.firstIndex(where: { $0.contains(paneID) }) else { return self }
+            if children[index] == .pane(paneID), axis == edge.axis {
+                let half = fractions[index] / 2
+                fractions[index] = half
+                let at = edge.isBefore ? index : index + 1
+                children.insert(.pane(tabID), at: at)
+                fractions.insert(half, at: at)
+                return .split(axis, children, Self.clamped(fractions))
+            }
+            children[index] = children[index].inserted(tabID, beside: paneID, edge: edge)
+            return .split(axis, children, fractions)
+        }
+    }
+
+    /// The layout without `tabID`: its share goes to its siblings in proportion, a split
+    /// left with one child becomes that child, and a child split of the same axis as its
+    /// parent is merged into it. Nil when nothing is left; unchanged if it isn't there.
+    public func removing(_ tabID: String) -> SplitLayout? {
+        switch self {
+        case .pane(let id):
+            return id == tabID ? nil : self
+        case .split(let axis, let children, let fractions):
+            guard contains(tabID) else { return self }
+            var kept: [(SplitLayout, Double)] = []
+            for (child, share) in zip(children, fractions) {
+                if let child = child.removing(tabID) { kept.append((child, share)) }
+            }
+            if kept.isEmpty { return nil }
+            if kept.count == 1 { return kept[0].0 }
+            return Self.flattened(axis, kept)
+        }
+    }
+
+    /// A child split of the same axis is spliced into its parent, its shares scaled.
+    private static func flattened(_ axis: SplitAxis, _ items: [(SplitLayout, Double)]) -> SplitLayout {
+        var children: [SplitLayout] = []
+        var shares: [Double] = []
+        let total = items.reduce(0) { $0 + $1.1 }
+        for (child, share) in items {
+            let normalized = total > 0 ? share / total : 1 / Double(items.count)
+            if case .split(let childAxis, let grandchildren, let childShares) = child, childAxis == axis {
+                children += grandchildren
+                shares += childShares.map { $0 * normalized }
+            } else {
+                children.append(child)
+                shares.append(normalized)
+            }
+        }
+        return .split(axis, children, clamped(shares))
+    }
+
+    /// The child at `path` (indices from the root; [] is the root itself), or nil.
+    public func child(at path: [Int]) -> SplitLayout? {
+        guard let first = path.first else { return self }
+        guard case .split(_, let children, _) = self, children.indices.contains(first) else { return nil }
+        return children[first].child(at: Array(path.dropFirst()))
+    }
+
+    /// Moves the divider between children `index` and `index + 1` of the split at `path`
+    /// by `delta` (a share of that split's length). Both sides keep at least the minimum.
+    public func movingDivider(at path: [Int], index: Int, by delta: Double) -> SplitLayout {
+        changingSplit(at: path) { children, fractions in
+            guard index >= 0, index + 1 < fractions.count else { return }
+            let pair = fractions[index] + fractions[index + 1]
+            let least = Self.least(count: fractions.count)
+            let left = min(max(fractions[index] + delta, least), pair - least)
+            fractions[index] = left
+            fractions[index + 1] = pair - left
+        }
+    }
+
+    /// Gives every child of the split at `path` the same share (a double-click on a divider).
+    public func equalizing(at path: [Int]) -> SplitLayout {
+        changingSplit(at: path) { children, fractions in
+            fractions = Array(repeating: 1 / Double(children.count), count: children.count)
+        }
+    }
+
+    private func changingSplit(at path: [Int], _ change: (inout [SplitLayout], inout [Double]) -> Void) -> SplitLayout {
+        guard case .split(let axis, var children, var fractions) = self else { return self }
+        guard let first = path.first else {
+            change(&children, &fractions)
+            return .split(axis, children, fractions)
+        }
+        guard children.indices.contains(first) else { return self }
+        children[first] = children[first].changingSplit(at: Array(path.dropFirst()), change)
+        return .split(axis, children, fractions)
+    }
+
+    /// The tab `offset` places from `tabID` in reading order, or nil past either end.
+    public func neighbor(of tabID: String, offset: Int) -> String? {
+        let ids = tabIDs
+        guard let index = ids.firstIndex(of: tabID), ids.indices.contains(index + offset) else { return nil }
+        return ids[index + offset]
+    }
+
+    /// The layout with exactly the tabs of `ids` that fit: panes not in `ids` are removed,
+    /// and ids missing from it are added at the end (right of the last pane), up to
+    /// `maxPanes`. If none of its panes is kept, a row of the first `maxPanes` ids.
+    public func repaired(keeping ids: [String]) -> SplitLayout? {
+        let wanted = Set(ids)
+        var layout: SplitLayout? = self
+        for id in tabIDs where !wanted.contains(id) {
+            layout = layout?.removing(id)
+        }
+        guard var result = layout else { return Self.row(Array(ids.prefix(Self.maxPanes))) }
+        for id in ids where !result.contains(id) {
+            guard let last = result.tabIDs.last, let grown = result.inserting(id, beside: last, edge: .right) else { break }
+            result = grown
+        }
+        return result
+    }
+
+    // MARK: Shares
+
+    private static func least(count: Int) -> Double {
+        min(minFraction, 1 / Double(max(count, 1)))
+    }
+
+    /// Positive shares summing to 1, each at least `least(count:)`: small ones are raised,
+    /// and the others give up the difference in proportion to what they have above it.
+    static func clamped(_ shares: [Double]) -> [Double] {
+        guard !shares.isEmpty else { return shares }
+        let least = least(count: shares.count)
+        let positive = shares.map { max($0, 0) }
+        let total = positive.reduce(0, +)
+        var result = total > 0 ? positive.map { $0 / total } : Array(repeating: 1 / Double(shares.count), count: shares.count)
+        let deficit = result.reduce(0) { $0 + max(least - $1, 0) }
+        guard deficit > 0 else { return result }
+        let room = result.reduce(0) { $0 + max($1 - least, 0) }
+        result = result.map { $0 < least ? least : $0 - ($0 - least) / room * deficit }
+        return result
+    }
+
+    // MARK: JSON
+
+    /// `{"pane":"<id>"}` or `{"axis":"row","children":[…],"fractions":[…]}`.
+    public var json: String {
+        let data = (try? JSONEncoder().encode(Node(self))) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Nil unless `json` is a valid layout: every split has 2 or more children, one
+    /// positive share per child, and no tab appears twice.
+    public init?(json: String) {
+        guard let node = try? JSONDecoder().decode(Node.self, from: Data(json.utf8)),
+              let layout = node.layout else { return nil }
+        let ids = layout.tabIDs
+        guard Set(ids).count == ids.count else { return nil }
+        self = layout
+    }
+
+    private struct Node: Codable {
+        var pane: String?
+        var axis: SplitAxis?
+        var children: [Node]?
+        var fractions: [Double]?
+
+        init(_ layout: SplitLayout) {
+            switch layout {
+            case .pane(let id):
+                pane = id
+            case .split(let axis, let children, let fractions):
+                self.axis = axis
+                self.children = children.map(Node.init)
+                self.fractions = fractions
+            }
+        }
+
+        var layout: SplitLayout? {
+            if let pane { return .pane(pane) }
+            guard let axis, let children, let fractions, children.count >= 2, fractions.count == children.count,
+                  fractions.allSatisfy({ $0 > 0 && $0.isFinite }) else { return nil }
+            let layouts = children.compactMap(\.layout)
+            guard layouts.count == children.count else { return nil }
+            return .split(axis, layouts, SplitLayout.clamped(fractions))
+        }
+    }
+}
