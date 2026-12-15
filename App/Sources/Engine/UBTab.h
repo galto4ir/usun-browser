@@ -80,6 +80,9 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// Requests the ad and tracker blocker cancelled on this page, since the address last
 /// changed (a same-page history.pushState also resets it).
 @property(nonatomic, readonly) NSInteger blockedCount;
+/// The id of the renderer process the page runs in (0 before it has loaded, after a crash
+/// and once closed). Tabs of the same site may share one.
+@property(nonatomic, readonly) int rendererPID;
 
 /// loadURL, goBack and goForward also clear `isCrashed`: the page loads in a new renderer.
 - (void)loadURL:(NSString*)url;

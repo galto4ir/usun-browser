@@ -26,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// A user-initiated popup for an allowed URL (already filtered by UBTabClient).
 - (void)popupRequestedWithURL:(NSString*)url background:(BOOL)background;
 - (void)rendererTerminated;
+/// The page's main frame now runs in renderer process `pid` (sent by the renderer helper).
+- (void)rendererProcessChanged:(int)pid;
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
 - (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url;
 /// The page's context menu asked for View Source.

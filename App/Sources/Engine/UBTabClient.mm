@@ -1,4 +1,5 @@
 #import "UBTabClient.h"
+#import "../../Helper/UBRendererIPC.h"
 #import "UBStrings.h"
 #import "UBTab+Internal.h"
 
@@ -102,6 +103,21 @@ bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
   // asked for becomes a request for a new tab; anything else is just blocked.
   RequestNewTab(browser, target_url, target_disposition, user_gesture);
   return true;  // cancel the native popup
+}
+
+bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+                                           CefRefPtr<CefFrame> frame,
+                                           CefProcessId source_process,
+                                           CefRefPtr<CefProcessMessage> message) {
+  if (source_process != PID_RENDERER || !IsOwnBrowser(browser) || !frame || !frame->IsMain() ||
+      message->GetName() != UB_RENDERER_PID_MESSAGE) {
+    return false;
+  }
+  CefRefPtr<CefListValue> arguments = message->GetArgumentList();
+  if (arguments->GetSize() == 1 && arguments->GetType(0) == VTYPE_INT && arguments->GetInt(0) > 0) {
+    [tab_ rendererProcessChanged:arguments->GetInt(0)];
+  }
+  return true;
 }
 
 void UBTabClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {

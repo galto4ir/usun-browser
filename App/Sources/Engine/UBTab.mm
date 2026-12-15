@@ -476,6 +476,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 
 - (void)browserClosed {
   _browser = nullptr;
+  _rendererPID = 0;
   if (_devTools) {
     // DevTools of a closed page have nothing to show. One that was requested but never
     // created will not be now: stop waiting for it (it closes itself if it appears).
@@ -569,7 +570,12 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   }
 }
 
+- (void)rendererProcessChanged:(int)pid {
+  _rendererPID = pid;
+}
+
 - (void)rendererTerminated {
+  _rendererPID = 0;
   self.isCrashed = YES;
   self.isLoading = NO;
   id<UBTabDelegate> delegate = self.delegate;

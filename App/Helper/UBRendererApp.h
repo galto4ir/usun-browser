@@ -9,14 +9,22 @@
 /// gives the DevTools page what Chromium's own DevTools window would: the native
 /// `DevToolsHost` object and Chromium's devtools_compatibility.js, before the page's own
 /// scripts run. Every embedder call then goes to the browser process as a process
-/// message, where UBDevToolsClient answers it. Other browsers are left untouched.
-class UBRendererApp : public CefApp, public CefRenderProcessHandler {
+/// message, where UBDevToolsClient answers it.
+/// For every other browser it only tells the browser process, each time the main frame
+/// starts loading, which process the page runs in (for the tab's memory figure).
+class UBRendererApp : public CefApp, public CefRenderProcessHandler, public CefLoadHandler {
  public:
   UBRendererApp() = default;
   UBRendererApp(const UBRendererApp&) = delete;
   UBRendererApp& operator=(const UBRendererApp&) = delete;
 
   CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
+  CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+
+  // CefLoadHandler (in the renderer)
+  void OnLoadStart(CefRefPtr<CefBrowser> browser,
+                   CefRefPtr<CefFrame> frame,
+                   TransitionType transition_type) override;
 
   void OnBrowserCreated(CefRefPtr<CefBrowser> browser,
                         CefRefPtr<CefDictionaryValue> extra_info) override;

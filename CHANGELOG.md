@@ -4,6 +4,24 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Memory meter (2026-12-15)
+
+**Added**
+- A memory line at the bottom of the sidebar, above the Profile icons: how much memory the
+  whole browser uses and its share of the Mac's RAM, e.g. "1.4 GB · 9% of 16 GB", over a
+  thin bar of that share. It counts the app and every process under it (pages, GPU,
+  network and other helpers) as Activity Monitor's Memory column does, every 2 seconds,
+  and only while a window shows it. Hover it for a sentence with the same figures.
+- Hovering a tab's title shows the memory of the process its page runs in ("Memory:
+  420 MB"; tabs of the same site can share one), or "Not loaded: uses no memory".
+- The renderer helper tells the app which process a page runs in each time the page
+  starts loading (`usun.renderer.pid`).
+
+**Tests**
+- `MemoryUsage` (formatting, share, process tree): 6 unit tests.
+- The `page` smoke run checks that the tab knows its page's process, that the process is
+  one of the app's, and that the meter's total includes it.
+
 ### Faster Profile switching (2026-12-15)
 
 **Changed**
