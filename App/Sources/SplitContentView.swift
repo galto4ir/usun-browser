@@ -1,0 +1,205 @@
+import AppKit
+import Combine
+import SwiftUI
+import UsunCore
+
+/// One pane: an opaque rounded card with a tab's page and docked DevTools
+/// (`TabContentView`), its crash panel and, when focused among several panes, a ring.
+final class PaneView: NSView {
+    let tabID: String
+    private let content = TabContentView()
+    private let crash: NSHostingView<CrashedTabPanel>
+    private let ring = RingView()
+    private weak var model: TabViewModel?
+    private var sinks: [AnyCancellable] = []
+
+    init(tabID: String) {
+        self.tabID = tabID
+        crash = NSHostingView(rootView: CrashedTabPanel {})
+        super.init(frame: .zero)
+        crash.rootView = CrashedTabPanel { [weak self] in self?.model?.tab?.reload() }
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        layer?.masksToBounds = true
+        layer?.backgroundColor = Theme.nsBackground.cgColor
+        // Subview order: the page, then the crash panel and the ring above it.
+        for view in [content, crash, ring] as [NSView] {
+            view.frame = bounds
+            view.autoresizingMask = [.width, .height]
+            addSubview(view)
+        }
+        crash.isHidden = true
+        ring.isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Shows `model`'s page and follows its DevTools and crashes.
+    func bind(_ model: TabViewModel?) {
+        guard model !== self.model || sinks.isEmpty else { layOutTab(); return }
+        self.model = model
+        sinks = []
+        crash.isHidden = true
+        layOutTab()
+        guard let model else { return }
+        sinks.append(model.$devToolsRevision.dropFirst().sink { [weak self] _ in
+            // After the change is published (the tab has updated its state by then).
+            DispatchQueue.main.async { self?.layOutTab() }
+        })
+        sinks.append(model.$isCrashed.sink { [weak self] crashed in self?.crash.isHidden = !crashed })
+    }
+
+    /// Puts the tab's page (and docked DevTools) in the card. The page lives inside
+    /// `content`, so the crash panel and the ring, later siblings of `content`, stay above it.
+    func layOutTab() {
+        let tab = model?.tab
+        content.show(page: tab?.view, devTools: tab?.dockedDevToolsView,
+                     inspectedPageBounds: tab?.devToolsInspectedPageBounds ?? .zero)
+    }
+
+    var showsFocusRing = false {
+        didSet { ring.isHidden = !showsFocusRing }
+    }
+
+    /// Lets the page go: the next pane that shows the tab adds it to itself.
+    func release() {
+        sinks = []
+        model = nil
+        content.show(page: nil, devTools: nil, inspectedPageBounds: .zero)
+    }
+}
+
+/// The focused pane's Astral Blue ring, drawn above the page; clicks go through it.
+private final class RingView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        layer?.borderWidth = 1.5
+        layer?.borderColor = NSColor(srgbRed: 0, green: 0xC2 / 255.0, blue: 1, alpha: 1).cgColor
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// The empty pane of ⌘D/⇧⌘D, until the command bar picks what it shows.
+struct PlaceholderPane: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "rectangle.split.2x1")
+                .font(.system(size: 26))
+                .foregroundColor(Theme.muted)
+            Text("Pick a tab or type an address")
+                .font(Theme.ui(13))
+                .foregroundColor(Theme.muted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
+    }
+}
+
+/// The content area: the panes of `layout` (`SplitFrames`, top-left origin) and the gaps
+/// between them, which are the dividers (drag to resize, double-click to equalize).
+final class SplitContentView: NSView {
+    static let gap = Theme.contentInset
+
+    /// A divider drag ended, or a double-click equalized: the new layout.
+    var onResize: ((SplitLayout) -> Void)?
+
+    /// The shown layout (a property named `layout` would clash with NSView's `layout()`).
+    private(set) var splitLayout: SplitLayout?
+    private var focusedID: String?
+    private var panes: [String: NSView] = [:]
+    /// Where the panes and dividers are; nil with nothing shown.
+    private(set) var frames: SplitFrames?
+
+    override var isFlipped: Bool { true }
+    /// A divider under the transparent title bar is dragged, not the window.
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    /// Shows `layout` (nil: nothing), its panes bound to `model(id)`. A pane that stays in
+    /// the layout keeps its view, and so its page view stays where it is.
+    func show(layout: SplitLayout?, focusedID: String?, model: (String) -> TabViewModel?) {
+        splitLayout = layout
+        self.focusedID = focusedID
+        let ids = Set(layout?.tabIDs ?? [])
+        for (id, view) in panes where !ids.contains(id) {
+            (view as? PaneView)?.release()
+            view.removeFromSuperview()
+            panes[id] = nil
+        }
+        for id in layout?.tabIDs ?? [] {
+            if panes[id] == nil {
+                let view: NSView = id == SplitLayout.placeholderID
+                    ? NSHostingView(rootView: PlaceholderPane())
+                    : PaneView(tabID: id)
+                if id == SplitLayout.placeholderID {
+                    view.wantsLayer = true
+                    view.layer?.cornerRadius = 8
+                    view.layer?.masksToBounds = true
+                }
+                addSubview(view)
+                panes[id] = view
+            }
+            (panes[id] as? PaneView)?.bind(model(id))
+        }
+        let several = (layout?.paneCount ?? 0) > 1
+        for (id, view) in panes {
+            (view as? PaneView)?.showsFocusRing = several && id == focusedID
+        }
+        needsLayout = true
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func layout() {
+        super.layout()
+        guard let splitLayout else { frames = nil; return }
+        let frames = SplitFrames.compute(splitLayout, in: bounds, gap: Self.gap)
+        self.frames = frames
+        for pane in frames.panes {
+            panes[pane.tabID]?.frame = pane.rect
+        }
+        window?.invalidateCursorRects(for: self)
+    }
+
+    /// The pane under a point in window coordinates.
+    func pane(atWindowPoint point: NSPoint) -> String? {
+        frames?.pane(at: convert(point, from: nil))
+    }
+
+    func paneFrame(_ id: String) -> CGRect? {
+        frames?.panes.first { $0.tabID == id }?.rect
+    }
+
+    override func resetCursorRects() {
+        for divider in frames?.dividers ?? [] {
+            addCursorRect(divider.rect, cursor: divider.axis == .row ? .resizeLeftRight : .resizeUpDown)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let start = convert(event.locationInWindow, from: nil)
+        guard let layout = splitLayout, let divider = frames?.divider(at: start) else { return super.mouseDown(with: event) }
+        if event.clickCount == 2 {
+            onResize?(layout.equalizing(at: divider.path))
+            return
+        }
+        var current = layout
+        while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let point = convert(next.locationInWindow, from: nil)
+            let moved = divider.axis == .row ? point.x - start.x : point.y - start.y
+            current = layout.movingDivider(at: divider.path, index: divider.index,
+                                           by: divider.length > 0 ? Double(moved / divider.length) : 0)
+            splitLayout = current
+            needsLayout = true
+            layoutSubtreeIfNeeded()
+            if next.type == .leftMouseUp { break }
+        }
+        // A click without a move (also the first click of a double-click) changes nothing.
+        if current != layout { onResize?(current) }
+    }
+}

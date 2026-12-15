@@ -5,9 +5,10 @@ import UsunCore
 
 /// One browser window: a see-through frame in the shown profile's theme (vibrancy, colour
 /// and grain, as in Arc), the sidebar (tabs and profile icons) on the left and the
-/// selected tab's web view in an opaque rounded card on the right (or the "no tabs" /
-/// "page crashed" panels). It shows its session's current profile and rebinds on every
-/// switch; its appearance (light or dark controls and menus) follows that profile's theme.
+/// selected tab's panes on the right (its split, or the tab alone), each an opaque rounded
+/// card with its page (or the "no tabs" panel). It shows its session's current profile and
+/// rebinds on every switch; its appearance (light or dark controls and menus) follows that
+/// profile's theme.
 final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     let session: WindowSession
     /// How the sidebar moves between profiles (swipe, click, shortcuts).
@@ -24,22 +25,21 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private static let autosaveName = "UsunBrowserWindow"
     private let webContainer = NSView()
-    /// The selected tab's page, with its DevTools when they are docked.
-    private let tabContent = TabContentView()
+    /// The selected tab's panes (its split, or the tab alone), each a card with its page.
+    private let splitContent = SplitContentView()
     private let emptyPanel: NSHostingView<EmptyTabsPanel>
-    private let crashPanel: NSHostingView<CrashedTabPanel>
     private let revealEdge = EdgeHoverView()
     private let sidebarHover = HoverTracker()
     private var sidebarHost: NSView?
     private var sidebarWidth: NSLayoutConstraint?
     private var webLeading: NSLayoutConstraint?
-    private var crashSink: AnyCancellable?
     private var titleSink: AnyCancellable?
-    private var devToolsSink: AnyCancellable?
+    private var layoutSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
     private var profilesSink: AnyCancellable?
     private weak var boundState: WindowState?
     private var swipeMonitor: Any?
+    private var clickMonitor: Any?
     private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
     private(set) var commandBar: CommandBarController?
@@ -52,9 +52,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         profileMenu = ProfileMenuModel(session: session)
         emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak session] in
             session?.current.requestCommandBar(.newTab)
-        })
-        crashPanel = NSHostingView(rootView: CrashedTabPanel { [weak session] in
-            session?.current.selected?.tab?.reload()
         })
 
         let window = NSWindow(
@@ -75,6 +72,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         super.init(window: window)
         window.delegate = self
         window.contentView = makeContent()
+        splitContent.onResize = { [weak self] layout in
+            guard let self, let id = self.state.selectedID, let split = self.state.list.split(containing: id) else { return }
+            self.state.resizeSplit(split.id, to: layout)
+            // A layout the list refused (one with the empty pane in it) springs back.
+            self.layOutPanes()
+        }
 
         if session.isSaved {
             // The main window remembers its size and place.
@@ -100,6 +103,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         swipe.onCancelled = { [weak self] in self?.slide.swipeCancelled() }
         swipeMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             self?.swipe.handle(event) ?? event
+        }
+        // A click in a pane focuses it. Pages take mouse events themselves, so this
+        // watches the click on its way and lets it through to the page.
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self, event.window === self.window, self.isOverPanes(event),
+                  let id = self.splitContent.pane(atWindowPoint: event.locationInWindow),
+                  id != SplitLayout.placeholderID, id != self.state.selectedID else { return event }
+            self.state.select(id)
+            return event
         }
     }
 
@@ -132,21 +144,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         revealEdge.onEnter = { [weak self] in self?.revealSidebarOverPage() }
         revealEdge.isHidden = true
 
-        // The page's card is opaque, whatever shows through the frame around it.
-        webContainer.wantsLayer = true
-        webContainer.layer?.cornerRadius = 8
-        webContainer.layer?.masksToBounds = true
-        webContainer.layer?.backgroundColor = Theme.nsBackground.cgColor
+        // Each pane is its own opaque card (PaneView); so is the "no tabs" panel.
+        emptyPanel.wantsLayer = true
+        emptyPanel.layer?.cornerRadius = 8
+        emptyPanel.layer?.masksToBounds = true
 
         // Order matters: the sidebar sits above the page so it can slide out over it.
         for view in [background, webContainer, sidebar, revealEdge] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
-        tabContent.frame = webContainer.bounds
-        tabContent.autoresizingMask = [.width, .height]
-        webContainer.addSubview(tabContent)
-        for panel in [emptyPanel as NSView, crashPanel] {
+        splitContent.frame = webContainer.bounds
+        splitContent.autoresizingMask = [.width, .height]
+        webContainer.addSubview(splitContent)
+        for panel in [emptyPanel as NSView] {
             panel.translatesAutoresizingMaskIntoConstraints = false
             panel.isHidden = true
             webContainer.addSubview(panel)
@@ -206,26 +217,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         sidebarSink = state.$sidebarVisible.dropFirst().removeDuplicates().sink { [weak self] visible in
             self?.setSidebar(visible: visible)
         }
+        // The panes follow the list (splits made, resized, ended) and the empty pane.
+        // @Published sends before the change, so the read waits for the next turn.
+        layoutSink = state.$list.map { _ in () }.merge(with: state.$pendingPane.map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.layOutPanes() }
         show(state.selected)
     }
 
-    /// Puts the selected tab's view in the content area (below the panels), with its
-    /// DevTools if they are docked. Another tab's docked DevTools leave with that tab.
+    /// Shows the selected tab with its split (if any) and the empty pane (if any).
     private func show(_ model: TabViewModel?) {
-        commandBar?.close()  // the selection changed
-        layOutTab(model)
-        devToolsSink = model?.$devToolsRevision.dropFirst().sink { [weak self, weak model] _ in
-            // After the change is published (the tab has updated its state by then).
-            DispatchQueue.main.async {
-                guard let self, let model, model === self.state.selected else { return }
-                self.layOutTab(model)
-            }
-        }
+        // The selection changed; a bar picking for the empty pane stays open.
+        if commandBar?.model.mode != .pickForPane { commandBar?.close() }
+        layOutPanes()
         emptyPanel.isHidden = model != nil
-        crashPanel.isHidden = true
-        crashSink = model?.$isCrashed.sink { [weak self] crashed in
-            self?.crashPanel.isHidden = !crashed
-        }
         // The window title (Window menu, Mission Control) follows the tab's title.
         window?.title = "Usun Browser"
         titleSink = model?.$record.map(\.displayTitle).removeDuplicates().sink { [weak self] title in
@@ -233,10 +238,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
-    private func layOutTab(_ model: TabViewModel?) {
-        let tab = model?.tab
-        tabContent.show(page: tab?.view, devTools: tab?.dockedDevToolsView,
-                        inspectedPageBounds: tab?.devToolsInspectedPageBounds ?? .zero)
+    private func layOutPanes() {
+        let state = self.state
+        splitContent.show(layout: state.shownLayout, focusedID: state.selectedID) { state.model($0) }
+    }
+
+    /// Whether a click lands on the panes themselves, not on something above them (the
+    /// sidebar slid out over the page).
+    private func isOverPanes(_ event: NSEvent) -> Bool {
+        guard let content = window?.contentView else { return false }
+        let point = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+        return content.hitTest(point)?.isDescendant(of: splitContent) ?? false
     }
 
     /// Light or dark controls, menus and alerts, as the shown profile's theme draws its
@@ -689,6 +701,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if let swipeMonitor {
             NSEvent.removeMonitor(swipeMonitor)
             self.swipeMonitor = nil
+        }
+        if let clickMonitor {
+            NSEvent.removeMonitor(clickMonitor)
+            self.clickMonitor = nil
         }
         // Save first: the browsers closing below must not change the saved tabs.
         session.shutDown()
