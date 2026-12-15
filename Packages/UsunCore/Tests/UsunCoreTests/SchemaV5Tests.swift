@@ -85,6 +85,26 @@ final class SchemaV5Tests: XCTestCase {
         XCTAssertEqual(try store.bookmarks.isBookmarked(profileID: "personal", url: "https://a.example/"), true)
     }
 
+    private func indexes(on table: String, in database: Database) throws -> Set<String> {
+        Set(try database.query("PRAGMA index_list(\(table))").compactMap { $0.text("name") })
+    }
+
+    func testTabsAreIndexedBySplitAfterMigratingFromV4() throws {
+        let file = try tempDir().appendingPathComponent("app.sqlite")
+        do {
+            let db = try Database(path: file.path)
+            try db.execute(Self.v4Schema)
+        }
+        let (store, _) = try BrowserStore.open(at: file)
+        XCTAssertTrue(try indexes(on: "tabs", in: store.database).contains("tabs_by_split"))
+    }
+
+    func testAFreshStoreIndexesTabsBySplit() throws {
+        let (store, _) = try BrowserStore.open(at: try tempDir().appendingPathComponent("app.sqlite"))
+        XCTAssertTrue(try indexes(on: "tabs", in: store.database).contains("tabs_by_split"))
+        XCTAssertTrue(try indexes(on: "tabs", in: try self.store().database).contains("tabs_by_split"), "in memory")
+    }
+
     private func store() throws -> BrowserStore {
         let store = try BrowserStore(database: try Database(path: ":memory:"))
         try store.insertProfile(ProfileRecord.firstProfile)

@@ -347,7 +347,7 @@ public final class BrowserStore {
     }
 
     /// Schema v5: split views. A split is deleted with its profile; deleting a split
-    /// clears its tabs' `split_id`. Safe to run again.
+    /// clears its tabs' `split_id`. Tabs are indexed by `split_id`. Safe to run again.
     private func addSplits() throws {
         try database.execute("""
             CREATE TABLE IF NOT EXISTS splits (
@@ -361,6 +361,8 @@ public final class BrowserStore {
         if !(try columns(of: "tabs").contains("split_id")) {
             try database.execute("ALTER TABLE tabs ADD COLUMN split_id TEXT REFERENCES splits(id) ON DELETE SET NULL")
         }
+        // A split's tabs are looked up by `split_id` (loading, and the ON DELETE SET NULL).
+        try database.execute("CREATE INDEX IF NOT EXISTS tabs_by_split ON tabs (split_id)")
     }
 
     private func columns(of table: String) throws -> Set<String> {
