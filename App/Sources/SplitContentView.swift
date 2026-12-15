@@ -113,6 +113,9 @@ final class SplitContentView: NSView {
     /// The shown layout (a property named `layout` would clash with NSView's `layout()`).
     private(set) var splitLayout: SplitLayout?
     private var focusedID: String?
+    /// While a divider is dragged: the layout the drag started from. Showing that layout
+    /// again (a title changed) keeps the dragged one; any other layout ends the drag.
+    private var dragBase: SplitLayout?
     private var panes: [String: NSView] = [:]
     /// Where the panes and dividers are; nil with nothing shown.
     private(set) var frames: SplitFrames?
@@ -124,7 +127,12 @@ final class SplitContentView: NSView {
     /// Shows `layout` (nil: nothing), its panes bound to `model(id)`. A pane that stays in
     /// the layout keeps its view, and so its page view stays where it is.
     func show(layout: SplitLayout?, focusedID: String?, model: (String) -> TabViewModel?) {
-        splitLayout = layout
+        if let dragBase, layout == dragBase {
+            // The state's layout hasn't changed: the drag goes on with its own.
+        } else {
+            dragBase = nil
+            splitLayout = layout
+        }
         self.focusedID = focusedID
         let ids = Set(layout?.tabIDs ?? [])
         for (id, view) in panes where !ids.contains(id) {
@@ -198,10 +206,12 @@ final class SplitContentView: NSView {
             return
         }
         var current = layout
+        dragBase = layout
+        defer { dragBase = nil }
         while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            // Something else laid the panes out meanwhile (the list changed): that layout
-            // wins, and this drag ends without a resize.
-            guard splitLayout == current else { return }
+            // A different layout was shown meanwhile (the list changed): it wins, and this
+            // drag ends without a resize.
+            guard dragBase != nil, splitLayout == current else { return }
             let point = convert(next.locationInWindow, from: nil)
             let moved = divider.axis == .row ? point.x - start.x : point.y - start.y
             current = layout.movingDivider(at: divider.path, index: divider.index,
