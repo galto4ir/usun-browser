@@ -21,7 +21,7 @@ final class CommandBarRankerTests: XCTestCase {
         var sources = CommandBarSources()
         sources.currentProfileTabs = [tab("a", "A", "https://a.com/", age: 50), tab("b", "B", "https://b.com/", age: 10),
                                       tab("c", "C", "https://c.com/", age: 20)]
-        sources.excludedTabID = "c"
+        sources.excludedTabIDs = ["c"]
         sources.history = [visit(1, "A", "https://a.com/")]
         XCTAssertEqual(ids(ranker.results(for: "  ", in: sources, now: now)), ["tab:b", "tab:a"])
     }
@@ -100,8 +100,17 @@ final class CommandBarRankerTests: XCTestCase {
     func testTheEditedTabIsNotOffered() {
         var sources = CommandBarSources()
         sources.currentProfileTabs = [tab("e", "Swift", "https://swift.org/"), tab("f", "Swift Forums", "https://forums.swift.org/")]
-        sources.excludedTabID = "e"
+        sources.excludedTabIDs = ["e"]
         XCTAssertEqual(ids(ranker.results(for: "swift", in: sources, now: now)).dropLast(), ["tab:f"])
+    }
+
+    func testEveryExcludedTabIsLeftOut() {
+        var sources = CommandBarSources()
+        sources.currentProfileTabs = [tab("a", "Swift A", "https://a.swift.org/"), tab("b", "Swift B", "https://b.swift.org/"),
+                                      tab("c", "Swift C", "https://c.swift.org/")]
+        sources.excludedTabIDs = ["a", "b"]
+        XCTAssertEqual(ids(ranker.results(for: "swift", in: sources, now: now)).filter { $0.hasPrefix("tab:") }, ["tab:c"])
+        XCTAssertEqual(ids(ranker.results(for: "", in: sources, now: now)), ["tab:c"])
     }
 
     func testCommandsMatchWordStartsAndKeywords() {

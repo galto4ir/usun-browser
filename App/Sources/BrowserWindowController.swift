@@ -366,7 +366,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let editing = mode == .editCurrent ? state.selected : nil
         let model = CommandBarModel(session: session, mode: editing == nil && mode == .editCurrent ? .newTab : mode,
                                    editing: editing,
-                                   excludedTabID: isPick ? state.pendingPane?.besideTabID : nil,
+                                   excludedTabIDs: isPick ? splitTabIDs(beside: state.pendingPane?.besideTabID, in: state) : [],
                                    commands: isPick ? [] : availableCommands())
         let bar = CommandBarController(model: model, parent: window)
         model.onChoose = { [weak self, weak model] item in
@@ -381,6 +381,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         commandBar = bar
         bar.show()
+    }
+
+    /// The tabs the pane picker leaves out: the tab an empty pane is beside and, if it is
+    /// in a split, every tab of that split (they are in it already).
+    private func splitTabIDs(beside tabID: String?, in state: WindowState) -> Set<String> {
+        guard let tabID else { return [] }
+        return Set(state.list.split(containing: tabID)?.layout.tabIDs ?? [tabID])
     }
 
     private func availableCommands() -> [CommandBarCommand] {

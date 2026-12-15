@@ -46,8 +46,8 @@ final class CommandBarModel: ObservableObject {
     let mode: CommandBarMode
     /// The tab ⌘L edits (nil for ⌘T).
     let editedTabID: String?
-    /// A tab left out of the results (the one an empty pane is beside).
-    private let excludedTabID: String?
+    /// Tabs left out of the results (those of the split an empty pane is added to).
+    private let excludedTabIDs: Set<String>
 
     @Published var query: String {
         didSet { if query != oldValue { refresh() } }
@@ -68,12 +68,12 @@ final class CommandBarModel: ObservableObject {
     private let commands: [CommandBarCommand]
 
     /// `editing` is the selected tab for ⌘L, nil for ⌘T.
-    init(session: WindowSession, mode: CommandBarMode, editing: TabViewModel?, excludedTabID: String? = nil, commands: [CommandBarCommand]) {
+    init(session: WindowSession, mode: CommandBarMode, editing: TabViewModel?, excludedTabIDs: Set<String> = [], commands: [CommandBarCommand]) {
         self.session = session
         self.commands = commands
         self.mode = mode
         editedTabID = editing?.id
-        self.excludedTabID = excludedTabID
+        self.excludedTabIDs = excludedTabIDs
         let url = editing?.url ?? ""
         query = url == "about:blank" ? "" : url
         refresh()
@@ -142,7 +142,7 @@ final class CommandBarModel: ObservableObject {
         let store = session.profiles.store
         var sources = CommandBarSources()
         sources.currentProfileTabs = state.list.all
-        sources.excludedTabID = editedTabID ?? excludedTabID
+        sources.excludedTabIDs = excludedTabIDs.union(editedTabID.map { [$0] } ?? [])
         sources.commands = commands
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
