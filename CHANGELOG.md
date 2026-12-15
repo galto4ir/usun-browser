@@ -4,6 +4,24 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Faster Profile switching (2026-12-15)
+
+**Changed**
+- Switching Profile changes the page at once, as in Arc: on a click, ⌥⌘↑/↓, ⌥⌘1–9 or when
+  a swipe is released past the threshold. Before, the page waited for the sidebar's slide
+  to finish (about 0.4 s). The sidebar then settles from where it was, the old Profile's
+  sidebar sliding out beside it, in 0.3 s and without overshoot; a swipe's speed carries
+  into the settle.
+- The main window prepares the Profiles beside the shown one, one second after each switch
+  and after launch: their tabs, and the page each will show, load in the background, so the
+  first switch to them is instant too. A prepared Profile that is no longer beside the
+  shown one, and was never shown, is let go. This costs memory for up to two pages (one per
+  neighbour; roughly 50–150 MB each).
+
+**Tests**
+- The `profiles-check` smoke run checks that the neighbour Profile is prepared and that
+  switching to it shows its page already loaded.
+
 ### Fix: dragging into folders inside folders (2026-12-15)
 
 **Fixed**

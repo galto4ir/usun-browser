@@ -918,8 +918,36 @@ final class SmokeRunner {
                   changed.theme == record.theme else {
                 return self.fail("after the icon action the profile is \(String(describing: saved()))")
             }
-            self.finish(ok: true)
+            self.checkPreparedNeighbour(deadline: Date().addingTimeInterval(8))
         }
+    }
+
+    /// profiles-check: profile 1, beside the shown one, is prepared in the background (its
+    /// selected tab, smoke.html, loaded but not shown); switching to it shows that page at
+    /// once, already loaded. Then back to profile 2.
+    private func checkPreparedNeighbour(deadline: Date) {
+        let first = ProfileRecord.firstProfile.id
+        let second = session.current.profileRecord.id
+        let ready = session.isPrepared(first)
+            && session.states[first]?.selectionToShow.flatMap { session.states[first]?.model($0) }?.isLoaded == true
+        guard ready else {
+            guard Date() < deadline else { return fail("profile 1 was not prepared in the background") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.checkPreparedNeighbour(deadline: deadline)
+            }
+            return
+        }
+        guard session.switchTo(first) else { return fail("could not switch to the prepared profile 1") }
+        guard session.current.profileRecord.id == first, !session.isPrepared(first),
+              let selected = session.current.selected, selected.isLoaded,
+              selected.url.hasSuffix("/smoke.html") else {
+            return fail("the prepared profile 1 shows \(session.current.selected?.url ?? "no tab") (loaded: \(session.current.selected?.isLoaded ?? false))")
+        }
+        // Back to profile 2, which the run ends on (its tab is the one the script checks).
+        guard session.switchTo(second), session.current.selected?.url.hasSuffix("/" + Self.secondPageName) == true else {
+            return fail("switching back to profile 2 did not show its tab")
+        }
+        finish(ok: true)
     }
 
     /// Whether the window's appearance is `expected` (it follows the shown profile's theme).

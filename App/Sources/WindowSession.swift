@@ -6,12 +6,21 @@ import UsunCore
 /// tabs), created on the first switch to it; profiles in the background keep their tabs
 /// running, as Usun Terminal's sessions do. The main window (`isSaved`) saves every
 /// profile's tabs and remembers which profile it shows; extra windows save nothing.
+/// The main window also prepares the profiles beside the shown one a moment after each
+/// switch (their state, and the page they will show), so switching to them is instant;
+/// a prepared profile that is no longer beside the shown one, and was never shown, is let go.
 final class WindowSession: ObservableObject {
     let profiles: ProfileManager
     let isSaved: Bool
 
     @Published private(set) var current: WindowState
     private(set) var states: [String: WindowState] = [:]
+    /// Profiles prepared in the background and not shown yet.
+    private var prepared: Set<String> = []
+    private var prepareWork: DispatchWorkItem?
+    /// How long after a switch (or launch) the neighbours are prepared, so it never competes
+    /// with the switch itself.
+    static let prepareDelay: TimeInterval = 1.0
 
     /// The shown profile changed: the window rebinds to `current`.
     var onSwitch: ((WindowState) -> Void)?
@@ -50,6 +59,7 @@ final class WindowSession: ObservableObject {
     /// (smoke tests), or one new tab ready for typing.
     func showFirstProfile(startURL: URL? = nil) {
         activate(current, startURL: startURL)
+        scheduleNeighbours()
     }
 
     /// Shows `profileID`'s tabs. The first time, its state is created (restored in the main
@@ -67,6 +77,8 @@ final class WindowSession: ObservableObject {
         let next: WindowState
         if let existing = states[profileID] {
             next = existing
+            // Prepared in the background: shown now for the first time.
+            created = prepared.remove(profileID) != nil
         } else {
             guard let made = Self.makeState(
                 profileID: profileID, profiles: profiles, isSaved: isSaved, onWarning: onWarning
@@ -87,8 +99,12 @@ final class WindowSession: ObservableObject {
         if isSaved {
             profiles.rememberCurrentProfile(profileID)
         }
+        scheduleNeighbours()
         return true
     }
+
+    /// Whether `id` was prepared in the background and not shown yet.
+    func isPrepared(_ id: String) -> Bool { prepared.contains(id) }
 
     /// The profile `offset` places from the shown one, wrapping (nil with one profile).
     func profileID(offset: Int) -> String? {
@@ -108,18 +124,50 @@ final class WindowSession: ObservableObject {
             let ordered = others.filter { states[$0] != nil } + others.filter { states[$0] == nil }
             stillShowsAProfile = ordered.contains { switchTo($0, requestsCommandBar: false) }
         }
+        prepared.remove(id)
         states.removeValue(forKey: id)?.discard()
         return stillShowsAProfile
     }
 
     /// Saves every profile's tabs and freezes them (window closing or app quitting).
     func shutDown() {
+        prepareWork?.cancel()
+        prepareWork = nil
         for state in states.values {
             state.shutDown()
         }
     }
 
     // MARK: Private
+
+    /// Prepares the shown profile's neighbours a moment from now (main window only).
+    private func scheduleNeighbours() {
+        guard isSaved else { return }
+        prepareWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.prepareNeighbours() }
+        prepareWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.prepareDelay, execute: work)
+    }
+
+    /// Makes the state of each profile beside the shown one and loads the page it will
+    /// show; lets go of prepared profiles that are no longer beside it.
+    private func prepareNeighbours() {
+        prepareWork = nil
+        guard !current.isShuttingDown else { return }
+        let wanted = Set([-1, 1].compactMap { profileID(offset: $0) })
+        for id in prepared where !wanted.contains(id) {
+            prepared.remove(id)
+            states.removeValue(forKey: id)?.discard()
+        }
+        for id in wanted where states[id] == nil {
+            guard let made = Self.makeState(
+                profileID: id, profiles: profiles, isSaved: isSaved, onWarning: onWarning
+            ) else { continue }
+            states[id] = made
+            prepared.insert(id)
+            made.preloadInitialTab()
+        }
+    }
 
     private func activate(
         _ state: WindowState, startURL: URL? = nil, showing tab: TabRecord? = nil, requestsCommandBar: Bool = true
