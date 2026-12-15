@@ -524,13 +524,15 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
-    /// "Close Split": closes each of its tabs (⇧⌘T reopens them one at a time).
+    /// "Close Split": closes each of its tabs (⇧⌘T reopens them one at a time). If the
+    /// split is shown, the row past it is selected first, so the panes' closes never
+    /// select one another; a selection elsewhere stays where it is.
     func closeSplit(_ splitID: String) {
         guard !isShuttingDown else { return }
         let tabs = list.tabs(inSplit: splitID)
-        if let selectedID, !tabs.contains(where: { $0.id == selectedID }),
-           let focus = list.split(id: splitID)?.focusedTabID ?? tabs.first?.id {
-            select(focus)
+        if let selectedID, tabs.contains(where: { $0.id == selectedID }),
+           let next = list.selectionAfterRemovingSplit(id: splitID), models[next] != nil {
+            select(next)
         }
         // Each browser's close callback removes its tab; never-loaded tabs go at once.
         for tab in tabs {

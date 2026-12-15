@@ -379,8 +379,18 @@ public struct TabList: Equatable, Sendable {
         if let layout = split(containing: id)?.layout {
             return layout.neighbor(of: id, offset: 1) ?? layout.neighbor(of: id, offset: -1)
         }
+        return selectionAfterRemovingRow(id)
+    }
+
+    /// The tab to select after closing every tab of split `id` ("Close Split"): the row
+    /// below the split's (its shown tab), else the row above; nil if there is none.
+    public func selectionAfterRemovingSplit(id: String) -> String? {
+        leadID(of: id).flatMap(selectionAfterRemovingRow)
+    }
+
+    private func selectionAfterRemovingRow(_ rowID: String) -> String? {
         let rows = slots
-        guard let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
+        guard let index = rows.firstIndex(where: { $0.id == rowID }) else { return nil }
         if index + 1 < rows.count { return shown(rows[index + 1]).id }
         return index > 0 ? shown(rows[index - 1]).id : nil
     }

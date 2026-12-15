@@ -177,6 +177,21 @@ final class TabListSplitTests: XCTestCase {
         XCTAssertEqual(list.selectionAfterRemoving(id: "c"), "d")
     }
 
+    func testSelectionAfterRemovingASplitIsTheRowPastIt() {
+        var list = sample()
+        list.insert("b", beside: "a", edge: .right)
+        list.insert("d", beside: "c", edge: .right)
+        // Rows: fav, p0, f0, [a b], [c d] (focus d)
+        let first = list.split(containing: "a")!.id, last = list.split(containing: "c")!.id
+        XCTAssertEqual(list.selectionAfterRemovingSplit(id: first), "d", "the next row's shown tab")
+        XCTAssertEqual(list.selectionAfterRemovingSplit(id: last), "b", "else the row above's shown tab")
+        XCTAssertNil(list.selectionAfterRemovingSplit(id: "nope"))
+
+        var alone = TabList([tab("a"), tab("b", .today, 1)])
+        alone.insert("b", beside: "a", edge: .right)
+        XCTAssertNil(alone.selectionAfterRemovingSplit(id: alone.splits[0].id), "the split is the only row")
+    }
+
     func testRemovingAFolderRemovesItsSplitsAndAllTheirTabs() {
         var list = sample()
         list.insert("a", beside: "f0", edge: .right)
