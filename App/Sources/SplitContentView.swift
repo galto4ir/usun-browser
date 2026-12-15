@@ -221,6 +221,8 @@ final class SplitContentView: NSView {
             layoutSubtreeIfNeeded()
             if next.type == .leftMouseUp { break }
         }
+        // The drag is over: whatever the state shows next (a refused resize included) wins.
+        dragBase = nil
         // A click without a move (also the first click of a double-click) changes nothing.
         if current != layout { onResize?(current) }
     }
