@@ -35,7 +35,7 @@ public final class BrowserStore {
     public let history: HistoryStore
     /// Each profile's bookmarks (same database).
     public let bookmarks: BookmarkStore
-    static let schemaVersion = 4
+    static let schemaVersion = 5
 
     public init(database: Database) throws {
         self.database = database
@@ -208,6 +208,9 @@ public final class BrowserStore {
                 try addProfileThemeColumns()
                 try addFoldersAndFavorites()
             }
+            if version < 5 {
+                try addSplits()
+            }
             let broken = try removeOrphanRows()
             guard broken.isEmpty else {
                 NSLog("Usun: the migration found %d broken references; nothing was changed", broken.count)
@@ -343,6 +346,23 @@ public final class BrowserStore {
         }
     }
 
+    /// Schema v5: split views. A split is deleted with its profile; deleting a split
+    /// clears its tabs' `split_id`. Safe to run again.
+    private func addSplits() throws {
+        try database.execute("""
+            CREATE TABLE IF NOT EXISTS splits (
+              id TEXT PRIMARY KEY,
+              profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+              layout TEXT NOT NULL,
+              focused_tab_id TEXT
+            );
+            CREATE INDEX IF NOT EXISTS splits_by_profile ON splits (profile_id);
+            """)
+        if !(try columns(of: "tabs").contains("split_id")) {
+            try database.execute("ALTER TABLE tabs ADD COLUMN split_id TEXT REFERENCES splits(id) ON DELETE SET NULL")
+        }
+    }
+
     private func columns(of table: String) throws -> Set<String> {
         Set(try database.query("PRAGMA table_info(\(table))").compactMap { $0.text("name") })
     }
@@ -470,6 +490,27 @@ public final class BrowserStore {
         return ordered
     }
 
+    /// The profile's splits. A layout that can't be read becomes a row of the tabs that
+    /// point at the split, in position order (logged); `TabList` repairs the rest.
+    public func splits(profileID: String) throws -> [SplitRecord] {
+        let rows = try database.query("SELECT * FROM splits WHERE profile_id = ? ORDER BY rowid", [.text(profileID)])
+        var splits: [SplitRecord] = []
+        for row in rows {
+            guard let id = row.text("id") else { continue }
+            var layout = row.text("layout").flatMap(SplitLayout.init(json:))
+            if layout == nil {
+                NSLog("Usun: a split's layout could not be read; it was rebuilt from its tabs")
+                let ids = try database.query(
+                    "SELECT id FROM tabs WHERE split_id = ? ORDER BY position, id", [.text(id)]
+                ).compactMap { $0.text("id") }
+                layout = SplitLayout.row(Array(ids.prefix(SplitLayout.maxPanes)))
+            }
+            guard let layout else { continue }
+            splits.append(SplitRecord(id: id, profileID: profileID, layout: layout, focusedTabID: row.text("focused_tab_id")))
+        }
+        return splits
+    }
+
     /// The profile's archived tabs, most recently used first.
     public func archivedTabs(profileID: String) throws -> [TabRecord] {
         Self.decode(try database.query(
@@ -528,8 +569,17 @@ public final class BrowserStore {
     /// Throws, changing nothing, if a tab's id is already used by an archived tab or by
     /// another profile's tab, or a folder's id by another profile's folder.
     public func replaceOpenTabs(profileID: String, with tabs: [TabRecord], folders: [FolderRecord]) throws {
+        try replaceOpenTabs(profileID: profileID, with: tabs, folders: folders, splits: [])
+    }
+
+    /// Replaces the profile's open tabs, its folders and its splits in one transaction;
+    /// archived tabs are kept. Preconditions as `folderProblem` and `splitProblem` say.
+    /// Throws, changing nothing, if an id is taken by another profile's row or an archived tab.
+    public func replaceOpenTabs(profileID: String, with tabs: [TabRecord], folders: [FolderRecord],
+                                splits: [SplitRecord]) throws {
         Self.checkOpen(tabs, profileID: profileID)
-        if let problem = Self.folderProblem(folders, tabs: tabs, profileID: profileID) {
+        if let problem = Self.folderProblem(folders, tabs: tabs, profileID: profileID)
+            ?? Self.splitProblem(splits, tabs: tabs, profileID: profileID) {
             preconditionFailure(problem)
         }
         try database.transaction {
@@ -537,6 +587,7 @@ public final class BrowserStore {
                 "DELETE FROM tabs WHERE profile_id = ? AND section != 'archived'", [.text(profileID)]
             )
             try database.query("DELETE FROM folders WHERE profile_id = ?", [.text(profileID)])
+            try database.query("DELETE FROM splits WHERE profile_id = ?", [.text(profileID)])
             for folder in Self.parentsFirst(folders) {
                 try database.query("""
                     INSERT INTO folders (id, profile_id, parent_id, title, position, is_open)
@@ -546,10 +597,37 @@ public final class BrowserStore {
                         .text(folder.title), .integer(Int64(folder.position)), .integer(folder.isOpen ? 1 : 0),
                     ])
             }
+            for split in splits {
+                try database.query(
+                    "INSERT INTO splits (id, profile_id, layout, focused_tab_id) VALUES (?, ?, ?, ?)",
+                    [.text(split.id), .text(split.profileID), .text(split.layout.json),
+                     split.focusedTabID.map { .text($0) } ?? .null]
+                )
+            }
             for tab in tabs {
                 try insert(tab)
             }
         }
+    }
+
+    /// Why `splits` can't be saved with `tabs` as the profile's, or nil if they can: ids
+    /// unique, every split the profile's with at least 2 of `tabs` in it, and every tab's
+    /// split one of `splits`, never on a favorite.
+    static func splitProblem(_ splits: [SplitRecord], tabs: [TabRecord], profileID: String) -> String? {
+        let ids = Set(splits.map(\.id))
+        guard ids.count == splits.count else { return "duplicate split ids" }
+        var counts: [String: Int] = [:]
+        for tab in tabs {
+            guard let splitID = tab.splitID else { continue }
+            if !ids.contains(splitID) { return "tab \(tab.id)'s split \(splitID) is not saved with it" }
+            if tab.section == .favorite { return "favorite \(tab.id) is in a split" }
+            counts[splitID, default: 0] += 1
+        }
+        for split in splits {
+            if split.profileID != profileID { return "split \(split.id) belongs to profile \(split.profileID)" }
+            if counts[split.id, default: 0] < 2 { return "split \(split.id) has fewer than 2 tabs" }
+        }
+        return nil
     }
 
     /// Why `folders` and `tabs` can't be saved as the profile's, or nil if they can: every
@@ -592,7 +670,7 @@ public final class BrowserStore {
     /// Today tabs with `open` (the tabs left in the window). Archived tabs keep their URL
     /// and title so they stay searchable. If anything fails, nothing changes.
     public func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], profileID: String) throws {
-        try archive(tabs, keepingOpen: open, folders: nil, profileID: profileID)
+        try archive(tabs, keepingOpen: open, folders: nil, splits: [], profileID: profileID)
     }
 
     /// As `archive(_:keepingOpen:profileID:)`, but also replaces the profile's folders with
@@ -600,11 +678,18 @@ public final class BrowserStore {
     /// folders created since the last save never make it fail.
     public func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], folders: [FolderRecord],
                         profileID: String) throws {
-        try archive(tabs, keepingOpen: open, folders: .some(folders), profileID: profileID)
+        try archive(tabs, keepingOpen: open, folders: .some(folders), splits: [], profileID: profileID)
+    }
+
+    /// As above, also replacing the profile's splits with `splits` (the window's, after the
+    /// archived tabs left them).
+    public func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], folders: [FolderRecord],
+                        splits: [SplitRecord], profileID: String) throws {
+        try archive(tabs, keepingOpen: open, folders: .some(folders), splits: splits, profileID: profileID)
     }
 
     private func archive(_ tabs: [TabRecord], keepingOpen open: [TabRecord], folders: [FolderRecord]?,
-                         profileID: String) throws {
+                         splits: [SplitRecord], profileID: String) throws {
         let openIDs = Set(open.map(\.id))
         precondition(Set(tabs.map(\.id)).count == tabs.count, "duplicate tab ids")
         for tab in tabs {
@@ -617,6 +702,7 @@ public final class BrowserStore {
                 archived.section = .archived
                 archived.position = 0
                 archived.folderID = nil
+                archived.splitID = nil
                 // Only this profile's row is replaced; another profile's row with the same
                 // id makes the insert fail.
                 try database.query(
@@ -625,7 +711,7 @@ public final class BrowserStore {
                 try insert(archived)
             }
             if let folders {
-                try replaceOpenTabs(profileID: profileID, with: open, folders: folders)
+                try replaceOpenTabs(profileID: profileID, with: open, folders: folders, splits: splits)
             } else {
                 try replaceOpenTabs(profileID: profileID, with: open)
             }
@@ -645,8 +731,8 @@ public final class BrowserStore {
     private func insert(_ tab: TabRecord) throws {
         try database.query("""
             INSERT INTO tabs
-              (id, profile_id, section, position, url, title, custom_title, last_active, created, folder_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              (id, profile_id, section, position, url, title, custom_title, last_active, created, folder_id, split_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [
                 .text(tab.id), .text(tab.profileID), .text(tab.section.rawValue),
                 .integer(Int64(tab.position)), .text(tab.url), .text(tab.title),
@@ -654,6 +740,7 @@ public final class BrowserStore {
                 .real(tab.lastActive.timeIntervalSinceReferenceDate),
                 .real(tab.created.timeIntervalSinceReferenceDate),
                 tab.folderID.map { .text($0) } ?? .null,
+                tab.splitID.map { .text($0) } ?? .null,
             ])
     }
 
@@ -731,7 +818,8 @@ public final class BrowserStore {
             position: try integer(row, "position"), folderID: row.text("folder_id"),
             url: try text(row, "url"), title: try text(row, "title"),
             customTitle: row.text("custom_title"),
-            lastActive: try date(row, "last_active"), created: try date(row, "created")
+            lastActive: try date(row, "last_active"), created: try date(row, "created"),
+            splitID: row.text("split_id")
         )
     }
 

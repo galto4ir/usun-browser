@@ -79,6 +79,9 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
     /// The Pinned folder the tab is in (`FolderRecord.id`), or nil at the top level. Only
     /// pinned tabs have one.
     public var folderID: String?
+    /// The split the tab is shown in (`SplitRecord.id`), or nil. Never set for favorites
+    /// or archived tabs.
+    public var splitID: String?
     public var url: String
     /// The page's own title (kept so restored tabs show it before they load).
     public var title: String
@@ -98,13 +101,15 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
         title: String = "",
         customTitle: String? = nil,
         lastActive: Date,
-        created: Date
+        created: Date,
+        splitID: String? = nil
     ) {
         self.id = id
         self.profileID = profileID
         self.section = section
         self.position = position
         self.folderID = folderID
+        self.splitID = splitID
         self.url = url
         self.title = title
         self.customTitle = customTitle
@@ -123,6 +128,25 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
         if url.isEmpty || url == "about:blank" { return "New Tab" }
         return url
     }
+}
+
+/// Two to four tabs of one profile shown together (spec 2026-12-15). Its tabs point at
+/// it with `TabRecord.splitID`; `layout` places them.
+public struct SplitRecord: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var profileID: String
+    public var layout: SplitLayout
+    /// The pane that has the keyboard (shown selected in the sidebar).
+    public var focusedTabID: String?
+
+    public init(id: String = SplitRecord.newID(), profileID: String, layout: SplitLayout, focusedTabID: String? = nil) {
+        self.id = id
+        self.profileID = profileID
+        self.layout = layout
+        self.focusedTabID = focusedTabID
+    }
+
+    public static func newID() -> String { "s-" + UUID().uuidString.lowercased() }
 }
 
 /// Keys of the `settings` table.
