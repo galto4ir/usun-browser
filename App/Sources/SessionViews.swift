@@ -163,9 +163,11 @@ private struct SidebarBackdrop: View {
     }
 }
 
-/// Profile icons at the bottom of the sidebar: small, grey and dim; the shown one in colour
-/// and a little larger (no pill, as in Arc), lit as far as its sidebar has slid in.
-/// Click to switch, right-click for the Profile menu, + for a new profile.
+/// Profile icons at the bottom of the sidebar, all small and the same size: grey and dim;
+/// the shown one in colour, lit as far as its sidebar has slid in. A soft background shows
+/// only under the pointer (as in Arc).
+/// Click to switch, right-click for the Profile menu; + opens the New menu (as in Arc):
+/// Profile, Folder, Split, Tab.
 struct ProfileBar: View {
     @ObservedObject var profiles: ProfileManager
     let currentID: String
@@ -175,6 +177,7 @@ struct ProfileBar: View {
     let onNew: () -> Void
 
     @State private var hoveringNew = false
+    @State private var showingNewMenu = false
     @Environment(\.themePalette) private var palette
 
     var body: some View {
@@ -195,16 +198,43 @@ struct ProfileBar: View {
                 .padding(.vertical, 2)
             }
             .excludedFromProfileSwipe()
-            Button(action: onNew) {
+            Button { showingNewMenu.toggle() } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(width: 26, height: 26)
+                    .font(.system(size: 11, weight: .medium))
+                    // An × while the menu is open, as in Arc.
+                    .rotationEffect(.degrees(showingNewMenu ? 45 : 0))
+                    .animation(Theme.spring, value: showingNewMenu)
+                    .frame(width: 24, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(hoveringNew ? palette.hover.color : .clear)
+                    )
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundColor(hoveringNew ? palette.primaryText.color : palette.secondaryText.color)
-            .help("New Profile (⌘⇧N)")
+            .foregroundColor(hoveringNew || showingNewMenu ? palette.primaryText.color : palette.secondaryText.color)
+            .help("New Profile, Folder, Split or Tab")
             .onHover { hoveringNew = $0 }
+            .popover(isPresented: $showingNewMenu, arrowEdge: .top) {
+                NewItemMenu(items: [
+                    [
+                        .init(title: "New Profile", symbol: "plus.square.on.square", shortcut: "⇧⌘N") { onNew() },
+                        .init(title: "New Folder", symbol: "folder", shortcut: nil) { menu.newFolder(currentID) },
+                    ],
+                    [
+                        .init(title: "New Split", symbol: "rectangle.split.2x1", shortcut: "⌘D") {
+                            NSApp.sendAction(#selector(BrowserWindowController.usunSplitRight(_:)), to: nil, from: nil)
+                        },
+                        .init(title: "New Tab", symbol: "plus.square", shortcut: "⌘T") {
+                            NSApp.sendAction(#selector(BrowserWindowController.usunNewTab(_:)), to: nil, from: nil)
+                        },
+                    ],
+                ]) { action in
+                    showingNewMenu = false
+                    // After the popover has closed, so the window has the keyboard again.
+                    DispatchQueue.main.async { action() }
+                }
+            }
         }
         .padding(.horizontal, 8)
         .padding(.top, 4)
@@ -212,8 +242,70 @@ struct ProfileBar: View {
     }
 }
 
-/// One profile's icon: greyscale and dim, in colour and larger as far as it is lit
-/// (`emphasis`). Grows a little under the pointer and shrinks while pressed.
+/// The + button's menu: groups of rows (icon, title, shortcut) with a line between groups.
+private struct NewItemMenu: View {
+    struct Item: Identifiable {
+        let id = UUID()
+        let title: String
+        let symbol: String
+        let shortcut: String?
+        let action: () -> Void
+    }
+
+    let items: [[Item]]
+    let choose: (@escaping () -> Void) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, group in
+                if index > 0 {
+                    Divider().padding(.vertical, 5).padding(.horizontal, 8)
+                }
+                ForEach(group) { item in
+                    NewItemRow(item: item) { choose(item.action) }
+                }
+            }
+        }
+        .padding(6)
+        .frame(width: 230)
+    }
+}
+
+private struct NewItemRow: View {
+    let item: NewItemMenu.Item
+    let onChoose: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: onChoose) {
+            HStack(spacing: 10) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 20)
+                Text(item.title)
+                    .font(Theme.ui(13.5, .medium))
+                Spacer(minLength: 12)
+                if let shortcut = item.shortcut {
+                    Text(shortcut)
+                        .font(Theme.ui(12))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(hovering ? Color.primary.opacity(0.1) : .clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// One profile's icon: greyscale and dim, in colour as far as it is lit (`emphasis`). A
+/// background under the pointer; shrinks a little while pressed.
 private struct ProfileButton: View {
     let profile: ProfileRecord
     let number: Int
@@ -223,11 +315,16 @@ private struct ProfileButton: View {
     let onSelect: () -> Void
 
     @State private var hovering = false
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Button(action: onSelect) {
-            ProfileIconView(profile: profile, size: 15)
-                .frame(width: 28, height: 26)
+            ProfileIconView(profile: profile, size: 12)
+                .frame(width: 24, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hovering ? palette.hover.color : .clear)
+                )
                 .contentShape(Rectangle())
         }
         .buttonStyle(ProfileIconStyle(emphasis: emphasis, hovering: hovering))
@@ -248,15 +345,15 @@ private struct ProfileIconStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let lit = min(1, max(0, emphasis))
-        let hover: CGFloat = configuration.isPressed ? 0.88 : (hovering ? 1.1 : 1)
-        let scale: CGFloat = reduceMotion ? 1 : hover * (1 + 0.18 * lit)
+        let press: CGFloat = configuration.isPressed ? 0.9 : 1
+        let scale: CGFloat = reduceMotion ? 1 : press
         configuration.label
             .grayscale(1 - lit)
             .opacity(0.38 + (hovering ? 0.27 : 0) * (1 - lit) + 0.62 * lit)
             .scaleEffect(scale)
             // The slide drives `emphasis` (and animates it while settling); only the
             // pointer's own effects get an animation of their own.
-            .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: hover)
+            .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: press)
             .animation(Theme.crossFade, value: hovering)
             .animation(reduceMotion ? Theme.crossFade : nil, value: lit)
     }
