@@ -49,8 +49,10 @@ final class CommandBarController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.onCancel = { [weak self] in self?.close() }
         model.onCancel = { [weak self] in self?.close() }
-        itemsSink = model.$items.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.fit() }
+        // Resized in the same turn as the rows change (with the new count: @Published sends
+        // before the change), so the panel and its rows are never drawn out of step.
+        itemsSink = model.$items.dropFirst().sink { [weak self] items in
+            self?.fit(rows: items.count)
         }
     }
 
