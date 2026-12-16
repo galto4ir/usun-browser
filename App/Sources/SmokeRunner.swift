@@ -41,6 +41,8 @@ final class SmokeRunner {
     /// profiles-check: the Profile menu's checks have started.
     private var checkedMemory = false
     private var startedSwitchBench = false
+    private var startedSleep = false
+    private var checkedSleep = false  // slept as expected: the reload passes
     private var frameMonitor: FrameMonitor?
     private var startedProfileMenu = false
     /// session-write: the folder deletion asked for during a sheet has started.
@@ -123,6 +125,14 @@ final class SmokeRunner {
             count == 3 ? finish(ok: true) : fail("expected 3 blocked requests, counted \(count)")
         case .bench:
             checkBenchStep(selected)
+        case .sleep:
+            if !startedSleep, title == Self.firstPageTitle, selected.url.hasSuffix("/smoke.html") {
+                startedSleep = true
+                startSleep()
+            } else if checkedSleep, title == config.expectedTitle, selected.url.hasSuffix("/" + Self.secondPageName),
+                      selected.isLoaded, state.list.all.count == 3 {
+                finish(ok: true)
+            }
         case .benchSwitch:
             if !startedSwitchBench, title == config.expectedTitle {
                 startedSwitchBench = true
@@ -465,6 +475,38 @@ final class SmokeRunner {
               tabs.allSatisfy({ $0.tab.map { !$0.isLoading && !$0.title.isEmpty } ?? false })
         else { return }
         finish(ok: true)
+    }
+
+    // MARK: sleep
+
+    /// sleep: media.html and tab-two.html open (each shown, so it loads), then smoke.html
+    /// is shown again; the clock moves 31 minutes on.
+    private func startSleep() {
+        let first = state.selectedID
+        let media = state.newTab(url: config.url.deletingLastPathComponent().appendingPathComponent("media.html"))
+        waitFor("media.html to play", { ["MEDIA-PLAYING", "MEDIA-BLOCKED"].contains { media?.tab?.title.hasPrefix($0) == true } }, timeout: 20) {
+            guard media?.tab?.title == "MEDIA-PLAYING" else {
+                return self.fail("media.html could not play: \(media?.tab?.title ?? "no tab")")
+            }
+            let quiet = self.state.newTab(url: self.secondPageURL)
+            self.waitFor("tab-two.html to load", { quiet?.tab.map { !$0.isLoading && !$0.title.isEmpty } ?? false }) {
+                guard let first, let media, let quiet else { return self.fail("tabs missing") }
+                self.state.select(first)
+                self.state.sleepIdleTabs(at: Date().addingTimeInterval(31 * 60)) {
+                    self.checkSlept(first: first, media: media, quiet: quiet)
+                }
+            }
+        }
+    }
+
+    private func checkSlept(first: String, media: TabViewModel, quiet: TabViewModel) {
+        guard !quiet.isLoaded else { return fail("the idle tab-two.html is still loaded") }
+        guard media.isLoaded else { return fail("media.html, playing sound, was put to sleep") }
+        guard state.model(first)?.isLoaded == true else { return fail("the shown tab was put to sleep") }
+        guard state.list.tab(id: quiet.id) != nil else { return fail("the sleeping tab left the sidebar") }
+        // Shown again, it loads its page: the run passes on tab-two.html's title.
+        checkedSleep = true
+        state.select(quiet.id)
     }
 
     // MARK: bench-switch

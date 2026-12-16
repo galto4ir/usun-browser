@@ -104,10 +104,76 @@ void UBRendererApp::OnLoadStart(CefRefPtr<CefBrowser> browser,
   frame->SendProcessMessage(PID_BROWSER, message);
 }
 
+namespace {
+
+/// Run in every page frame before its own scripts: remembers each <audio> or <video> that
+/// starts playing, in the document or not (`new Audio()`), until it pauses, ends or empties.
+/// The query below asks it. Kept under a global symbol, not an ordinary name.
+constexpr char kMediaTrackerScript[] =
+    "(function() {"
+    "  const key = Symbol.for('usun.media');"
+    "  if (window[key] || typeof HTMLMediaElement === 'undefined') return;"
+    "  const playing = new Set();"
+    "  const track = (m) => {"
+    "    if (playing.has(m)) return;"
+    "    playing.add(m);"
+    "    const off = () => playing.delete(m);"
+    "    for (const type of ['pause', 'ended', 'emptied']) m.addEventListener(type, off, { once: true });"
+    "  };"
+    "  const play = HTMLMediaElement.prototype.play;"
+    "  HTMLMediaElement.prototype.play = function() { track(this); return play.apply(this, arguments); };"
+    "  document.addEventListener('play', (e) => {"
+    "    if (e.target instanceof HTMLMediaElement) track(e.target);"
+    "  }, true);"
+    "  Object.defineProperty(window, key, { value: () => {"
+    "    const audible = (m) => !m.paused && !m.ended && !m.muted && m.volume > 0;"
+    "    return [...playing].some(audible) || [...document.querySelectorAll('audio, video')].some(audible);"
+    "  } });"
+    "})()";
+
+/// True if the frame plays sound (an audible element the tracker saw, or one in the page).
+constexpr char kMediaPlayingScript[] =
+    "(function() {"
+    "  const audible = window[Symbol.for('usun.media')];"
+    "  if (audible) return audible();"
+    "  return [...document.querySelectorAll('audio, video')]"
+    "    .some((m) => !m.paused && !m.ended && !m.muted && m.volume > 0);"
+    "})()";
+
+}  // namespace
+
+bool UBRendererApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+                                             CefRefPtr<CefFrame> frame,
+                                             CefProcessId source_process,
+                                             CefRefPtr<CefProcessMessage> message) {
+  if (source_process != PID_BROWSER || message->GetName() != UB_MEDIA_QUERY_MESSAGE || !frame) {
+    return false;
+  }
+  CefRefPtr<CefV8Context> context = frame->GetV8Context();
+  if (!context || !context->Enter()) {
+    return true;  // no script context: nothing plays
+  }
+  CefRefPtr<CefV8Value> result;
+  CefRefPtr<CefV8Exception> exception;
+  const bool playing = context->Eval(kMediaPlayingScript, CefString(), 0, result, exception) &&
+                       result && result->IsBool() && result->GetBoolValue();
+  context->Exit();
+  if (playing) {
+    frame->SendProcessMessage(PID_BROWSER, CefProcessMessage::Create(UB_MEDIA_PLAYING_MESSAGE));
+  }
+  return true;
+}
+
 void UBRendererApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
                                      CefRefPtr<CefFrame> frame,
                                      CefRefPtr<CefV8Context> context) {
-  if (!devtools_browsers_.contains(browser->GetIdentifier()) || !frame->IsMain() ||
+  if (!devtools_browsers_.contains(browser->GetIdentifier())) {
+    CefRefPtr<CefV8Value> ignored;
+    CefRefPtr<CefV8Exception> exception;
+    context->Eval(kMediaTrackerScript, CefString(), 0, ignored, exception);
+    return;
+  }
+  if (!frame->IsMain() ||
       frame->GetURL().ToString().rfind(UB_DEVTOOLS_FRONTEND_ORIGIN, 0) != 0) {
     return;
   }

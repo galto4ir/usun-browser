@@ -16,7 +16,11 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     @Published private(set) var blockedCount = 0
     /// Changes whenever the tab's DevTools open, close or move (the window lays them out).
     @Published private(set) var devToolsRevision = 0
-    private(set) var tab: UBTab?
+    /// The page's browser; nil while the tab isn't loaded (restored and never shown, or
+    /// asleep). The row draws an unloaded tab dimmed, so a change is published.
+    private(set) var tab: UBTab? {
+        willSet { if (newValue == nil) != (tab == nil) { objectWillChange.send() } }
+    }
 
     /// The record changed (URL, title, name or last use): the window saves.
     var onChange: (() -> Void)?

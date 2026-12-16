@@ -28,6 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)rendererTerminated;
 /// The page's main frame now runs in renderer process `pid` (sent by the renderer helper).
 - (void)rendererProcessChanged:(int)pid;
+/// A frame answered a media query: it plays sound.
+- (void)framePlaysMedia;
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
 - (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url;
 /// The page's context menu asked for View Source.
