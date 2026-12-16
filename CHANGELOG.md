@@ -4,6 +4,20 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Arc-style top row and resizable sidebar (2026-12-16)
+
+**Added**
+- Drag the sidebar's right edge to make it wider or narrower (200–480 pt), as in Arc.
+  Every window uses the one width, and it is remembered; double-click the edge for the
+  standard 240 pt.
+- A sidebar button right after the traffic lights hides the sidebar (as ⌘S does).
+
+**Fixed**
+- The back, forward and reload buttons now sit in the traffic lights' row instead of a
+  row below it. The empty strip above them took clicks, so double-clicking the top of the
+  sidebar did nothing. It now zooms the window, or does whatever System Settings › Desktop
+  & Dock says for a title-bar double-click, as in Finder.
+
 ### Sleeping tabs (2026-12-16)
 
 **Added**

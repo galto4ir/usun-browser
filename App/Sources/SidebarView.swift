@@ -222,6 +222,11 @@ struct NavRow: View {
 
     var body: some View {
         HStack(spacing: 2) {
+            // After the traffic lights, as in Arc.
+            NavButton(symbol: "sidebar.left", help: "Hide Sidebar (⌘S)", enabled: true) {
+                state.sidebarVisible.toggle()
+            }
+            .padding(.leading, Theme.trafficLightsWidth)
             Spacer()
             NavButton(symbol: "chevron.left", help: "Back (⌘[)", enabled: selected?.canGoBack ?? false) {
                 selected?.tab?.goBack()

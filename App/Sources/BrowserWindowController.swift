@@ -31,6 +31,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let dropOverlay = DropOverlayView()
     private let emptyPanel: NSHostingView<EmptyTabsPanel>
     private let revealEdge = EdgeHoverView()
+    private let resizeHandle = SidebarResizeHandle()
+    private var widthSink: AnyCancellable?
+    /// The width when a drag at the sidebar's edge began.
+    private var widthAtDragStart: CGFloat?
     private let sidebarHover = HoverTracker()
     private var sidebarHost: NSView?
     private var sidebarWidth: NSLayoutConstraint?
@@ -74,6 +78,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         super.init(window: window)
         window.delegate = self
         window.contentView = makeContent()
+        setUpSidebarResizing()
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
             // Shows what the list kept: a layout it refused springs back.
@@ -151,6 +156,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             onNewProfile: { [weak self] in self?.onNewProfile?() }
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
+        // The sidebar draws its own top row beside the traffic lights (as in Arc): no
+        // title bar inset, so that row is at the top and takes double-clicks and drags.
+        sidebar.safeAreaRegions = []
         sidebar.wantsLayer = true
         sidebar.layer?.masksToBounds = true
         sidebarHost = sidebar
@@ -169,7 +177,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         emptyPanel.layer?.masksToBounds = true
 
         // Order matters: the sidebar sits above the page so it can slide out over it.
-        for view in [background, webContainer, sidebar, revealEdge] {
+        for view in [background, webContainer, sidebar, resizeHandle, revealEdge] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
@@ -194,9 +202,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         webContainer.addSubview(dropOverlay)
 
         let inset = Theme.contentInset
-        let width = sidebar.widthAnchor.constraint(equalToConstant: Theme.sidebarWidth)
+        let shownWidth = SidebarWidthSetting.shared.width
+        let width = sidebar.widthAnchor.constraint(equalToConstant: shownWidth)
         // The page starts after the sidebar; with the sidebar hidden it keeps the inset.
-        let leading = webContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Theme.sidebarWidth)
+        let leading = webContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: shownWidth)
         sidebarWidth = width
         webLeading = leading
         NSLayoutConstraint.activate([
@@ -209,6 +218,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             sidebar.topAnchor.constraint(equalTo: root.topAnchor),
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             width,
+
+            // The sidebar's right edge, over the gap before the page card.
+            resizeHandle.centerXAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            resizeHandle.topAnchor.constraint(equalTo: root.topAnchor, constant: Theme.titlebarRowHeight),
+            resizeHandle.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            resizeHandle.widthAnchor.constraint(equalToConstant: 8),
 
             revealEdge.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             revealEdge.topAnchor.constraint(equalTo: root.topAnchor),
@@ -299,13 +314,46 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: Sidebar
 
+    private var shownSidebarWidth: CGFloat { SidebarWidthSetting.shared.width }
+
+    /// Dragging the sidebar's edge (as in Arc); double-click puts back the standard width.
+    /// Every window follows the one width.
+    private func setUpSidebarResizing() {
+        resizeHandle.onDrag = { [weak self] delta in
+            guard let self else { return }
+            let start = self.widthAtDragStart ?? self.shownSidebarWidth
+            self.widthAtDragStart = start
+            SidebarWidthSetting.shared.preview(start + delta)
+        }
+        resizeHandle.onEnd = { [weak self] in
+            self?.widthAtDragStart = nil
+            SidebarWidthSetting.shared.save()
+        }
+        resizeHandle.onReset = { SidebarWidthSetting.shared.reset() }
+        widthSink = SidebarWidthSetting.shared.$width.dropFirst().sink { [weak self] width in
+            self?.applySidebarWidth(width)
+        }
+    }
+
+    private func applySidebarWidth(_ width: CGFloat) {
+        // Hidden or slid out over the page: the drag handle is hidden, so only a change
+        // from another window lands here; it applies when the sidebar shows again.
+        guard state.sidebarVisible else {
+            if sidebarRevealedOverPage { sidebarWidth?.constant = width }
+            return
+        }
+        sidebarWidth?.constant = width
+        webLeading?.constant = width
+    }
+
     private func setSidebar(visible: Bool) {
         sidebarRevealedOverPage = false
         revealEdge.isHidden = visible
+        resizeHandle.isHidden = !visible
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
-            sidebarWidth?.animator().constant = visible ? Theme.sidebarWidth : 0
-            webLeading?.animator().constant = visible ? Theme.sidebarWidth : Theme.contentInset
+            sidebarWidth?.animator().constant = visible ? shownSidebarWidth : 0
+            webLeading?.animator().constant = visible ? shownSidebarWidth : Theme.contentInset
         }
     }
 
@@ -316,7 +364,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         sidebarRevealedOverPage = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
-            sidebarWidth?.animator().constant = Theme.sidebarWidth
+            sidebarWidth?.animator().constant = shownSidebarWidth
         }
     }
 

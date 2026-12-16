@@ -158,6 +158,9 @@ public enum SettingKey {
     /// The profile the main window shows (restored at launch).
     public static let currentProfile = "currentProfile"
 
+    /// The sidebar's width in points (`SidebarWidth`), the same in every window.
+    public static let sidebarWidth = "sidebarWidth"
+
     /// The web search engine (`SearchEngine` raw value).
     public static let searchEngine = "searchEngine"
 

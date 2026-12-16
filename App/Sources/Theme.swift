@@ -5,7 +5,6 @@ import UsunCore
 /// USUN brand tokens (docs/brand/usun-brand-guidelines.md, spec §5). Dark surfaces stay
 /// dominant: blue and violet are for highlights only, the gradient for primary buttons.
 enum Theme {
-    static let sidebarWidth: CGFloat = 240
     static let contentInset: CGFloat = 8
 
     static let background = Color(hex: 0x050816)   // Deep Space
@@ -32,6 +31,8 @@ enum Theme {
     /// The top row shared with the traffic lights (their centre is 16 pt down); the
     /// sidebar panel starts below it.
     static let titlebarRowHeight: CGFloat = 32
+    /// The traffic lights and the space after them, from the sidebar panel's edge.
+    static let trafficLightsWidth: CGFloat = 64
     static let tabRowHeight: CGFloat = 32
     /// Tab and folder rows: Inter 13.5 medium, as in Arc.
     static let rowFont = Font.custom("Inter", size: 13.5).weight(.medium)

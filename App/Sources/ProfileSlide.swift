@@ -47,7 +47,7 @@ final class ProfileSlide: ObservableObject {
         ]
     }
 
-    private var width: CGFloat { Theme.sidebarWidth - 2 * Theme.contentInset }
+    private var width: CGFloat { SidebarWidthSetting.shared.width - 2 * Theme.contentInset }
 
     // MARK: What is shown
 
