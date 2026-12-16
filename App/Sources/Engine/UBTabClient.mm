@@ -214,6 +214,24 @@ bool UBTabClient::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
   }
 }
 
+// No Chrome-style dialog: the tab is marked and the Task Manager (or its banner) offers
+// to end it; meanwhile Chromium keeps waiting.
+bool UBTabClient::OnRenderProcessUnresponsive(CefRefPtr<CefBrowser> browser,
+                                              CefRefPtr<CefUnresponsiveProcessCallback> callback) {
+  if (!IsOwnBrowser(browser)) {
+    return false;
+  }
+  NSLog(@"Usun: renderer not responding");
+  [tab_ rendererBecameUnresponsive:callback];
+  return true;
+}
+
+void UBTabClient::OnRenderProcessResponsive(CefRefPtr<CefBrowser> browser) {
+  if (IsOwnBrowser(browser)) {
+    [tab_ rendererBecameResponsive];
+  }
+}
+
 void UBTabClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
                                             TerminationStatus status,
                                             int error_code,

@@ -40,6 +40,13 @@ struct MemoryFooter: View {
         .help(helpText)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(meter.usage.map { "Memory: Usun uses \($0.summary)" } ?? "Memory")
+        // A click opens the Task Manager: which tabs use the memory, and End Process.
+        .contentShape(Rectangle())
+        .onTapGesture { TaskManagerWindowController.shared.show() }
+        .onHover { inside in
+            if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+        .help("Task Manager (⇧Esc): which tabs use memory; end a frozen one")
         .onAppear { meter.start() }
         .onDisappear { meter.stop() }
     }

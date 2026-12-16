@@ -80,6 +80,10 @@ public struct SmokeConfig: Sendable, Equatable {
         /// of smoke.html; 31 minutes later tab-two.html sleeps (its page closes, its row
         /// stays), media.html stays awake; selecting tab-two.html loads it again: pass.
         case sleep
+        /// Task Manager: frozen.html (an endless loop) opens in the background of
+        /// smoke.html; it shows in the Task Manager with its memory, End Process ends it
+        /// (the tab shows as crashed) and the browser goes on: tab-two.html loads: pass.
+        case taskManager = "task-manager"
     }
 
     public struct Result: Codable, Equatable, Sendable {

@@ -61,6 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         DevToolsSettings.shared.load(from: opened.store)
         SearchSettings.shared.load(from: opened.store)
         SidebarWidthSetting.shared.load(from: opened.store)
+        MainActor.assumeIsolated {
+            TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
+        }
         // Before any tab exists: the engine must know the list and settings first.
         ContentBlockingSettings.shared.load(from: opened.store)
         do {
@@ -153,6 +156,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windowControllers.append(controller)
         controller.showWindow(nil)
         return controller
+    }
+
+    /// Every loaded tab of every window, with its profile's name (the Task Manager's list).
+    private func liveTabs() -> [TaskManagerModel.LiveTab] {
+        windowControllers.flatMap { controller in
+            controller.session.states.values.flatMap { state in
+                state.models.values.filter(\.isLoaded).map {
+                    TaskManagerModel.LiveTab(model: $0, profileName: state.profileRecord.name)
+                }
+            }
+        }
+    }
+
+    @objc func usunShowTaskManager(_ sender: Any?) {
+        MainActor.assumeIsolated { TaskManagerWindowController.shared.show() }
     }
 
     /// The window the user is working in: the key window, or the window a key sheet

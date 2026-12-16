@@ -83,6 +83,14 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// The id of the renderer process the page runs in (0 before it has loaded, after a crash
 /// and once closed). Tabs of the same site may share one.
 @property(nonatomic, readonly) int rendererPID;
+/// YES while the page's renderer has not handled input for 15 seconds or more (Chromium's
+/// hang monitor), until it does again or ends. The delegate gets tabDidChangeState:.
+@property(nonatomic, readonly) BOOL isUnresponsive;
+
+/// Ends the page's renderer process at once, like Force Quit (a frozen page included).
+/// The page shows as crashed (tabRendererDidCrash:) until it is reloaded. Every tab in
+/// the same renderer process (`rendererPID`) ends with it. Does nothing without one.
+- (void)forceQuitRenderer;
 
 /// Asks every frame of the page whether audio or video is playing with sound, and calls
 /// `completion` on the main thread once one says so or after half a second (NO if no

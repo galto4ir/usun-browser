@@ -1,6 +1,7 @@
 #import "UBTab.h"
 
 #include "include/cef_browser.h"
+#include "include/cef_unresponsive_process_callback.h"
 
 class UBDevToolsClient;
 
@@ -26,6 +27,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// A user-initiated popup for an allowed URL (already filtered by UBTabClient).
 - (void)popupRequestedWithURL:(NSString*)url background:(BOOL)background;
 - (void)rendererTerminated;
+/// The hang monitor says the renderer is not responding; `callback` can end it.
+- (void)rendererBecameUnresponsive:(CefRefPtr<CefUnresponsiveProcessCallback>)callback;
+- (void)rendererBecameResponsive;
 /// The page's main frame now runs in renderer process `pid` (sent by the renderer helper).
 - (void)rendererProcessChanged:(int)pid;
 /// A frame answered a media query: it plays sound.

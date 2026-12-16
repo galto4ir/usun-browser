@@ -6,6 +6,7 @@
 #import "UBTabClient.h"
 #import "../../Helper/UBRendererIPC.h"
 
+#include <signal.h>
 #include "UBBlocker.h"
 #include "include/cef_image.h"
 #include "include/cef_values.h"
@@ -85,6 +86,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   BOOL _blockedStatePending;  // a stateChanged for the count is queued
   BOOL _closing;
   void (^_mediaCheck)(BOOL);  // waiting for a frame to say it plays sound
+  CefRefPtr<CefUnresponsiveProcessCallback> _unresponsive;  // while not responding
 }
 
 @synthesize url = _url;
@@ -479,6 +481,8 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 - (void)browserClosed {
   _browser = nullptr;
   _rendererPID = 0;
+  _unresponsive = nullptr;
+  _isUnresponsive = NO;
   if (_devTools) {
     // DevTools of a closed page have nothing to show. One that was requested but never
     // created will not be now: stop waiting for it (it closes itself if it appears).
@@ -499,6 +503,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 }
 
 - (void)releaseEngineObjects {
+  _unresponsive = nullptr;
   _browser = nullptr;
   _devTools = nullptr;
   _client = nullptr;
@@ -611,8 +616,41 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   _rendererPID = pid;
 }
 
+- (void)rendererBecameUnresponsive:(CefRefPtr<CefUnresponsiveProcessCallback>)callback {
+  _unresponsive = callback;
+  if (!_isUnresponsive) {
+    _isUnresponsive = YES;
+    [self stateChanged];
+  }
+}
+
+- (void)rendererBecameResponsive {
+  _unresponsive = nullptr;
+  if (_isUnresponsive) {
+    _isUnresponsive = NO;
+    [self stateChanged];
+  }
+}
+
+- (void)forceQuitRenderer {
+  if (_unresponsive) {
+    // Chromium's own way: it ends the process and reports it (OnRenderProcessTerminated).
+    CefRefPtr<CefUnresponsiveProcessCallback> callback = _unresponsive;
+    _unresponsive = nullptr;
+    callback->Terminate();
+    return;
+  }
+  // A busy page Chromium has not called hung yet: end its process directly. Chromium
+  // sees it go and reports it the same way. Only a renderer this page runs in.
+  if (_rendererPID > 0 && _browser) {
+    kill(_rendererPID, SIGKILL);
+  }
+}
+
 - (void)rendererTerminated {
   _rendererPID = 0;
+  _unresponsive = nullptr;
+  _isUnresponsive = NO;
   self.isCrashed = YES;
   self.isLoading = NO;
   id<UBTabDelegate> delegate = self.delegate;

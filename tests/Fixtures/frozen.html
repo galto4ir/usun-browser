@@ -1,0 +1,4 @@
+<!doctype html>
+<title>FROZEN</title>
+<p>This page freezes itself: an endless loop on its main thread (the task-manager smoke scenario ends its process).</p>
+<script>setTimeout(() => { for (;;) {} }, 300);</script>
