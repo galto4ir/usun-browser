@@ -6,7 +6,15 @@ import AppKit
 enum WindowSnapshot {
     static func scheduleIfAsked() {
         guard let path = ProcessInfo.processInfo.environment["USUN_SNAPSHOT"], !path.isEmpty else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+        // 1: the hidden sidebar slid out over the page; 2: the same after a profile switch
+        // made while it was hidden.
+        if let reveal = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_REVEAL"], reveal == "1" || reveal == "2" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                (NSApp.windows.first(where: { $0.isVisible })?.windowController as? BrowserWindowController)?
+                    .revealSidebarForTesting(switchingProfile: reveal == "2")
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
             save(to: path)
         }
     }

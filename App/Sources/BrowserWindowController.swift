@@ -36,7 +36,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// The width when a drag at the sidebar's edge began.
     private var widthAtDragStart: CGFloat?
     private let sidebarHover = HoverTracker()
-    private var sidebarHost: NSView?
+    private var sidebarHost: NSHostingView<SessionSidebar>?
     private var sidebarWidth: NSLayoutConstraint?
     private var webLeading: NSLayoutConstraint?
     /// The sidebar's left edge: 0 when shown, minus its width when hidden. It slides; its
@@ -370,6 +370,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         resizeHandle.isHidden = !visible
         setTrafficLights(visible: visible)
         guard let root = window?.contentView, let sidebar = sidebarHost else { return }
+        setSidebarOpaque(!visible)
         let inset = Theme.contentInset
         let width = shownSidebarWidth
         let duration = Self.sidebarSlideDuration
@@ -415,6 +416,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         moveSidebarOverPage(to: 0)
     }
 
+    /// For development pictures (USUN_SNAPSHOT_REVEAL): the slid-out sidebar.
+    func revealSidebarForTesting(switchingProfile: Bool) {
+        state.sidebarVisible = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            if switchingProfile, let made = try? self.slide.session.profiles.create(
+                name: "Reveal Two", icon: "🌙", color: "#e0a040",
+                theme: ProfileTheme(appearance: .dark, intensity: 0.5, grain: 0.3)) {
+                self.switchProfile(to: made.id)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.revealSidebarOverPage() }
+        }
+    }
+
     /// The pointer left the slid-out sidebar: slide it back.
     private func hideSidebarOverPage() {
         guard sidebarRevealedOverPage, !state.sidebarVisible else { return }
@@ -443,6 +457,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// Hiding and showing the sidebar (⌘S), and sliding it out over the page at the left edge.
     static let sidebarSlideDuration: CFTimeInterval = 0.35
     static let sidebarPeekDuration: CFTimeInterval = 0.28
+
+    /// Hidden, the sidebar draws its own opaque backdrop, for sliding out over the page.
+    private func setSidebarOpaque(_ opaque: Bool) {
+        guard let sidebar = sidebarHost, sidebar.rootView.opaque != opaque else { return }
+        sidebar.rootView.opaque = opaque
+    }
 
     /// The view's left edge as shown, counting a slide still running.
     private static func shownX(of view: NSView) -> CGFloat {
