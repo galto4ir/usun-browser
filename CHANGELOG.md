@@ -21,6 +21,9 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   row below it. The empty strip above them took clicks, so double-clicking the top of the
   sidebar did nothing. It now zooms the window, or does whatever System Settings › Desktop
   & Dock says for a title-bar double-click, as in Finder.
+- With the sidebar hidden, the close, minimise and zoom buttons hide too (as in Arc); they
+  come back with the sidebar, or while it slides out at the left edge. In full screen they
+  stay in macOS's bar.
 
 ### Sleeping tabs (2026-12-16)
 

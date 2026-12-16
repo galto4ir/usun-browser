@@ -48,6 +48,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var clickMonitor: Any?
     private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
+    private var trafficLightsVisible = true
     private(set) var commandBar: CommandBarController?
     /// A folder deletion asked for while a sheet was attached: it asks once the sheet ends.
     private var pendingFolderConfirmation: NSObjectProtocol?
@@ -350,6 +351,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         sidebarRevealedOverPage = false
         revealEdge.isHidden = visible
         resizeHandle.isHidden = !visible
+        setTrafficLights(visible: visible)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             sidebarWidth?.animator().constant = visible ? shownSidebarWidth : 0
@@ -362,6 +364,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func revealSidebarOverPage() {
         guard !state.sidebarVisible, !sidebarRevealedOverPage else { return }
         sidebarRevealedOverPage = true
+        setTrafficLights(visible: true)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             sidebarWidth?.animator().constant = shownSidebarWidth
@@ -372,9 +375,29 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func hideSidebarOverPage() {
         guard sidebarRevealedOverPage, !state.sidebarVisible else { return }
         sidebarRevealedOverPage = false
+        setTrafficLights(visible: false)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             sidebarWidth?.animator().constant = 0
+        }
+    }
+
+    /// The close, minimise and zoom buttons belong to the sidebar's top row (as in Arc):
+    /// they fade out with a hidden sidebar and come back when it shows or slides out.
+    /// In full screen macOS shows them in its own bar, so they are left alone.
+    private func setTrafficLights(visible: Bool) {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .compactMap { window.standardWindowButton($0) }
+        trafficLightsVisible = visible
+        // Faded out they are hidden too, so an unseen close button can't be clicked.
+        if visible { buttons.forEach { $0.isHidden = false } }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            buttons.forEach { $0.animator().alphaValue = visible ? 1 : 0 }
+        } completionHandler: { [weak self] in
+            guard let self, !self.trafficLightsVisible else { return }
+            buttons.forEach { $0.isHidden = true }
         }
     }
 
@@ -866,6 +889,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     // MARK: NSWindowDelegate
+
+    // Full screen shows the window buttons in macOS's own bar: show them there; back in
+    // a window they follow the sidebar again.
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window?.standardWindowButton(type)?.isHidden = false
+            window?.standardWindowButton(type)?.alphaValue = 1
+        }
+        trafficLightsVisible = true
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        setTrafficLights(visible: state.sidebarVisible || sidebarRevealedOverPage)
+    }
 
     func windowWillClose(_ notification: Notification) {
         TabDragTracker.shared.remove(self)
