@@ -4,6 +4,16 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Smaller profile icons and a New menu (2026-12-16)
+
+**Changed**
+- The profile icons at the bottom of the sidebar are smaller and all the same size (the
+  shown one no longer grows); a soft background shows only under the pointer, as in Arc.
+
+**Added**
+- The + at the bottom of the sidebar opens a New menu, as in Arc: New Profile (⇧⌘N),
+  New Folder, New Split (⌘D) and New Tab (⌘T). The + turns into an × while it is open.
+
 ### Steady command bar (2026-12-16)
 
 **Fixed**
