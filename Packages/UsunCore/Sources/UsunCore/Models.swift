@@ -15,12 +15,15 @@ public struct ProfileRecord: Equatable, Sendable, Identifiable {
     public var intensity: Double
     /// How much grain, 0…1.
     public var grain: Double
+    /// How much of the desktop shows through, blurred, 0…1.
+    public var glass: Double
 
     public init(
         id: String, name: String, icon: String, color: String, position: Int,
         appearance: ThemeAppearance = ProfileTheme.newProfile.appearance,
         intensity: Double = ProfileTheme.newProfile.intensity,
-        grain: Double = ProfileTheme.newProfile.grain
+        grain: Double = ProfileTheme.newProfile.grain,
+        glass: Double = ProfileTheme.standardGlass
     ) {
         self.id = id
         self.name = name
@@ -30,15 +33,17 @@ public struct ProfileRecord: Equatable, Sendable, Identifiable {
         self.appearance = appearance
         self.intensity = intensity
         self.grain = grain
+        self.glass = glass
     }
 
-    /// The three theme fields together.
+    /// The theme fields together.
     public var theme: ProfileTheme {
-        get { ProfileTheme(appearance: appearance, intensity: intensity, grain: grain) }
+        get { ProfileTheme(appearance: appearance, intensity: intensity, grain: grain, glass: glass) }
         set {
             appearance = newValue.appearance
             intensity = newValue.intensity
             grain = newValue.grain
+            glass = newValue.glass
         }
     }
 

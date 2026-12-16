@@ -12,6 +12,7 @@ final class ProfileCreator: ObservableObject {
     @Published var appearance = ProfileTheme.newProfile.appearance
     @Published var intensity = ProfileTheme.newProfile.intensity
     @Published var grain = ProfileTheme.newProfile.grain
+    @Published var glass = ProfileTheme.standardGlass
     @Published var showingTheme = false
 
     /// Starts afresh, with an icon and colour no profile uses yet.
@@ -23,6 +24,7 @@ final class ProfileCreator: ObservableObject {
         appearance = ProfileTheme.newProfile.appearance
         intensity = ProfileTheme.newProfile.intensity
         grain = ProfileTheme.newProfile.grain
+        glass = ProfileTheme.standardGlass
         showingTheme = false
         isOpen = true
     }
@@ -30,12 +32,12 @@ final class ProfileCreator: ObservableObject {
     func close() { isOpen = false }
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    var theme: ProfileTheme { ProfileTheme(appearance: appearance, intensity: intensity, grain: grain) }
+    var theme: ProfileTheme { ProfileTheme(appearance: appearance, intensity: intensity, grain: grain, glass: glass) }
 
     /// The profile as it would be: the panel is drawn in its theme.
     var preview: ProfileRecord {
         ProfileRecord(id: "", name: trimmedName.isEmpty ? "Profile" : trimmedName, icon: icon, color: color,
-                      position: 0, appearance: appearance, intensity: intensity, grain: grain)
+                      position: 0, appearance: appearance, intensity: intensity, grain: grain, glass: glass)
     }
 }
 
@@ -74,6 +76,10 @@ struct CreateProfilePanel: View {
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .fill(Theme.logoBlue)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
                             .opacity(creator.trimmedName.isEmpty ? 0.45 : 1)
                     )
                     .contentShape(Rectangle())
@@ -233,7 +239,7 @@ private struct CreatorThemePicker: View {
                 }
             }
 
-            ThemeSliders(intensity: $creator.intensity, grain: $creator.grain)
+            ThemeSliders(intensity: $creator.intensity, grain: $creator.grain, glass: $creator.glass)
                 .tint(Color(profileHex: creator.color))
         }
         .padding(14)

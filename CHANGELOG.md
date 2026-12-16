@@ -4,6 +4,14 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Glass: see the desktop through the window (2026-12-16)
+
+**Added**
+- Each profile has a Glass setting (theme picker, Edit Theme Color… and Edit Profile): how
+  much of the desktop shows through the window, blurred, as in Arc. At 0 the background is
+  solid; at full glass it is drawn at 25%. Existing profiles keep the look they had
+  (16%, the window's 88% background). Saved per profile; schema v6 adds the column.
+
 ### Create a Profile in the sidebar (2026-12-16)
 
 **Changed**
@@ -14,7 +22,7 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   bottom. The panel is drawn in the theme being chosen. Return creates, Esc cancels;
   profile swipes are off while it is open. Edit Profile keeps its dialog.
 - The panel follows the USUN brand: the Usun mark (Mercury and its star) at the top, the
-  title in Sora, and Create Profile in the logo's deep blue (#0A47B8).
+  title in Sora, and Create Profile in the logo's deep navy (#000F36, from the logo's sky).
 - Choose a Theme opens a dark theme picker beside the sidebar, as in Arc: a dotted pad to
   tap or drag on for any colour (hue across, strength down; a ring marks the chosen one),
   Light / Dark at its top, the palette's colours, and Intensity and Grain sliders in the

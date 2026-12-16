@@ -107,16 +107,28 @@ public struct ThemePalette: Equatable, Sendable {
 }
 
 /// How a profile's colour is shown: the appearance of the content over it, how much of the
-/// colour shows (`intensity`) and how much grain (`grain`), both from 0 to 1.
+/// colour shows (`intensity`), how much grain (`grain`) and how much of the desktop shows
+/// through, blurred (`glass`), all from 0 to 1.
 public struct ProfileTheme: Equatable, Sendable {
     public var appearance: ThemeAppearance
     public var intensity: Double
     public var grain: Double
+    public var glass: Double
 
-    public init(appearance: ThemeAppearance, intensity: Double, grain: Double) {
+    /// The glass the window had before it could be set (its background at 88%).
+    public static let standardGlass = 0.16
+
+    public init(appearance: ThemeAppearance, intensity: Double, grain: Double, glass: Double = standardGlass) {
         self.appearance = appearance
         self.intensity = intensity
         self.grain = grain
+        self.glass = glass
+    }
+
+    /// How opaque the background is drawn over the window's blur: 1 with no glass, down to
+    /// 0.25 with full glass (the desktop shows through clearly, still blurred).
+    public static func backgroundOpacity(glass: Double) -> Double {
+        1 - min(max(glass, 0), 1) * 0.75
     }
 
     /// For a profile created in the app or by an import without a theme.
@@ -172,7 +184,7 @@ public struct ProfileTheme: Equatable, Sendable {
             selection: selection,
             hover: selection.withAlpha(selection.alpha / 2),
             hasLightText: text == Self.lightText,
-            backgroundOpacity: 0.88,
+            backgroundOpacity: Self.backgroundOpacity(glass: glass),
             grainOpacity: grain * 0.25
         )
     }

@@ -82,7 +82,8 @@ final class ProfileManager: ObservableObject {
         let record = ProfileRecord(
             id: ProfileRecord.newID(), name: name, icon: icon, color: color,
             position: (profiles.map(\.position).max() ?? -1) + 1,
-            appearance: theme.appearance, intensity: theme.intensity, grain: theme.grain
+            appearance: theme.appearance, intensity: theme.intensity, grain: theme.grain,
+            glass: theme.glass
         )
         try store.insertProfile(record)
         profiles.append(record)
