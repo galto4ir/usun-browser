@@ -508,6 +508,7 @@ final class SmokeRunner {
                     MainActor.assumeIsolated {
                         manager.model.rows.contains { $0.tabs.contains { $0.id == frozen.id } && $0.memory > 0 }
                             && manager.model.rows.contains { $0.kind == .browser }
+                            && !manager.model.rows.contains { $0.kind == .helpers }
                     }
                 }, timeout: 10) {
                     MainActor.assumeIsolated {

@@ -3,8 +3,9 @@ import Darwin
 import SwiftUI
 import UsunCore
 
-/// The Task Manager's data: every loaded tab of every window, grouped by the renderer
-/// process it runs in, with its memory and CPU, plus the browser and its other helpers.
+/// The Task Manager's data: every open (loaded) tab of every window, grouped by the
+/// renderer process it runs in, with its memory and CPU, and Usun itself. Chromium's
+/// helper processes (GPU, network…) are not listed; they count in the total at the bottom.
 /// Reads every `interval` seconds off the main thread while the window is open. It runs in
 /// the browser process, so it keeps working while a page is frozen.
 @MainActor
@@ -87,7 +88,8 @@ final class TaskManagerModel: ObservableObject {
                 guard self.timer != nil else { return }
                 self.previous = now
                 self.previousTime = time
-                if self.rows != rows { self.rows = rows }
+                let tabRows = rows.filter { $0.kind != .helpers }
+                if self.rows != tabRows { self.rows = tabRows }
                 if self.total?.summary != total.summary { self.total = total }
             }
         }

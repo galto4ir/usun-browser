@@ -10,8 +10,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Task Manager window (Window ▸ Task Manager, ⇧Esc, or a click on the memory meter at
   the bottom of the sidebar): every loaded tab of every window and profile, with the
   memory and CPU of the process it runs in, most memory first; tabs sharing a process
-  are one row. Usun itself and its helpers (GPU, network, storage) have rows of their
-  own, and the total is at the bottom. It reads every 1.5 s, only while open.
+  are one row, and Usun itself has one. Chromium's helper processes (GPU, network…) are
+  not listed; they count in the total at the bottom. It reads every 1.5 s, only while open.
 - End (on a row) or End Process (⌫) ends a tab's process at once, like Force Quit, a
   frozen page included: the Task Manager runs in the browser, not in the page. The tab
   shows as crashed with Reload; the rest of the browser goes on.
