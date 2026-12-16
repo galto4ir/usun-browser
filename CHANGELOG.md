@@ -14,7 +14,7 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   bottom. The panel is drawn in the theme being chosen. Return creates, Esc cancels;
   profile swipes are off while it is open. Edit Profile keeps its dialog.
 - The panel follows the USUN brand: the Usun mark (Mercury and its star) at the top, the
-  title in Sora, and Create Profile in the logo's Astral Blue.
+  title in Sora, and Create Profile in the logo's deep blue (#0A47B8).
 - Choose a Theme opens a dark theme picker beside the sidebar, as in Arc: a dotted pad to
   tap or drag on for any colour (hue across, strength down; a ring marks the chosen one),
   Light / Dark at its top, the palette's colours, and Intensity and Grain sliders in the

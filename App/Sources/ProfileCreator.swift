@@ -67,13 +67,13 @@ struct CreateProfilePanel: View {
             Button(action: create) {
                 Text("Create Profile")
                     .font(Theme.ui(14, .semibold))
-                    .foregroundColor(Theme.background.opacity(creator.trimmedName.isEmpty ? 0.55 : 1))
+                    .foregroundColor(Color.white.opacity(creator.trimmedName.isEmpty ? 0.55 : 1))
                     .frame(maxWidth: .infinity)
                     .frame(height: 36)
-                    // The logo's colour (Astral Blue), solid.
+                    // The logo's deep blue, solid.
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Theme.astralBlue)
+                            .fill(Theme.logoBlue)
                             .opacity(creator.trimmedName.isEmpty ? 0.45 : 1)
                     )
                     .contentShape(Rectangle())

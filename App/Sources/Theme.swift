@@ -15,6 +15,8 @@ enum Theme {
     static let red = Color(hex: 0xFF6B6B)
 
     static let astralBlue = Color(hex: 0x00C2FF)
+    /// The deep blue of the logo's sky (a little lighter, for a button with white text).
+    static let logoBlue = Color(hex: 0x0A47B8)
     static let cosmicViolet = Color(hex: 0x6366FF)
     static let nebulaPurple = Color(hex: 0x8B5CF6)
     /// The first profile's color, and the accent where no profile applies.
