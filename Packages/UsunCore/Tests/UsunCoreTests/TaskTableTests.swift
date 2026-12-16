@@ -35,3 +35,21 @@ final class TaskTableTests: XCTestCase {
         XCTAssertNil(rows[0].cpu, "no previous reading yet")
     }
 }
+
+final class MemoryBreakdownTests: XCTestCase {
+    func testTheFourPartsAddUpToEverything() {
+        let mb: UInt64 = 1_048_576
+        let now: [Int32: ProcessSample] = [
+            1: ProcessSample(memory: 136 * mb, cpuTime: 0),   // Usun
+            2: ProcessSample(memory: 440 * mb, cpuTime: 0),   // graphics
+            3: ProcessSample(memory: 52 * mb, cpuTime: 0),    // network
+            10: ProcessSample(memory: 290 * mb, cpuTime: 0),  // Facebook
+            11: ProcessSample(memory: 30 * mb, cpuTime: 0),   // an iframe's renderer
+        ]
+        let rows = TaskTable.rows(tabs: [TaskTab(id: "f", title: "Facebook", profileName: "", pid: 10)],
+                                  appPID: 1, processes: [1, 2, 3, 10, 11], now: now, previous: [:], elapsed: 0)
+        let parts = MemoryBreakdown(rows: rows, now: now, graphicsPIDs: [2])
+        XCTAssertEqual(parts, MemoryBreakdown(tabs: 290 * mb, browser: 136 * mb, graphics: 440 * mb, other: 82 * mb))
+        XCTAssertEqual(parts.total, 948 * mb)
+    }
+}

@@ -20,6 +20,8 @@ final class TaskManagerModel: ObservableObject {
 
     @Published private(set) var rows: [TaskRow] = []
     @Published private(set) var total: MemoryUsage?
+    /// Where the total goes (the bar at the bottom).
+    @Published private(set) var breakdown: MemoryBreakdown?
 
     /// Every loaded tab right now (set by the app).
     var liveTabs: () -> [LiveTab] = { [] }
@@ -80,6 +82,8 @@ final class TaskManagerModel: ObservableObject {
             let elapsed = previousTime.map { time - $0 } ?? 0
             let rows = TaskTable.rows(tabs: tabs, appPID: app, processes: processes,
                                       now: now, previous: previous, elapsed: elapsed)
+            let graphics = Set(processes.filter(Self.isGraphicsProcess))
+            let breakdown = MemoryBreakdown(rows: rows, now: now, graphicsPIDs: graphics)
             let used = now.values.reduce(UInt64(0)) { $0 + $1.memory }
             let total = MemoryUsage(used: used, total: ProcessInfo.processInfo.physicalMemory)
             Task { @MainActor in
@@ -91,6 +95,7 @@ final class TaskManagerModel: ObservableObject {
                 let tabRows = rows.filter { $0.kind != .helpers }
                 if self.rows != tabRows { self.rows = tabRows }
                 if self.total?.summary != total.summary { self.total = total }
+                if self.breakdown != breakdown { self.breakdown = breakdown }
             }
         }
     }
@@ -115,6 +120,42 @@ final class TaskManagerModel: ObservableObject {
         mach_timebase_info(&info)
         return info
     }()
+
+    /// Chromium's graphics process: a helper started with `--type=gpu-process`. Its
+    /// arguments don't change, so each process is looked at once.
+    nonisolated private static func isGraphicsProcess(_ pid: Int32) -> Bool {
+        graphicsLock.lock()
+        defer { graphicsLock.unlock() }
+        if let known = graphicsCache[pid] { return known }
+        let found = arguments(of: pid).contains("--type=gpu-process")
+        graphicsCache[pid] = found
+        return found
+    }
+
+    nonisolated(unsafe) private static var graphicsCache: [Int32: Bool] = [:]
+    nonisolated private static let graphicsLock = NSLock()
+
+    /// A process's command-line arguments (empty if they can't be read).
+    nonisolated private static func arguments(of pid: Int32) -> [String] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return [] }
+        // argc, the executable path, padding, then argc NUL-terminated arguments.
+        let argc = buffer.withUnsafeBytes { $0.load(as: Int32.self) }
+        var index = 4
+        while index < size, buffer[index] != 0 { index += 1 }
+        while index < size, buffer[index] == 0 { index += 1 }
+        var arguments: [String] = []
+        while index < size, arguments.count < argc {
+            let start = index
+            while index < size, buffer[index] != 0 { index += 1 }
+            arguments.append(String(decoding: buffer[start..<index], as: UTF8.self))
+            index += 1
+        }
+        return arguments
+    }
 
     nonisolated private static func childProcesses(of pid: Int32) -> [Int32] {
         let count = proc_listchildpids(pid, nil, 0)
@@ -198,24 +239,91 @@ struct TaskManagerView: View {
                 .width(52)
             }
             Divider()
-            HStack {
-                if let total = model.total {
-                    Text("Usun uses \(total.summary)")
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
+            VStack(alignment: .leading, spacing: 10) {
+                if let breakdown = model.breakdown, let total = model.total {
+                    MemoryBar(breakdown: breakdown, total: total)
                 }
-                Spacer()
-                Button("End Process") { if let selected { model.endProcess(selected) } }
-                    .disabled(selected?.kind != .tabs)
-                    .keyboardShortcut(.delete, modifiers: [])
+                HStack {
+                    Spacer()
+                    Button("End Process") { if let selected { model.endProcess(selected) } }
+                        .disabled(selected?.kind != .tabs)
+                        .keyboardShortcut(.delete, modifiers: [])
+                }
             }
-            .padding(10)
+            .padding(12)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
         .frame(minWidth: 440, minHeight: 260)
     }
 
     static func bytes(_ value: UInt64) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .memory)
+    }
+}
+
+/// Where Usun's memory goes, as one bar (like a disk-usage bar): tabs, Usun itself,
+/// graphics and the rest, with a legend. The parts add up to the total.
+private struct MemoryBar: View {
+    let breakdown: MemoryBreakdown
+    let total: MemoryUsage
+
+    private var parts: [(name: String, bytes: UInt64, color: Color)] {
+        [
+            ("Tabs", breakdown.tabs, Theme.astralBlue),
+            ("Usun", breakdown.browser, Theme.cosmicViolet),
+            ("Graphics", breakdown.graphics, Theme.nebulaPurple),
+            ("Other", breakdown.other, Theme.muted),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Usun uses \(TaskManagerView.bytes(breakdown.total))")
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                Spacer()
+                Text("\(total.percentText) of \(MemoryUsage.format(total.total)) RAM")
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
+            GeometryReader { proxy in
+                HStack(spacing: 2) {
+                    ForEach(parts.filter { $0.bytes > 0 }, id: \.name) { part in
+                        Rectangle()
+                            .fill(part.color)
+                            .frame(width: max(3, (proxy.size.width - 6) * fraction(part.bytes)))
+                    }
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 10)
+            .animation(.easeOut(duration: 0.3), value: breakdown)
+            HStack(spacing: 14) {
+                ForEach(parts, id: \.name) { part in
+                    HStack(spacing: 5) {
+                        Circle().fill(part.color).frame(width: 8, height: 8)
+                        Text(part.name).foregroundColor(.secondary)
+                        Text(TaskManagerView.bytes(part.bytes)).monospacedDigit()
+                    }
+                    .font(.system(size: 11))
+                    .help(help(part.name))
+                }
+            }
+        }
+    }
+
+    private func fraction(_ bytes: UInt64) -> CGFloat {
+        breakdown.total == 0 ? 0 : CGFloat(Double(bytes) / Double(breakdown.total))
+    }
+
+    private func help(_ name: String) -> String {
+        switch name {
+        case "Tabs": return "The open tabs listed above"
+        case "Usun": return "The app itself: windows, sidebar, settings"
+        case "Graphics": return "Chromium's graphics process: draws every page to the screen"
+        default: return "Network, storage, and parts of pages from other sites (ads, embeds)"
+        }
     }
 }
 

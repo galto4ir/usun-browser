@@ -92,3 +92,32 @@ public enum TaskTable {
         return rows.sorted { $0.memory != $1.memory ? $0.memory > $1.memory : $0.id < $1.id }
     }
 }
+
+/// Where the browser's memory goes, for the Task Manager's bar: the tabs' renderers, Usun
+/// itself, Chromium's graphics process, and the rest (network, storage, pages' parts from
+/// other sites…). The four add up to `total`.
+public struct MemoryBreakdown: Equatable, Sendable {
+    public var tabs: UInt64
+    public var browser: UInt64
+    public var graphics: UInt64
+    public var other: UInt64
+
+    public var total: UInt64 { tabs + browser + graphics + other }
+
+    public init(tabs: UInt64, browser: UInt64, graphics: UInt64, other: UInt64) {
+        self.tabs = tabs
+        self.browser = browser
+        self.graphics = graphics
+        self.other = other
+    }
+
+    /// From all the rows (helpers included), the readings, and the graphics processes.
+    public init(rows: [TaskRow], now: [Int32: ProcessSample], graphicsPIDs: Set<Int32>) {
+        let total = now.values.reduce(UInt64(0)) { $0 + $1.memory }
+        let tabs = rows.filter { $0.kind == .tabs }.reduce(UInt64(0)) { $0 + $1.memory }
+        let browser = rows.first { $0.kind == .browser }?.memory ?? 0
+        let graphics = graphicsPIDs.reduce(UInt64(0)) { $0 + (now[$1]?.memory ?? 0) }
+        self.init(tabs: tabs, browser: browser, graphics: graphics,
+                  other: total - min(total, tabs + browser + graphics))
+    }
+}
