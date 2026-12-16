@@ -68,6 +68,10 @@ public struct SmokeConfig: Sendable, Equatable {
         /// Load `url`, then open tab-two.html in 19 more tabs, each selected so it loads;
         /// pass when all 20 have finished loading (`elapsedMs` is the time for all of them).
         case bench
+        /// Benchmark of switching: 20 loaded tabs in each of two profiles, then tab switches
+        /// and profile switches, each timed by the window's frames (the longest frame is the
+        /// stutter). Logs "Usun bench:" lines; passes once measured.
+        case benchSwitch = "bench-switch"
     }
 
     public struct Result: Codable, Equatable, Sendable {

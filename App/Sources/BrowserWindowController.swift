@@ -259,11 +259,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if commandBar?.model.mode != .pickForPane || state.pendingPane == nil { commandBar?.close() }
         layOutPanes()
         emptyPanel.isHidden = model != nil
-        // The window title (Window menu, Mission Control) follows the tab's title.
-        window?.title = "Usun Browser"
+        // The window title (Window menu, Mission Control) follows the tab's title. Set only
+        // when it changes: each set updates the Window menu and accessibility (~1 ms).
+        titleSink = nil
+        if model == nil { setWindowTitle("") }
         titleSink = model?.$record.map(\.displayTitle).removeDuplicates().sink { [weak self] title in
-            self?.window?.title = title.isEmpty ? "Usun Browser" : title
+            self?.setWindowTitle(title)
         }
+    }
+
+    private func setWindowTitle(_ title: String) {
+        let shown = title.isEmpty ? "Usun Browser" : title
+        if window?.title != shown { window?.title = shown }
     }
 
     private func layOutPanes() {

@@ -43,7 +43,7 @@ make test     # unit tests for the Swift core
 make smoke    # end-to-end: launches the app on local pages and checks they rendered
 ```
 
-`make release` builds the optimized app (`build/DerivedData/Build/Products/Release/`): use it day to day and for benchmarks. `make smoke` and `scripts/bench.sh` accept `CONFIG=Release`.
+`make run` builds and opens the optimized app (`build/DerivedData/Build/Products/Release/`), the one to use day to day; `make run CONFIG=Debug` opens the debug build. `make release` only builds it. `make smoke` and `scripts/bench.sh` accept `CONFIG=Release`.
 
 The first `make run` downloads pinned, checksum-verified copies of cmake, xcodegen
 (`tools.lock`) and Chromium Embedded Framework (`cef.lock`) into `vendor/`. After that,

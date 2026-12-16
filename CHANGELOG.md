@@ -4,6 +4,25 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Smoother Profile and tab switching (2026-12-16)
+
+**Changed**
+- Every Profile the window holds (shown before, or prepared beside the shown one) keeps
+  its sidebar built. A switch now moves and shows sidebars instead of building the new
+  Profile's rows from scratch, and the Profile coming in slides in as its live sidebar,
+  not a still copy. Measured on the optimized build with 20 tabs in each of two Profiles:
+  the switch call went from ~50 ms to ~23 ms, the longest frame from ~80 ms to ~46 ms;
+  a tab switch call from ~11 ms to ~8 ms.
+- The window title is set only when it changes (it was set twice on every tab switch).
+- `make run` now builds and opens the optimized (Release) build, the one to use day to
+  day: the Debug build's SwiftUI is several times slower. `make run CONFIG=Debug` opens
+  the debug build.
+
+**Tests**
+- `scripts/bench.sh` also measures switching (`bench-switch`): tab switches among four
+  tabs and Profile switches, each timed by the window's frames (longest frame = the
+  stutter you see).
+
 ### Memory meter (2026-12-15)
 
 **Added**
