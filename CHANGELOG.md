@@ -4,6 +4,42 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Arc-style top row and resizable sidebar (2026-12-16)
+
+**Added**
+- Drag the sidebar's right edge to make it wider or narrower (200–480 pt), as in Arc.
+  Every window uses the one width, and it is remembered; double-click the edge for the
+  standard 240 pt.
+- A sidebar button right after the traffic lights hides the sidebar (as ⌘S does).
+- Bigger sidebar text: tab and folder rows 14.5 pt (were 13.5), the address 14 pt, the
+  Profile's name above the tabs 13.5 pt (was 12); rows are 34 pt tall (were 32).
+- For development: `USUN_SNAPSHOT=<file.png>` saves a picture of the window 4 s after
+  launch (no screen-recording permission needed).
+
+**Fixed**
+- The back, forward and reload buttons now sit in the traffic lights' row instead of a
+  row below it. The empty strip above them took clicks, so double-clicking the top of the
+  sidebar did nothing. It now zooms the window, or does whatever System Settings › Desktop
+  & Dock says for a title-bar double-click, as in Finder.
+- With the sidebar hidden, the close, minimise and zoom buttons hide too (as in Arc); they
+  come back with the sidebar, or while it slides out at the left edge. In full screen they
+  stay in macOS's bar.
+- Smoother sidebar hide and show (⌘S, and sliding out at the left edge): the slide is a
+  Core Animation move run by the window server on the GPU, not by the main thread that
+  Chromium shares, so a busy page can't make it stutter. The sidebar keeps its width and
+  the page is resized once instead of on every frame. Before: longest frame 57 ms, 46
+  slow frames (over 25 ms) in 10 toggles; now 0 (`scripts/bench.sh`, new "sidebar
+  toggle" line, which also checks where both end up).
+- The sidebar slide is slower and softer: 0.35 s (sliding out at the left edge 0.28 s)
+  with a curve that starts gently and settles slowly, instead of a quick 0.2 s snap.
+- Profile swipe: the profile you leave now slides out beside the new one. It used to be
+  hidden the moment the fingers lifted and fly off to the side while fading (the views
+  were laid out for the slide's end, where it no longer counts as in). A cancelled swipe
+  had the same glitch for the profile sliding back; fixed too.
+- For development: `scripts/bench.sh`'s app has a `bench-swipe` scenario: two-finger
+  profile swipes sent step by step as the trackpad does, to a profile already shown and to
+  one shown for the first time, with the frames timed and (`USUN_SNAPSHOT_DIR`) pictures.
+
 ### Sleeping tabs (2026-12-16)
 
 **Added**

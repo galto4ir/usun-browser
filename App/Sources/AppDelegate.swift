@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.mainMenu = MainMenu.make()
         didFinishLaunching = true
         openFirstWindowIfReady()
+        WindowSnapshot.scheduleIfAsked()
     }
 
     /// "About Usun Browser" menu item (reached through the responder chain).
@@ -59,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         DevToolsSettings.shared.load(from: opened.store)
         SearchSettings.shared.load(from: opened.store)
+        SidebarWidthSetting.shared.load(from: opened.store)
         // Before any tab exists: the engine must know the list and settings first.
         ContentBlockingSettings.shared.load(from: opened.store)
         do {

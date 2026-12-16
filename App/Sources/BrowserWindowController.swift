@@ -31,10 +31,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let dropOverlay = DropOverlayView()
     private let emptyPanel: NSHostingView<EmptyTabsPanel>
     private let revealEdge = EdgeHoverView()
+    private let resizeHandle = SidebarResizeHandle()
+    private var widthSink: AnyCancellable?
+    /// The width when a drag at the sidebar's edge began.
+    private var widthAtDragStart: CGFloat?
     private let sidebarHover = HoverTracker()
     private var sidebarHost: NSView?
     private var sidebarWidth: NSLayoutConstraint?
     private var webLeading: NSLayoutConstraint?
+    /// The sidebar's left edge: 0 when shown, minus its width when hidden. It slides; its
+    /// width never animates (that laid out every row on every frame).
+    private var sidebarLeading: NSLayoutConstraint?
+    /// The page card's right edge, and its fixed width while it slides (only one of the
+    /// two is active): the page moves instead of resizing every frame.
+    private var webTrailing: NSLayoutConstraint?
+    private var webSlideWidth: NSLayoutConstraint?
+    /// Counts sidebar animations, so only the last one's end puts the page back.
+    private var sidebarAnimation = 0
     private var titleSink: AnyCancellable?
     private var layoutSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
@@ -44,6 +57,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var clickMonitor: Any?
     private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
+    private var trafficLightsVisible = true
     private(set) var commandBar: CommandBarController?
     /// A folder deletion asked for while a sheet was attached: it asks once the sheet ends.
     private var pendingFolderConfirmation: NSObjectProtocol?
@@ -74,6 +88,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         super.init(window: window)
         window.delegate = self
         window.contentView = makeContent()
+        setUpSidebarResizing()
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
             // Shows what the list kept: a layout it refused springs back.
@@ -151,6 +166,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             onNewProfile: { [weak self] in self?.onNewProfile?() }
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
+        // The sidebar draws its own top row beside the traffic lights (as in Arc): no
+        // title bar inset, so that row is at the top and takes double-clicks and drags.
+        sidebar.safeAreaRegions = []
         sidebar.wantsLayer = true
         sidebar.layer?.masksToBounds = true
         sidebarHost = sidebar
@@ -169,7 +187,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         emptyPanel.layer?.masksToBounds = true
 
         // Order matters: the sidebar sits above the page so it can slide out over it.
-        for view in [background, webContainer, sidebar, revealEdge] {
+        // Sidebar slides are Core Animation moves of these layers.
+        root.wantsLayer = true
+        webContainer.wantsLayer = true
+        for view in [background, webContainer, sidebar, resizeHandle, revealEdge] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
@@ -194,21 +215,33 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         webContainer.addSubview(dropOverlay)
 
         let inset = Theme.contentInset
-        let width = sidebar.widthAnchor.constraint(equalToConstant: Theme.sidebarWidth)
+        let shownWidth = SidebarWidthSetting.shared.width
+        let width = sidebar.widthAnchor.constraint(equalToConstant: shownWidth)
         // The page starts after the sidebar; with the sidebar hidden it keeps the inset.
-        let leading = webContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Theme.sidebarWidth)
+        let leading = webContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: shownWidth)
+        let sidebarLeading = sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor)
+        let trailing = webContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset)
         sidebarWidth = width
         webLeading = leading
+        self.sidebarLeading = sidebarLeading
+        webTrailing = trailing
+        webSlideWidth = webContainer.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             background.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             background.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             background.topAnchor.constraint(equalTo: root.topAnchor),
             background.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
-            sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sidebarLeading,
             sidebar.topAnchor.constraint(equalTo: root.topAnchor),
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             width,
+
+            // The sidebar's right edge, over the gap before the page card.
+            resizeHandle.centerXAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            resizeHandle.topAnchor.constraint(equalTo: root.topAnchor, constant: Theme.titlebarRowHeight),
+            resizeHandle.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            resizeHandle.widthAnchor.constraint(equalToConstant: 8),
 
             revealEdge.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             revealEdge.topAnchor.constraint(equalTo: root.topAnchor),
@@ -216,7 +249,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             revealEdge.widthAnchor.constraint(equalToConstant: 6),
 
             leading,
-            webContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            trailing,
             webContainer.topAnchor.constraint(equalTo: root.topAnchor, constant: inset),
             webContainer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
         ])
@@ -299,13 +332,77 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: Sidebar
 
+    private var shownSidebarWidth: CGFloat { SidebarWidthSetting.shared.width }
+
+    /// Dragging the sidebar's edge (as in Arc); double-click puts back the standard width.
+    /// Every window follows the one width.
+    private func setUpSidebarResizing() {
+        resizeHandle.onDrag = { [weak self] delta in
+            guard let self else { return }
+            let start = self.widthAtDragStart ?? self.shownSidebarWidth
+            self.widthAtDragStart = start
+            SidebarWidthSetting.shared.preview(start + delta)
+        }
+        resizeHandle.onEnd = { [weak self] in
+            self?.widthAtDragStart = nil
+            SidebarWidthSetting.shared.save()
+        }
+        resizeHandle.onReset = { SidebarWidthSetting.shared.reset() }
+        widthSink = SidebarWidthSetting.shared.$width.dropFirst().sink { [weak self] width in
+            self?.applySidebarWidth(width)
+        }
+    }
+
+    private func applySidebarWidth(_ width: CGFloat) {
+        // Hidden or slid out over the page: the drag handle is hidden, so only a change
+        // from another window lands here; it applies when the sidebar shows again.
+        sidebarWidth?.constant = width
+        if state.sidebarVisible {
+            webLeading?.constant = width
+        } else if !sidebarRevealedOverPage {
+            sidebarLeading?.constant = -width
+        }
+    }
+
     private func setSidebar(visible: Bool) {
         sidebarRevealedOverPage = false
         revealEdge.isHidden = visible
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            sidebarWidth?.animator().constant = visible ? Theme.sidebarWidth : 0
-            webLeading?.animator().constant = visible ? Theme.sidebarWidth : Theme.contentInset
+        resizeHandle.isHidden = !visible
+        setTrafficLights(visible: visible)
+        guard let root = window?.contentView, let sidebar = sidebarHost else { return }
+        let inset = Theme.contentInset
+        let width = shownSidebarWidth
+        let duration = Self.sidebarSlideDuration
+        // Where both are on screen now (mid-slide too), before the jump to the end.
+        root.layoutSubtreeIfNeeded()
+        let sidebarFrom = Self.shownX(of: sidebar)
+        let pageFrom = Self.shownX(of: webContainer)
+
+        // The end layout at once, without animation. Showing, the page keeps the width of
+        // a page without the sidebar until the slide ends (its right part past the window
+        // edge), so Chromium resizes it once, after the slide; hiding, it resizes once now.
+        sidebarAnimation += 1
+        let animation = sidebarAnimation
+        sidebarLeading?.constant = visible ? 0 : -width
+        webLeading?.constant = visible ? width : inset
+        if visible {
+            webTrailing?.isActive = false
+            webSlideWidth?.constant = root.bounds.width - 2 * inset
+            webSlideWidth?.isActive = true
+        } else {
+            webSlideWidth?.isActive = false
+            webTrailing?.isActive = true
+        }
+        root.layoutSubtreeIfNeeded()
+
+        // The slide itself runs in Core Animation (the window server, on the GPU), not on
+        // the main thread that Chromium shares: a busy page can't make it stutter.
+        Self.slide(sidebar, from: sidebarFrom, duration: duration)
+        Self.slide(webContainer, from: pageFrom, duration: duration)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, animation == self.sidebarAnimation, self.state.sidebarVisible else { return }
+            self.webSlideWidth?.isActive = false
+            self.webTrailing?.isActive = true
         }
     }
 
@@ -314,19 +411,76 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func revealSidebarOverPage() {
         guard !state.sidebarVisible, !sidebarRevealedOverPage else { return }
         sidebarRevealedOverPage = true
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
-            sidebarWidth?.animator().constant = Theme.sidebarWidth
-        }
+        setTrafficLights(visible: true)
+        moveSidebarOverPage(to: 0)
     }
 
     /// The pointer left the slid-out sidebar: slide it back.
     private func hideSidebarOverPage() {
         guard sidebarRevealedOverPage, !state.sidebarVisible else { return }
         sidebarRevealedOverPage = false
+        setTrafficLights(visible: false)
+        moveSidebarOverPage(to: -shownSidebarWidth)
+    }
+
+    private func moveSidebarOverPage(to leading: CGFloat) {
+        guard let root = window?.contentView, let sidebar = sidebarHost else { return }
+        root.layoutSubtreeIfNeeded()
+        let from = Self.shownX(of: sidebar)
+        sidebarLeading?.constant = leading
+        root.layoutSubtreeIfNeeded()
+        Self.slide(sidebar, from: from, duration: Self.sidebarPeekDuration)
+    }
+
+    /// For the smoke run: the sidebar's and the page's edges once a slide has ended.
+    var sidebarLayoutForTesting: (sidebarX: CGFloat, pageX: CGFloat, pageRight: CGFloat, windowWidth: CGFloat) {
+        let root = window?.contentView
+        root?.layoutSubtreeIfNeeded()
+        return (sidebarHost?.frame.minX ?? .nan, webContainer.frame.minX, webContainer.frame.maxX,
+                root?.bounds.width ?? .nan)
+    }
+
+    /// Hiding and showing the sidebar (⌘S), and sliding it out over the page at the left edge.
+    static let sidebarSlideDuration: CFTimeInterval = 0.35
+    static let sidebarPeekDuration: CFTimeInterval = 0.28
+
+    /// The view's left edge as shown, counting a slide still running.
+    private static func shownX(of view: NSView) -> CGFloat {
+        let shift = view.layer?.presentation()?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0
+        return view.frame.minX + shift
+    }
+
+    /// Slides `view` from `x` to where it now is, as a Core Animation move of its layer.
+    private static func slide(_ view: NSView, from x: CGFloat, duration: CFTimeInterval) {
+        guard let layer = view.layer else { return }
+        let offset = x - view.frame.minX
+        layer.removeAnimation(forKey: "usun.slide")
+        guard abs(offset) > 0.5 else { return }
+        let move = CABasicAnimation(keyPath: "transform.translation.x")
+        move.fromValue = offset
+        move.toValue = 0
+        move.duration = duration
+        // Soft at both ends: starts gently, glides, settles slowly (as in Arc).
+        move.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
+        layer.add(move, forKey: "usun.slide")
+    }
+
+    /// The close, minimise and zoom buttons belong to the sidebar's top row (as in Arc):
+    /// they fade out with a hidden sidebar and come back when it shows or slides out.
+    /// In full screen macOS shows them in its own bar, so they are left alone.
+    private func setTrafficLights(visible: Bool) {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .compactMap { window.standardWindowButton($0) }
+        trafficLightsVisible = visible
+        // Faded out they are hidden too, so an unseen close button can't be clicked.
+        if visible { buttons.forEach { $0.isHidden = false } }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
-            sidebarWidth?.animator().constant = 0
+            context.duration = visible ? 0.3 : 0.18
+            buttons.forEach { $0.animator().alphaValue = visible ? 1 : 0 }
+        } completionHandler: { [weak self] in
+            guard let self, !self.trafficLightsVisible else { return }
+            buttons.forEach { $0.isHidden = true }
         }
     }
 
@@ -818,6 +972,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     // MARK: NSWindowDelegate
+
+    // Full screen shows the window buttons in macOS's own bar: show them there; back in
+    // a window they follow the sidebar again.
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window?.standardWindowButton(type)?.isHidden = false
+            window?.standardWindowButton(type)?.alphaValue = 1
+        }
+        trafficLightsVisible = true
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        setTrafficLights(visible: state.sidebarVisible || sidebarRevealedOverPage)
+    }
 
     func windowWillClose(_ notification: Notification) {
         TabDragTracker.shared.remove(self)

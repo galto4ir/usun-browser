@@ -19,7 +19,16 @@ final class ProfileSlide: ObservableObject {
     /// A profile further away than a neighbour, shown on `side` while sliding to it.
     @Published private(set) var target: (id: String, side: Side)?
 
+    /// The side whose neighbour stays drawn while the sidebar settles (after a switch, the
+    /// old profile sliding out; after a cancelled swipe, the neighbour sliding back). The
+    /// views are laid out for the animation's end, where `weight` is already 0: without
+    /// this, that sidebar would be hidden at once and fly off instead of sliding out.
+    @Published private(set) var settling: Side?
+
     enum Side { case leading, trailing }
+
+    /// Whether the neighbour on `side` is drawn: it has come in, or is sliding out.
+    func isOnScreen(_ side: Side) -> Bool { weight(side) > 0 || settling == side }
 
     /// Frames where horizontal swipes belong to the view under them (SwipeExclusionKey).
     var swipeExclusions: [CGRect] = []
@@ -47,7 +56,7 @@ final class ProfileSlide: ObservableObject {
         ]
     }
 
-    private var width: CGFloat { Theme.sidebarWidth - 2 * Theme.contentInset }
+    private var width: CGFloat { SidebarWidthSetting.shared.width - 2 * Theme.contentInset }
 
     // MARK: What is shown
 
@@ -174,7 +183,22 @@ final class ProfileSlide: ObservableObject {
     func swipeCancelled() {
         translation = 0
         guard position != 0 else { return }
-        withAnimation(Theme.spring) { position = 0 }
+        springBack()
+    }
+
+    /// The neighbour that had come in slides back out; it stays drawn until it is out.
+    private func springBack() {
+        generation += 1
+        let slide = generation
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { settling = position < 0 ? .trailing : .leading }
+        withAnimation(Theme.spring, completionCriteria: .logicallyComplete) {
+            position = 0
+        } completion: { [weak self] in
+            guard let self, self.generation == slide else { return }
+            withTransaction(instant) { self.settling = nil }
+        }
     }
 
     // MARK: Private
@@ -196,17 +220,15 @@ final class ProfileSlide: ObservableObject {
                 target = (previous, other)
             }
             position += side == .trailing ? 1 : -1
+            settling = other
             return true
         }
-        guard switched else {
-            withAnimation(Theme.spring) { position = 0 }
-            return
-        }
+        guard switched else { return springBack() }
         generation += 1
         let slide = generation
         let distance = -position  // the change still to come, in sidebar widths
         guard abs(distance) > 0.001 else {
-            withTransaction(instant) { position = 0; target = nil }
+            withTransaction(instant) { position = 0; target = nil; settling = nil }
             return
         }
         // The spring's initial velocity is relative to the change still to come.
@@ -216,19 +238,20 @@ final class ProfileSlide: ObservableObject {
             position = 0
         } completion: { [weak self] in
             guard let self, self.generation == slide else { return }
-            withTransaction(instant) { self.target = nil }
+            withTransaction(instant) { self.target = nil; self.settling = nil }
         }
     }
 
     /// Ends a settle still running: the shown profile's sidebar is at rest at once.
     private func settleNow() {
-        guard position != 0 || target != nil else { return }
+        guard position != 0 || target != nil || settling != nil else { return }
         generation += 1
         var instant = Transaction()
         instant.disablesAnimations = true
         withTransaction(instant) {
             position = 0
             target = nil
+            settling = nil
         }
     }
 }
