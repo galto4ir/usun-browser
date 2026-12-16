@@ -133,7 +133,7 @@ struct EmptyFolderRow: View {
 
     var body: some View {
         Text("Empty")
-            .font(Theme.ui(12))
+            .font(Theme.ui(13))
             .foregroundColor(palette.tertiaryText.color)
             .padding(.leading, 10 + 16 + 8)
             .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)

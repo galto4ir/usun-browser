@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.mainMenu = MainMenu.make()
         didFinishLaunching = true
         openFirstWindowIfReady()
+        WindowSnapshot.scheduleIfAsked()
     }
 
     /// "About Usun Browser" menu item (reached through the responder chain).

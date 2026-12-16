@@ -35,7 +35,7 @@ struct SidebarPeek: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Search or enter address")
-                .font(Theme.ui(13))
+                .font(Theme.ui(14))
                 .foregroundColor(palette.secondaryText.color)
                 .lineLimit(1)
                 .padding(.horizontal, 10)

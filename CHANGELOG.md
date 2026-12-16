@@ -11,6 +11,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   Every window uses the one width, and it is remembered; double-click the edge for the
   standard 240 pt.
 - A sidebar button right after the traffic lights hides the sidebar (as ⌘S does).
+- Bigger sidebar text: tab and folder rows 14.5 pt (were 13.5), the address 14 pt, the
+  Profile's name above the tabs 13.5 pt (was 12); rows are 34 pt tall (were 32).
+- For development: `USUN_SNAPSHOT=<file.png>` saves a picture of the window 4 s after
+  launch (no screen-recording permission needed).
 
 **Fixed**
 - The back, forward and reload buttons now sit in the traffic lights' row instead of a

@@ -293,7 +293,7 @@ struct AddressPill: View {
         Button(action: onEdit) {
             HStack(spacing: 0) {
                 Text(isBlank ? "Search or enter address" : CommandBarRanker.displayURL(url))
-                    .font(Theme.ui(13))
+                    .font(Theme.ui(14))
                     .foregroundColor(isBlank ? palette.secondaryText.color : palette.primaryText.color)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -303,7 +303,7 @@ struct AddressPill: View {
                         Image(systemName: "shield.lefthalf.filled")
                         Text("\(blockedCount)")
                     }
-                    .font(Theme.ui(11, .medium))
+                    .font(Theme.ui(12, .medium))
                     .foregroundColor(palette.secondaryText.color)
                     .help("\(blockedCount) ads and trackers blocked on this page")
                 }
@@ -504,7 +504,7 @@ struct TodayDivider: View {
             if showsClear {
                 Button(action: onClear) {
                     Text("Clear")
-                        .font(Theme.ui(11, .medium))
+                        .font(Theme.ui(12, .medium))
                         .foregroundColor(hovering ? palette.secondaryText.color : palette.tertiaryText.color)
                         .contentShape(Rectangle())
                 }

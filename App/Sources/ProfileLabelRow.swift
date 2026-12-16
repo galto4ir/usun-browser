@@ -69,11 +69,11 @@ private struct ProfileLabel<Trailing: View>: View {
             ProfileIconView(profile: profile, size: 12)
                 .frame(width: 16)
             if isRenaming {
-                InlineRenameField(initial: profile.name, placeholder: "Profile name", font: Theme.ui(12, .medium),
+                InlineRenameField(initial: profile.name, placeholder: "Profile name", font: Theme.ui(13.5, .medium),
                                   onFinish: onFinishRename)
             } else {
                 Text(profile.name)
-                    .font(Theme.ui(12, .medium))
+                    .font(Theme.ui(13.5, .medium))
                     .foregroundColor(palette.secondaryText.color)
                     .lineLimit(1)
             }

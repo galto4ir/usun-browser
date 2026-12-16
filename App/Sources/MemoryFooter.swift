@@ -15,7 +15,7 @@ struct MemoryFooter: View {
                     Image(systemName: "memorychip")
                         .font(.system(size: 10, weight: .medium))
                     Text(usage.summary)
-                        .font(Theme.ui(11, .medium))
+                        .font(Theme.ui(12, .medium))
                         .monospacedDigit()
                         .lineLimit(1)
                         .truncationMode(.tail)

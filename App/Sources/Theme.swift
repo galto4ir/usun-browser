@@ -33,9 +33,9 @@ enum Theme {
     static let titlebarRowHeight: CGFloat = 32
     /// The traffic lights and the space after them, from the sidebar panel's edge.
     static let trafficLightsWidth: CGFloat = 64
-    static let tabRowHeight: CGFloat = 32
-    /// Tab and folder rows: Inter 13.5 medium, as in Arc.
-    static let rowFont = Font.custom("Inter", size: 13.5).weight(.medium)
+    static let tabRowHeight: CGFloat = 34
+    /// Tab and folder rows: Inter 14.5 medium.
+    static let rowFont = Font.custom("Inter", size: 14.5).weight(.medium)
     /// The favorites grid's tiles.
     static let favoriteColumns = 4
     static let favoriteTileHeight: CGFloat = 48
