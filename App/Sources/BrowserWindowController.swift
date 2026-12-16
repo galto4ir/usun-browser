@@ -39,6 +39,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var sidebarHost: NSView?
     private var sidebarWidth: NSLayoutConstraint?
     private var webLeading: NSLayoutConstraint?
+    /// The sidebar's left edge: 0 when shown, minus its width when hidden. It slides; its
+    /// width never animates (that laid out every row on every frame).
+    private var sidebarLeading: NSLayoutConstraint?
+    /// The page card's right edge, and its fixed width while it slides (only one of the
+    /// two is active): the page moves instead of resizing every frame.
+    private var webTrailing: NSLayoutConstraint?
+    private var webSlideWidth: NSLayoutConstraint?
+    /// Counts sidebar animations, so only the last one's end puts the page back.
+    private var sidebarAnimation = 0
     private var titleSink: AnyCancellable?
     private var layoutSink: AnyCancellable?
     private var sidebarSink: AnyCancellable?
@@ -207,15 +216,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let width = sidebar.widthAnchor.constraint(equalToConstant: shownWidth)
         // The page starts after the sidebar; with the sidebar hidden it keeps the inset.
         let leading = webContainer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: shownWidth)
+        let sidebarLeading = sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor)
+        let trailing = webContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset)
         sidebarWidth = width
         webLeading = leading
+        self.sidebarLeading = sidebarLeading
+        webTrailing = trailing
+        webSlideWidth = webContainer.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             background.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             background.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             background.topAnchor.constraint(equalTo: root.topAnchor),
             background.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
-            sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sidebarLeading,
             sidebar.topAnchor.constraint(equalTo: root.topAnchor),
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             width,
@@ -232,7 +246,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             revealEdge.widthAnchor.constraint(equalToConstant: 6),
 
             leading,
-            webContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            trailing,
             webContainer.topAnchor.constraint(equalTo: root.topAnchor, constant: inset),
             webContainer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
         ])
@@ -339,12 +353,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func applySidebarWidth(_ width: CGFloat) {
         // Hidden or slid out over the page: the drag handle is hidden, so only a change
         // from another window lands here; it applies when the sidebar shows again.
-        guard state.sidebarVisible else {
-            if sidebarRevealedOverPage { sidebarWidth?.constant = width }
-            return
-        }
         sidebarWidth?.constant = width
-        webLeading?.constant = width
+        if state.sidebarVisible {
+            webLeading?.constant = width
+        } else if !sidebarRevealedOverPage {
+            sidebarLeading?.constant = -width
+        }
     }
 
     private func setSidebar(visible: Bool) {
@@ -352,10 +366,29 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         revealEdge.isHidden = visible
         resizeHandle.isHidden = !visible
         setTrafficLights(visible: visible)
+        guard let root = window?.contentView else { return }
+        let inset = Theme.contentInset
+        let width = shownSidebarWidth
+        // The page slides at the width of a page without the sidebar, so Chromium resizes
+        // it once: before sliding left (hiding), after sliding right (showing), when the
+        // part past the window's edge comes back.
+        root.layoutSubtreeIfNeeded()
+        webTrailing?.isActive = false
+        webSlideWidth?.constant = root.bounds.width - 2 * inset
+        webSlideWidth?.isActive = true
+        root.layoutSubtreeIfNeeded()
+        sidebarAnimation += 1
+        let animation = sidebarAnimation
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
-            sidebarWidth?.animator().constant = visible ? shownSidebarWidth : 0
-            webLeading?.animator().constant = visible ? shownSidebarWidth : Theme.contentInset
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            context.allowsImplicitAnimation = true
+            sidebarLeading?.animator().constant = visible ? 0 : -width
+            webLeading?.animator().constant = visible ? width : inset
+        } completionHandler: { [weak self] in
+            guard let self, animation == self.sidebarAnimation else { return }
+            self.webSlideWidth?.isActive = false
+            self.webTrailing?.isActive = true
         }
     }
 
@@ -367,7 +400,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         setTrafficLights(visible: true)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
-            sidebarWidth?.animator().constant = shownSidebarWidth
+            sidebarLeading?.animator().constant = 0
         }
     }
 
@@ -378,7 +411,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         setTrafficLights(visible: false)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
-            sidebarWidth?.animator().constant = 0
+            sidebarLeading?.animator().constant = -shownSidebarWidth
         }
     }
 

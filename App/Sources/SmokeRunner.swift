@@ -567,13 +567,25 @@ final class SmokeRunner {
     private func measureProfileSwitches(remaining: Int, samples: [FrameMonitor.Sample]) {
         guard remaining > 0 else {
             report("profile switch", samples)
-            return finish(ok: true)
+            return measureSidebarToggles(remaining: 10, samples: [])
         }
         guard let controller = window?.windowController as? BrowserWindowController,
               let other = session.profiles.profiles.map(\.id).first(where: { $0 != state.profileRecord.id })
         else { return fail("no other profile") }
         sample(0.9, { controller.slide.show(other) }) { result in
             self.measureProfileSwitches(remaining: remaining - 1, samples: samples + [result])
+        }
+    }
+
+    /// Hiding and showing the sidebar (⌘S), in turn: the page beside it grows and shrinks.
+    private func measureSidebarToggles(remaining: Int, samples: [FrameMonitor.Sample]) {
+        guard remaining > 0 else {
+            report("sidebar toggle", samples)
+            state.sidebarVisible = true
+            return finish(ok: true)
+        }
+        sample(0.5, { state.sidebarVisible.toggle() }) { result in
+            self.measureSidebarToggles(remaining: remaining - 1, samples: samples + [result])
         }
     }
 
