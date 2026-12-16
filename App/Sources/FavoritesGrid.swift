@@ -17,6 +17,9 @@ struct FavoritesGrid: View {
     var onSelect: ((String) -> Void)?
     /// The tiles' menu and drag and drop (nil in the sliding copy).
     var actions: Actions?
+    /// The empty "+" tile after the favorites (nil: no tile, as in the sliding copy).
+    var onAdd: (() -> Void)?
+    var addHelp = "Add to Favorites"
 
     struct Actions {
         var onRemove: (String) -> Void
@@ -57,6 +60,10 @@ struct FavoritesGrid: View {
                     tile
                 }
             }
+            if let onAdd {
+                AddFavoriteTile(help: addHelp, onAdd: onAdd)
+                    .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
+            }
         }
         .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
     }
@@ -72,6 +79,40 @@ private struct GridDrop: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// An empty slot with a + (as in Arc): adds to Favorites. Faint dashed outline, brighter
+/// under the pointer.
+private struct AddFavoriteTile: View {
+    let help: String
+    let onAdd: () -> Void
+
+    @State private var hovering = false
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundColor(hovering ? palette.primaryText.color : palette.tertiaryText.color)
+            .frame(maxWidth: .infinity)
+            .frame(height: Theme.favoriteTileHeight)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
+                    .fill(hovering ? palette.hover.color : .clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
+                    .strokeBorder(palette.tertiaryText.color.opacity(hovering ? 0.6 : 0.35),
+                                  style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous))
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: onAdd)
+            .help(help)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(help)
+            .accessibilityAddTraits(.isButton)
     }
 }
 

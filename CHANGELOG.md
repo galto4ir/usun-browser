@@ -4,6 +4,13 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Empty slot in Favorites (2026-12-16)
+
+**Added**
+- After the favorites, an empty tile with a + (dashed outline, brighter under the
+  pointer), as in Arc. A click adds the shown tab to Favorites; if it is a favorite
+  already, it opens a new tab. Tabs can be dropped on it too.
+
 ### Glass: see the desktop through the window (2026-12-16)
 
 **Added**
