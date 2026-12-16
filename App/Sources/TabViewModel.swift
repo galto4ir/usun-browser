@@ -12,6 +12,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     /// The page's live icon, else the one saved for its site (`FaviconCache`), else nil.
     @Published private(set) var favicon: NSImage?
     @Published private(set) var isCrashed = false
+    /// The page has not handled input for 15 s or more (see UBTab.isUnresponsive).
+    @Published private(set) var isUnresponsive = false
     /// Requests the engine blocked on the current page (the address pill's shield).
     @Published private(set) var blockedCount = 0
     /// Changes whenever the tab's DevTools open, close or move (the window lays them out).
@@ -67,6 +69,16 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         guard let pid = tab?.rendererPID, pid > 0 else { return nil }
         return MemoryMeter.footprint(of: pid)
     }
+
+    /// The renderer process the page runs in (nil while it has none).
+    var rendererPID: Int32? {
+        guard let pid = tab?.rendererPID, pid > 0 else { return nil }
+        return pid
+    }
+
+    /// Ends the page's renderer at once (Task Manager's End Process): the page shows as
+    /// crashed, with Reload. Tabs sharing the process end with it.
+    func forceQuit() { tab?.forceQuitRenderer() }
 
     /// Creates the browser if it doesn't exist yet. Returns false if Chromium could not.
     @discardableResult
@@ -183,6 +195,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         let shown = liveFavicon ?? cachedFavicon
         if favicon !== shown { favicon = shown }
         if isCrashed != tab.isCrashed { isCrashed = tab.isCrashed }
+        if isUnresponsive != tab.isUnresponsive { isUnresponsive = tab.isUnresponsive }
         if blockedCount != tab.blockedCount { blockedCount = tab.blockedCount }
         let titleChanged = tab.title != lastTitle
         let finishedLoading = wasLoading && !tab.isLoading

@@ -4,6 +4,30 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Task Manager (2026-12-16)
+
+**Added**
+- Task Manager window (Window ▸ Task Manager, ⇧Esc, or a click on the memory meter at
+  the bottom of the sidebar): every loaded tab of every window and profile, with the
+  memory and CPU of the process it runs in, most memory first; tabs sharing a process
+  are one row. Only tabs are listed; Usun itself and Chromium's helper processes are in
+  the bar at the bottom, which shows where the total goes, so it adds up: Tabs,
+  Usun, Graphics (Chromium's graphics process, often the biggest part) and Other
+  (network, storage, parts of pages from other sites), with a legend. Hovering a legend
+  item shows a card explaining it. It reads every 1.5 s, only while open.
+- End (on a row) or End Process (⌫) ends a tab's process at once, like Force Quit, a
+  frozen page included: the Task Manager runs in the browser, not in the page. The tab
+  shows as crashed with Reload; the rest of the browser goes on.
+- A page that hasn't handled input for 15 seconds (Chromium's hang monitor) is marked
+  "Not responding" in the Task Manager. No Chrome-style dialog interrupts.
+- The memory meter looks like a button: a › at its end, and under the pointer a
+  rounded background, brighter text and "Task Manager"; it dims while pressed.
+- The Profile icons at the bottom of the sidebar show the pointing-hand cursor.
+- The Profile icons at the bottom of the sidebar are centred (they scroll once there
+  are too many to fit).
+- Smoke scenario `task-manager`: frozen.html (an endless loop) is listed, ended, and the
+  browser loads the next tab.
+
 ### Building CEF with H.264/AAC (2026-12-16)
 
 **Added**

@@ -195,20 +195,15 @@ struct ProfileBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) {
-                    ForEach(Array(profiles.profiles.enumerated()), id: \.element.id) { index, profile in
-                        ProfileButton(
-                            profile: profile,
-                            number: index + 1,
-                            isCurrent: profile.id == currentID,
-                            emphasis: emphasis(profile.id),
-                            menu: menu,
-                            onSelect: { onSelect(profile.id) }
-                        )
-                    }
+            // As wide as the "+", so the icons sit in the middle of the sidebar.
+            Color.clear.frame(width: 24, height: 1)
+            // Centred while they fit; scrolling once there are too many.
+            ViewThatFits(in: .horizontal) {
+                profileIcons
+                    .frame(maxWidth: .infinity)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    profileIcons
                 }
-                .padding(.vertical, 2)
             }
             .excludedFromProfileSwipe()
             Button { showingNewMenu.toggle() } label: {
@@ -229,6 +224,32 @@ struct ProfileBar: View {
             .help("New Profile, Folder, Split or Tab")
             .onHover { hoveringNew = $0 }
             .popover(isPresented: $showingNewMenu, arrowEdge: .top) {
+                newMenu
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+    }
+
+    private var profileIcons: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(profiles.profiles.enumerated()), id: \.element.id) { index, profile in
+                ProfileButton(
+                    profile: profile,
+                    number: index + 1,
+                    isCurrent: profile.id == currentID,
+                    emphasis: emphasis(profile.id),
+                    menu: menu,
+                    onSelect: { onSelect(profile.id) }
+                )
+            }
+        }
+        .padding(.vertical, 2)
+        .fixedSize()
+    }
+
+    private var newMenu: some View {
                 NewItemMenu(items: [
                     [
                         .init(title: "New Profile", symbol: "plus.square.on.square", shortcut: "⇧⌘N") { onNew() },
@@ -247,11 +268,6 @@ struct ProfileBar: View {
                     // After the popover has closed, so the window has the keyboard again.
                     DispatchQueue.main.async { action() }
                 }
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
     }
 }
 
@@ -343,6 +359,7 @@ private struct ProfileButton: View {
         .buttonStyle(ProfileIconStyle(emphasis: emphasis, hovering: hovering))
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .onHover { hovering = $0 }
+        .pointingHandCursor()
         .help(number <= 9 ? "\(profile.name) (⌥⌘\(number))" : profile.name)
         .contextMenu {
             ProfileMenuItems(model: menu, profileID: profile.id, anchor: .profileBar)

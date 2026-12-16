@@ -28,7 +28,19 @@ enum WindowSnapshot {
                 }
             }
         }
+        // "tasks": the Task Manager, saved as <path>-tasks.png.
+        if reveal == "tasks" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { TaskManagerWindowController.shared.show() }
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            if reveal == "tasks", let view = MainActor.assumeIsolated({ TaskManagerWindowController.shared.window?.contentView }),
+               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let url = URL(fileURLWithPath: (path as NSString).deletingPathExtension + "-tasks.png")
+                try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            }
             save(to: path)
             // A popover is a window of its own.
             if let popover = NSApp.windows.first(where: { $0.isVisible && $0.className.contains("Popover") }),

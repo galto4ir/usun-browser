@@ -43,6 +43,8 @@ final class SmokeRunner {
     private var startedSwitchBench = false
     private var startedSleep = false
     private var checkedSleep = false  // slept as expected: the reload passes
+    private var startedTaskManager = false
+    private var endedFrozenTab = false  // ended as expected: tab-two.html loading passes
     private var frameMonitor: FrameMonitor?
     private var startedProfileMenu = false
     /// session-write: the folder deletion asked for during a sheet has started.
@@ -125,6 +127,14 @@ final class SmokeRunner {
             count == 3 ? finish(ok: true) : fail("expected 3 blocked requests, counted \(count)")
         case .bench:
             checkBenchStep(selected)
+        case .taskManager:
+            if !startedTaskManager, title == Self.firstPageTitle, selected.url.hasSuffix("/smoke.html") {
+                startedTaskManager = true
+                startTaskManager()
+            } else if endedFrozenTab, title == config.expectedTitle, selected.url.hasSuffix("/" + Self.secondPageName) {
+                MainActor.assumeIsolated { TaskManagerWindowController.shared.window?.close() }
+                finish(ok: true)
+            }
         case .sleep:
             if !startedSleep, title == Self.firstPageTitle, selected.url.hasSuffix("/smoke.html") {
                 startedSleep = true
@@ -486,6 +496,38 @@ final class SmokeRunner {
 
     /// sleep: media.html and tab-two.html open (each shown, so it loads), then smoke.html
     /// is shown again; the clock moves 31 minutes on.
+    /// frozen.html in the background; the Task Manager lists it, End Process ends it.
+    private func startTaskManager() {
+        let frozenURL = config.url.deletingLastPathComponent().appendingPathComponent("frozen.html")
+        guard let frozen = state.newTab(url: frozenURL, select: false) else { return fail("no frozen tab") }
+        waitFor("frozen.html to start", { frozen.tab?.title == "FROZEN" && frozen.rendererPID != nil }, timeout: 20) {
+            MainActor.assumeIsolated {
+                let manager = TaskManagerWindowController.shared
+                manager.show()
+                self.waitFor("the Task Manager to list frozen.html", {
+                    MainActor.assumeIsolated {
+                        manager.model.rows.contains { $0.tabs.contains { $0.id == frozen.id } && $0.memory > 0 }
+                            && manager.model.rows.allSatisfy { $0.kind == .tabs }
+                    }
+                }, timeout: 10) {
+                    MainActor.assumeIsolated {
+                        guard let row = manager.model.rows.first(where: { $0.tabs.contains { $0.id == frozen.id } })
+                        else { return self.fail("frozen.html's row went away") }
+                        NSLog("Usun smoke: task manager rows %@", manager.model.rows.map {
+                            "\($0.kind) \($0.tabs.map(\.title)) \($0.memory / 1_048_576) MB cpu \($0.cpu.map { String(format: "%.0f%%", $0) } ?? "-")"
+                        }.joined(separator: "; "))
+                        manager.model.endProcess(row)
+                    }
+                    self.waitFor("frozen.html to end", { frozen.isCrashed }, timeout: 10) {
+                        self.endedFrozenTab = true
+                        // The browser goes on: a new tab loads.
+                        self.state.newTab(url: self.secondPageURL)
+                    }
+                }
+            }
+        }
+    }
+
     private func startSleep() {
         let first = state.selectedID
         let media = state.newTab(url: config.url.deletingLastPathComponent().appendingPathComponent("media.html"))

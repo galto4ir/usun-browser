@@ -7,6 +7,8 @@ import UsunCore
 struct MemoryFooter: View {
     @ObservedObject var meter: MemoryMeter = .shared
     @Environment(\.themePalette) private var palette
+    @State private var hovering = false
+    @State private var pressed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -19,8 +21,19 @@ struct MemoryFooter: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    // Says it opens something: always there, brighter under the pointer.
+                    HStack(spacing: 3) {
+                        if hovering {
+                            Text("Task Manager")
+                                .font(Theme.ui(11, .medium))
+                                .transition(.opacity.combined(with: .move(edge: .trailing)))
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
                 }
-                .foregroundColor(palette.tertiaryText.color)
+                .foregroundColor(hovering ? palette.primaryText.color : palette.tertiaryText.color)
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule().fill(palette.hairline.color)
@@ -33,20 +46,39 @@ struct MemoryFooter: View {
                 .animation(.easeOut(duration: 0.3), value: usage.share)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
+        // A button's shape: a rounded background under the pointer, darker while pressed.
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(pressed ? palette.selection.color : (hovering ? palette.hover.color : .clear))
+        )
+        .scaleEffect(pressed ? 0.98 : 1)
+        .padding(.horizontal, 4)
+        .padding(.top, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .help(helpText)
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(.easeOut(duration: 0.1), value: pressed)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(meter.usage.map { "Memory: Usun uses \($0.summary)" } ?? "Memory")
+        .accessibilityHint("Opens the Task Manager")
+        .accessibilityAddTraits(.isButton)
+        // A click opens the Task Manager: which tabs use the memory, and End Process.
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in pressed = true }
+                .onEnded { value in
+                    pressed = false
+                    if abs(value.translation.width) < 6, abs(value.translation.height) < 6 {
+                        TaskManagerWindowController.shared.show()
+                    }
+                }
+        )
+        .onHover { hovering = $0 }
+        .pointingHandCursor()
+        .help("Open Task Manager (⇧Esc): which tabs use memory; end a frozen one")
         .onAppear { meter.start() }
         .onDisappear { meter.stop() }
-    }
-
-    private var helpText: String {
-        guard let usage = meter.usage else { return "" }
-        return "Usun Browser, with every page and helper process, uses \(MemoryUsage.format(usage.used)) "
-            + "of this Mac's \(MemoryUsage.format(usage.total)) of memory (\(usage.percentText))."
     }
 }

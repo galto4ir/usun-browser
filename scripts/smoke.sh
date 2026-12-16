@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm|sleep
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm|sleep|task-manager
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -249,6 +249,9 @@ if want sleep; then
   # The test page plays sound without a click (Chromium's default needs one).
   EXTRA_ARGS="--autoplay-policy=no-user-gesture-required" \
     run_app sleep smoke.html sleep "Usun Tab Two" "$WORK/sleep" tab-two.html
+fi
+if want task-manager; then
+  run_app task-manager smoke.html task-manager "Usun Tab Two" "$WORK/task-manager" tab-two.html
 fi
 if want split-view; then
   run_app split-view-write smoke.html split-view-write "Usun Tab Two" "$WORK/split" tab-two.html
