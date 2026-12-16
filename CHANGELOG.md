@@ -32,6 +32,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   toggle" line, which also checks where both end up).
 - The sidebar slide is slower and softer: 0.35 s (sliding out at the left edge 0.28 s)
   with a curve that starts gently and settles slowly, instead of a quick 0.2 s snap.
+- Profile swipe: the profile you leave now slides out beside the new one. It used to be
+  hidden the moment the fingers lifted and fly off to the side while fading (the views
+  were laid out for the slide's end, where it no longer counts as in). A cancelled swipe
+  had the same glitch for the profile sliding back; fixed too.
 - For development: `scripts/bench.sh`'s app has a `bench-swipe` scenario: two-finger
   profile swipes sent step by step as the trackpad does, to a profile already shown and to
   one shown for the first time, with the frames timed and (`USUN_SNAPSHOT_DIR`) pictures.

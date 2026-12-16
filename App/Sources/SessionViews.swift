@@ -92,8 +92,8 @@ struct SessionSidebar: View {
         if state === session.current { return slide.position * width }
         guard !reduceMotion else { return nil }
         // With two profiles the same one is on both sides: it is where it has come in from.
-        if slide.weight(.trailing) > 0, slide.neighbour(.trailing) == id { return (slide.position + 1) * width }
-        if slide.weight(.leading) > 0, slide.neighbour(.leading) == id { return (slide.position - 1) * width }
+        if slide.isOnScreen(.trailing), slide.neighbour(.trailing) == id { return (slide.position + 1) * width }
+        if slide.isOnScreen(.leading), slide.neighbour(.leading) == id { return (slide.position - 1) * width }
         return nil
     }
 
@@ -117,7 +117,7 @@ struct SessionSidebar: View {
     /// the shown one's place, drawn only while it can be seen.
     private func peek(_ side: ProfileSlide.Side, x: CGFloat) -> some View {
         ZStack {
-            if let id = slide.neighbour(side), session.states[id] == nil, slide.weight(side) > 0 {
+            if let id = slide.neighbour(side), session.states[id] == nil, slide.isOnScreen(side) {
                 let snapshot = slide.peek(id)
                 SidebarPeek(snapshot: snapshot)
                     .environment(\.themePalette, snapshot.profile.palette)

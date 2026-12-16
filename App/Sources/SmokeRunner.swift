@@ -665,11 +665,19 @@ final class SmokeRunner {
             }
             snapshot("\(name)-2-60pct")
             slide.swipeEnded(velocity: -500)
+            // The profile left behind slides out on the leading side: it must stay drawn
+            // until the settle ends (it used to be hidden at once and fly off).
+            guard slide.isOnScreen(.leading), slide.neighbour(.leading) == from else {
+                return self.fail("swipe \(name): the old profile's sidebar was not kept on screen while settling")
+            }
             snapshot("\(name)-3-lift")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.snapshot("\(name)-4-50ms") }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.snapshot("\(name)-5-150ms") }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 self.snapshot("\(name)-6-700ms")
+                guard slide.settling == nil, !slide.isOnScreen(.leading) else {
+                    return self.fail("swipe \(name): the old profile's sidebar still drawn after the settle")
+                }
                 self.report("swipe to \(name) profile", [monitor.stop(callTime: 0)])
                 guard self.state.profileRecord.id != from else { return self.fail("swipe \(name) did not switch") }
                 then()
