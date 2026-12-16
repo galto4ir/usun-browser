@@ -32,6 +32,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let emptyPanel: NSHostingView<EmptyTabsPanel>
     private let revealEdge = EdgeHoverView()
     private let resizeHandle = SidebarResizeHandle()
+    /// "Create a Profile" in the sidebar.
+    let profileCreator = ProfileCreator()
+    /// Creates the profile the sidebar's panel describes (name, icon, colour, theme).
+    var onCreateProfile: ((_ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void)?
     private var widthSink: AnyCancellable?
     /// The width when a drag at the sidebar's edge began.
     private var widthAtDragStart: CGFloat?
@@ -163,7 +167,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let sidebar = NSHostingView(rootView: SessionSidebar(
             slide: slide,
             profileMenu: profileMenu,
-            onNewProfile: { [weak self] in self?.onNewProfile?() }
+            onNewProfile: { [weak self] in self?.onNewProfile?() },
+            creator: profileCreator,
+            onCreateProfile: { [weak self] in self?.createProfile() }
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
         // The sidebar draws its own top row beside the traffic lights (as in Arc): no
@@ -507,6 +513,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: Profiles
 
     /// Slides the sidebar to `id`'s tabs and shows them (click, shortcuts, new profile).
+    /// Opens "Create a Profile" in the sidebar (showing the sidebar if it is hidden).
+    func beginCreatingProfile() {
+        profileCreator.open(existing: session.profiles.profiles)
+        if !state.sidebarVisible { state.sidebarVisible = true }
+        window?.makeKey()
+    }
+
+    private func createProfile() {
+        let creator = profileCreator
+        guard !creator.trimmedName.isEmpty else { return }
+        creator.close()
+        onCreateProfile?(creator.trimmedName, creator.icon, creator.color, creator.theme)
+    }
+
     func switchProfile(to id: String) {
         slide.show(id)
     }
@@ -515,7 +535,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// the visible sidebar, but not over views that scroll sideways themselves (the
     /// address field, the row of profile icons).
     private func isInSwipeArea(_ event: NSEvent) -> Bool {
-        guard event.window === window, let sidebarHost, sidebarHost.frame.width > 0 else { return false }
+        guard event.window === window, let sidebarHost, sidebarHost.frame.width > 0,
+              !profileCreator.isOpen else { return false }
         let point = sidebarHost.convert(event.locationInWindow, from: nil)
         guard sidebarHost.bounds.contains(point) else { return false }
         // SwiftUI frames are measured from the top-left.

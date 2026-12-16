@@ -14,6 +14,16 @@ enum WindowSnapshot {
                     .revealSidebarForTesting(switchingProfile: reveal == "2")
             }
         }
+        // "create": "Create a Profile" open in the sidebar.
+        if ProcessInfo.processInfo.environment["USUN_SNAPSHOT_REVEAL"] == "create" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                guard let controller = NSApp.windows.first(where: { $0.isVisible })?.windowController
+                    as? BrowserWindowController else { return }
+                controller.beginCreatingProfile()
+                controller.profileCreator.name = "Work"
+                controller.profileCreator.showingTheme = true
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
             save(to: path)
         }

@@ -4,6 +4,17 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Create a Profile in the sidebar (2026-12-16)
+
+**Changed**
+- New Profile (+ menu, ⇧⌘N, Profile menu) no longer opens a dialog: "Create a Profile"
+  opens in the sidebar itself, as Arc's "Create a Space": a picture and a line about
+  profiles, the name with its icon (click it to choose an emoji), Choose a Theme (colour,
+  Light | Dark, Intensity, Grain; it folds open), and Create Profile / Cancel at the
+  bottom. The panel is drawn in the theme being chosen. Return creates, Esc cancels;
+  profile swipes are off while it is open. Edit Profile keeps its dialog.
+- For development: `USUN_SNAPSHOT_REVEAL=create` pictures the panel.
+
 ### Smaller profile icons and a New menu (2026-12-16)
 
 **Changed**

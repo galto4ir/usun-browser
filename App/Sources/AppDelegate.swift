@@ -139,9 +139,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.onClose = { [weak self, weak controller] in
             self?.windowControllers.removeAll { $0 === controller }
         }
-        controller.onNewProfile = { [weak self, weak controller] in
-            guard let self, let controller else { return }
-            self.presentProfileEditor(editing: nil, on: controller)
+        controller.onNewProfile = { [weak controller] in controller?.beginCreatingProfile() }
+        controller.onCreateProfile = { [weak self, weak controller] name, icon, color, theme in
+            self?.saveProfile(nil, name: name, icon: icon, color: color, theme: theme, in: controller)
         }
         controller.onEditProfile = { [weak self, weak controller] id in
             guard let self, let controller, let record = self.profileManager?.profile(id) else { return }
@@ -229,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Profiles
 
     @objc func usunNewProfile(_ sender: Any?) {
-        if let controller = keyController { presentProfileEditor(editing: nil, on: controller) }
+        keyController?.beginCreatingProfile()
     }
 
     @objc func usunEditProfile(_ sender: Any?) {
