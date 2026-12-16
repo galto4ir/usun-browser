@@ -17,7 +17,7 @@ struct FavoritesGrid: View {
     var onSelect: ((String) -> Void)?
     /// The tiles' menu and drag and drop (nil in the sliding copy).
     var actions: Actions?
-    /// The empty "+" tile after the favorites (nil: no tile, as in the sliding copy).
+    /// The empty "+" tiles filling the last row (nil: none, as in the sliding copy).
     var onAdd: (() -> Void)?
     var addHelp = "Add to Favorites"
 
@@ -27,6 +27,12 @@ struct FavoritesGrid: View {
         var onClose: (String) -> Void
         /// Drops before the tile with this id, or (nil) at the end of the grid.
         var dropDelegate: (String?) -> TabDropDelegate
+    }
+
+    /// Empty slots that fill the last row, as in Arc (none when it is full).
+    private var emptySlots: Int {
+        let columns = Theme.favoriteColumns
+        return (columns - favorites.count % columns) % columns
     }
 
     private var columns: [GridItem] {
@@ -61,8 +67,10 @@ struct FavoritesGrid: View {
                 }
             }
             if let onAdd {
-                AddFavoriteTile(help: addHelp, onAdd: onAdd)
-                    .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
+                ForEach(0..<emptySlots, id: \.self) { _ in
+                    AddFavoriteTile(help: addHelp, onAdd: onAdd)
+                        .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
+                }
             }
         }
         .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
