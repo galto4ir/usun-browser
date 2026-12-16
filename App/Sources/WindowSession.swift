@@ -14,7 +14,8 @@ final class WindowSession: ObservableObject {
     let isSaved: Bool
 
     @Published private(set) var current: WindowState
-    private(set) var states: [String: WindowState] = [:]
+    /// Every profile the window holds (shown, or prepared); the sidebar keeps one view each.
+    @Published private(set) var states: [String: WindowState] = [:]
     /// Profiles prepared in the background and not shown yet.
     private var prepared: Set<String> = []
     private var prepareWork: DispatchWorkItem?

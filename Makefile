@@ -36,8 +36,12 @@ build: project $(CEF_WRAPPER)
 release:
 	$(MAKE) build CONFIG=Release
 
-run: build
-	open "$(APP)"
+# Opens the optimized build: the one to use day to day (Debug's SwiftUI is several times
+# slower). `make run CONFIG=Debug` opens the debug build.
+RUN_CONFIG := $(if $(filter command line environment,$(origin CONFIG)),$(CONFIG),Release)
+run:
+	$(MAKE) build CONFIG=$(RUN_CONFIG)
+	open "build/DerivedData/Build/Products/$(RUN_CONFIG)/Usun Browser.app"
 
 test:
 	cd Packages/UsunCore && swift test

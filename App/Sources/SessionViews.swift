@@ -46,7 +46,11 @@ struct SessionSidebar: View {
         .onPreferenceChange(SwipeExclusionKey.self) { slide.swipeExclusions = $0 }
     }
 
-    /// The sliding tabs above the profile icons.
+    /// The sliding tabs above the profile icons. Every profile the window holds keeps its
+    /// live sidebar, built once: switching moves and shows sidebars instead of building the
+    /// new one's rows (which took a frame of 30–40 ms and more). The shown one sits at the
+    /// slide's position, a neighbour coming in slides beside it, the rest wait hidden. A
+    /// neighbour the window doesn't hold yet slides in as a still copy (SidebarPeek).
     private var panel: some View {
         VStack(spacing: 0) {
             GeometryReader { proxy in
@@ -56,15 +60,9 @@ struct SessionSidebar: View {
                         peek(.leading, x: (slide.position - 1) * width)
                         peek(.trailing, x: (slide.position + 1) * width)
                     }
-                    SidebarView(
-                        state: session.current,
-                        profile: session.currentProfile,
-                        profileMenu: profileMenu
-                    )
-                    .environment(\.themePalette, session.currentProfile.palette)
-                    .id(session.current.profileRecord.id)
-                    .transition(reduceMotion ? .opacity : .identity)
-                    .offset(x: slide.position * width)
+                    ForEach(heldStates, id: \.profileRecord.id) { state in
+                        liveSidebar(state, width: width)
+                    }
                 }
             }
             .clipped()
@@ -82,12 +80,44 @@ struct SessionSidebar: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
     }
 
-    /// The neighbour's still sidebar on `side`, `x` points from the shown one's place.
-    /// The frame that moves is always there, so a click's slide starts beside the panel;
-    /// the picture inside is drawn only while it can be seen.
+    /// The profiles the window holds a state for, in the profiles' order.
+    private var heldStates: [WindowState] {
+        session.profiles.profiles.compactMap { session.states[$0.id] }
+    }
+
+    /// Where `state`'s live sidebar is drawn: the shown one at the slide's position, a
+    /// neighbour that has come in (`weight` > 0) beside it, nil for one that waits hidden.
+    private func liveOffset(_ state: WindowState, width: CGFloat) -> CGFloat? {
+        let id = state.profileRecord.id
+        if state === session.current { return slide.position * width }
+        guard !reduceMotion else { return nil }
+        // With two profiles the same one is on both sides: it is where it has come in from.
+        if slide.weight(.trailing) > 0, slide.neighbour(.trailing) == id { return (slide.position + 1) * width }
+        if slide.weight(.leading) > 0, slide.neighbour(.leading) == id { return (slide.position - 1) * width }
+        return nil
+    }
+
+    private func liveSidebar(_ state: WindowState, width: CGFloat) -> some View {
+        let isCurrent = state === session.current
+        let offset = liveOffset(state, width: width)
+        let profile = session.profiles.displayedProfile(state.profileRecord.id) ?? state.profileRecord
+        return SidebarView(state: state, profile: profile, profileMenu: profileMenu)
+            .environment(\.themePalette, profile.palette)
+            // Hidden ones wait out of the panel, invisible and out of reach of the pointer.
+            .offset(x: offset ?? width * 3)
+            .opacity(offset == nil ? 0 : 1)
+            .allowsHitTesting(isCurrent)
+            .accessibilityHidden(!isCurrent)
+            // Only the shown sidebar's scrolling areas keep swipes from switching profile.
+            .transformPreference(SwipeExclusionKey.self) { if !isCurrent { $0 = [] } }
+            .zIndex(isCurrent ? 1 : 0)
+    }
+
+    /// A neighbour the window holds no state for: its still copy on `side`, `x` points from
+    /// the shown one's place, drawn only while it can be seen.
     private func peek(_ side: ProfileSlide.Side, x: CGFloat) -> some View {
         ZStack {
-            if let id = slide.neighbour(side), slide.weight(side) > 0 {
+            if let id = slide.neighbour(side), session.states[id] == nil, slide.weight(side) > 0 {
                 let snapshot = slide.peek(id)
                 SidebarPeek(snapshot: snapshot)
                     .environment(\.themePalette, snapshot.profile.palette)

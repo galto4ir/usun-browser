@@ -3,6 +3,8 @@
 #   launch   median time to the first page loaded, over 5 runs (plus process wall time)
 #   20 tabs  time to open and load 20 local pages
 #   memory   resident memory of the app and its helpers with those 20 tabs loaded
+#   switch   tab and profile switches with 20 loaded tabs in each of two profiles: how long
+#            the call takes and the longest frame after it (the stutter you see)
 # CONFIG=Release scripts/bench.sh benchmarks the optimized build (make release first).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -68,3 +70,8 @@ wait "$pid" || true
 tabs_ms="$(ms "$WORK/bench.json")"
 echo "20 tabs: loaded in $tabs_ms ms"
 echo "memory:  $((rss_kb / 1024)) MB resident (app + helpers, 20 tabs)"
+
+launch switch bench-switch 0
+wait "$pid" || true
+grep -q '"ok":true' "$WORK/switch.json" 2>/dev/null || { echo "switch run failed" >&2; cat "$WORK/switch.log" >&2; exit 1; }
+grep -o 'Usun bench: .*' "$WORK/switch.log" | sed 's/^Usun bench: /switch:  /'

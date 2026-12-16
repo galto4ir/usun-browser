@@ -40,6 +40,8 @@ final class SmokeRunner {
     private var importedProfileID: String?
     /// profiles-check: the Profile menu's checks have started.
     private var checkedMemory = false
+    private var startedSwitchBench = false
+    private var frameMonitor: FrameMonitor?
     private var startedProfileMenu = false
     /// session-write: the folder deletion asked for during a sheet has started.
     private var startedFolderDeletion = false
@@ -121,6 +123,11 @@ final class SmokeRunner {
             count == 3 ? finish(ok: true) : fail("expected 3 blocked requests, counted \(count)")
         case .bench:
             checkBenchStep(selected)
+        case .benchSwitch:
+            if !startedSwitchBench, title == config.expectedTitle {
+                startedSwitchBench = true
+                startSwitchBench()
+            }
         case .importBrowser:
             checkImportStep(selected, title: title, onFirstProfile: onFirstProfile)
         case .splitViewWrite:
@@ -458,6 +465,84 @@ final class SmokeRunner {
               tabs.allSatisfy({ $0.tab.map { !$0.isLoading && !$0.title.isEmpty } ?? false })
         else { return }
         finish(ok: true)
+    }
+
+    // MARK: bench-switch
+
+    /// 20 tabs in profile 1, a second profile with 20 more, then the measurements.
+    private func startSwitchBench() {
+        for _ in 1..<Self.benchTabCount { state.newTab(url: secondPageURL) }
+        waitFor("profile 1's tabs to load", { self.allLoaded(self.state) }, timeout: 60) {
+            do {
+                let second = try self.session.profiles.create(
+                    name: "Bench Two", icon: "🪐", color: "#6aa8ff",
+                    theme: ProfileTheme(appearance: .dark, intensity: 0.5, grain: 0.3))
+                guard self.session.switchTo(second.id) else { return self.fail("could not switch") }
+                for _ in 0..<Self.benchTabCount { self.state.newTab(url: self.secondPageURL) }
+                self.waitFor("profile 2's tabs to load", { self.allLoaded(self.state) }, timeout: 60) {
+                    self.measureTabSwitches(remaining: 12, samples: [])
+                }
+            } catch {
+                self.fail("could not create a profile: \(error)")
+            }
+        }
+    }
+
+    private func allLoaded(_ state: WindowState) -> Bool {
+        let tabs = state.list.all.compactMap { state.model($0.id) }
+        return tabs.count >= Self.benchTabCount
+            && tabs.allSatisfy { $0.tab.map { !$0.isLoading && !$0.title.isEmpty } ?? false }
+    }
+
+    /// One sample: `action`, then the window's frames for `duration` seconds.
+    private func sample(_ duration: TimeInterval, _ action: () -> Void,
+                        then: @escaping (FrameMonitor.Sample) -> Void) {
+        guard let view = window?.contentView else { return fail("no window to measure") }
+        let monitor = FrameMonitor(view: view)
+        frameMonitor = monitor
+        monitor.start()
+        let start = CACurrentMediaTime()
+        action()
+        let call = CACurrentMediaTime() - start
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+            then(monitor.stop(callTime: call))
+        }
+    }
+
+    private func measureTabSwitches(remaining: Int, samples: [FrameMonitor.Sample]) {
+        guard remaining > 0 else {
+            report("tab switch", samples)
+            return measureProfileSwitches(remaining: 10, samples: [])
+        }
+        let ids = state.list.all.map(\.id)
+        // Round four tabs far apart in the list, as people go back and forth between a few.
+        let next = ids[[2, 9, 15, 5][remaining % 4] % ids.count]
+        sample(0.5, { state.select(next) }) { result in
+            self.measureTabSwitches(remaining: remaining - 1, samples: samples + [result])
+        }
+    }
+
+    private func measureProfileSwitches(remaining: Int, samples: [FrameMonitor.Sample]) {
+        guard remaining > 0 else {
+            report("profile switch", samples)
+            return finish(ok: true)
+        }
+        guard let controller = window?.windowController as? BrowserWindowController,
+              let other = session.profiles.profiles.map(\.id).first(where: { $0 != state.profileRecord.id })
+        else { return fail("no other profile") }
+        sample(0.9, { controller.slide.show(other) }) { result in
+            self.measureProfileSwitches(remaining: remaining - 1, samples: samples + [result])
+        }
+    }
+
+    private func report(_ name: String, _ samples: [FrameMonitor.Sample]) {
+        func ms(_ seconds: Double) -> String { String(format: "%.0f", seconds * 1000) }
+        let calls = samples.map(\.callTime).sorted()
+        let worst = samples.map(\.longestFrame).sorted()
+        let dropped = samples.map(\.slowFrames).reduce(0, +)
+        NSLog("Usun bench: %@ ×%d: call median %@ ms max %@ ms; longest frame median %@ ms max %@ ms; frames over 25 ms: %d",
+              name, samples.count, ms(calls[calls.count / 2]), ms(calls.last ?? 0),
+              ms(worst[worst.count / 2]), ms(worst.last ?? 0), dropped)
     }
 
     static let importCookieURL = "https://import.usun.test/"
@@ -1053,5 +1138,43 @@ final class SmokeRunner {
         DispatchQueue.main.asyncAfter(deadline: .now() + config.hold) {
             NSApp.terminate(nil)
         }
+    }
+}
+
+/// The window's frames while it runs: each display refresh calls back on the main thread,
+/// so a main thread busy for 80 ms shows as an 80 ms frame (bench-switch). Main thread only.
+final class FrameMonitor: NSObject {
+    struct Sample {
+        /// How long the switch call itself took.
+        let callTime: Double
+        /// The longest time between two frames (from the call, so a blocking call counts).
+        let longestFrame: Double
+        /// Frames that took over 25 ms.
+        let slowFrames: Int
+    }
+
+    private let view: NSView
+    private var link: CADisplayLink?
+    private var times: [CFTimeInterval] = []
+
+    init(view: NSView) { self.view = view }
+
+    func start() {
+        times = [CACurrentMediaTime()]
+        let link = view.displayLink(target: self, selector: #selector(frame))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func frame(_ link: CADisplayLink) {
+        times.append(CACurrentMediaTime())
+    }
+
+    func stop(callTime: Double) -> Sample {
+        link?.invalidate()
+        link = nil
+        let gaps = zip(times.dropFirst(), times).map { $0 - $1 }
+        return Sample(callTime: callTime, longestFrame: gaps.max() ?? 0,
+                      slowFrames: gaps.filter { $0 > 0.025 }.count)
     }
 }
