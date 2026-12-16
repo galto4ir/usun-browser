@@ -584,7 +584,19 @@ final class SmokeRunner {
             state.sidebarVisible = true
             return finish(ok: true)
         }
+        guard let controller = window?.windowController as? BrowserWindowController else {
+            return fail("no window controller")
+        }
         sample(0.5, { state.sidebarVisible.toggle() }) { result in
+            // Once the slide has ended, both must be where they belong.
+            let layout = controller.sidebarLayoutForTesting
+            let inset = Theme.contentInset
+            let width = SidebarWidthSetting.shared.width
+            let visible = self.state.sidebarVisible
+            let ok = abs(layout.sidebarX - (visible ? 0 : -width)) < 1
+                && abs(layout.pageX - (visible ? width : inset)) < 1
+                && abs(layout.pageRight - (layout.windowWidth - inset)) < 1
+            guard ok else { return self.fail("sidebar slide ended out of place: \(layout), visible \(visible)") }
             self.measureSidebarToggles(remaining: remaining - 1, samples: samples + [result])
         }
     }

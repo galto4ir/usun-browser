@@ -187,6 +187,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         emptyPanel.layer?.masksToBounds = true
 
         // Order matters: the sidebar sits above the page so it can slide out over it.
+        // Sidebar slides are Core Animation moves of these layers.
+        root.wantsLayer = true
+        webContainer.wantsLayer = true
         for view in [background, webContainer, sidebar, resizeHandle, revealEdge] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
@@ -366,27 +369,38 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         revealEdge.isHidden = visible
         resizeHandle.isHidden = !visible
         setTrafficLights(visible: visible)
-        guard let root = window?.contentView else { return }
+        guard let root = window?.contentView, let sidebar = sidebarHost else { return }
         let inset = Theme.contentInset
         let width = shownSidebarWidth
-        // The page slides at the width of a page without the sidebar, so Chromium resizes
-        // it once: before sliding left (hiding), after sliding right (showing), when the
-        // part past the window's edge comes back.
+        let duration = 0.22
+        // Where both are on screen now (mid-slide too), before the jump to the end.
         root.layoutSubtreeIfNeeded()
-        webTrailing?.isActive = false
-        webSlideWidth?.constant = root.bounds.width - 2 * inset
-        webSlideWidth?.isActive = true
-        root.layoutSubtreeIfNeeded()
+        let sidebarFrom = Self.shownX(of: sidebar)
+        let pageFrom = Self.shownX(of: webContainer)
+
+        // The end layout at once, without animation. Showing, the page keeps the width of
+        // a page without the sidebar until the slide ends (its right part past the window
+        // edge), so Chromium resizes it once, after the slide; hiding, it resizes once now.
         sidebarAnimation += 1
         let animation = sidebarAnimation
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            context.allowsImplicitAnimation = true
-            sidebarLeading?.animator().constant = visible ? 0 : -width
-            webLeading?.animator().constant = visible ? width : inset
-        } completionHandler: { [weak self] in
-            guard let self, animation == self.sidebarAnimation else { return }
+        sidebarLeading?.constant = visible ? 0 : -width
+        webLeading?.constant = visible ? width : inset
+        if visible {
+            webTrailing?.isActive = false
+            webSlideWidth?.constant = root.bounds.width - 2 * inset
+            webSlideWidth?.isActive = true
+        } else {
+            webSlideWidth?.isActive = false
+            webTrailing?.isActive = true
+        }
+        root.layoutSubtreeIfNeeded()
+
+        // The slide itself runs in Core Animation (the window server, on the GPU), not on
+        // the main thread that Chromium shares: a busy page can't make it stutter.
+        Self.slide(sidebar, from: sidebarFrom, duration: duration)
+        Self.slide(webContainer, from: pageFrom, duration: duration)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, animation == self.sidebarAnimation, self.state.sidebarVisible else { return }
             self.webSlideWidth?.isActive = false
             self.webTrailing?.isActive = true
         }
@@ -398,10 +412,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard !state.sidebarVisible, !sidebarRevealedOverPage else { return }
         sidebarRevealedOverPage = true
         setTrafficLights(visible: true)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
-            sidebarLeading?.animator().constant = 0
-        }
+        moveSidebarOverPage(to: 0)
     }
 
     /// The pointer left the slid-out sidebar: slide it back.
@@ -409,10 +420,44 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard sidebarRevealedOverPage, !state.sidebarVisible else { return }
         sidebarRevealedOverPage = false
         setTrafficLights(visible: false)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
-            sidebarLeading?.animator().constant = -shownSidebarWidth
-        }
+        moveSidebarOverPage(to: -shownSidebarWidth)
+    }
+
+    private func moveSidebarOverPage(to leading: CGFloat) {
+        guard let root = window?.contentView, let sidebar = sidebarHost else { return }
+        root.layoutSubtreeIfNeeded()
+        let from = Self.shownX(of: sidebar)
+        sidebarLeading?.constant = leading
+        root.layoutSubtreeIfNeeded()
+        Self.slide(sidebar, from: from, duration: 0.16)
+    }
+
+    /// For the smoke run: the sidebar's and the page's edges once a slide has ended.
+    var sidebarLayoutForTesting: (sidebarX: CGFloat, pageX: CGFloat, pageRight: CGFloat, windowWidth: CGFloat) {
+        let root = window?.contentView
+        root?.layoutSubtreeIfNeeded()
+        return (sidebarHost?.frame.minX ?? .nan, webContainer.frame.minX, webContainer.frame.maxX,
+                root?.bounds.width ?? .nan)
+    }
+
+    /// The view's left edge as shown, counting a slide still running.
+    private static func shownX(of view: NSView) -> CGFloat {
+        let shift = view.layer?.presentation()?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0
+        return view.frame.minX + shift
+    }
+
+    /// Slides `view` from `x` to where it now is, as a Core Animation move of its layer.
+    private static func slide(_ view: NSView, from x: CGFloat, duration: CFTimeInterval) {
+        guard let layer = view.layer else { return }
+        let offset = x - view.frame.minX
+        layer.removeAnimation(forKey: "usun.slide")
+        guard abs(offset) > 0.5 else { return }
+        let move = CABasicAnimation(keyPath: "transform.translation.x")
+        move.fromValue = offset
+        move.toValue = 0
+        move.duration = duration
+        move.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)  // ease out
+        layer.add(move, forKey: "usun.slide")
     }
 
     /// The close, minimise and zoom buttons belong to the sidebar's top row (as in Arc):

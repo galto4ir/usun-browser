@@ -24,10 +24,12 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - With the sidebar hidden, the close, minimise and zoom buttons hide too (as in Arc); they
   come back with the sidebar, or while it slides out at the left edge. In full screen they
   stay in macOS's bar.
-- Smoother sidebar hide and show (⌘S): the sidebar slides at its own width and the page
-  slides at one width, resized once, instead of both resizing on every frame. Longest
-  frame 57 → 17 ms, slow frames (over 25 ms) 46 → 0 in 10 toggles (`scripts/bench.sh`,
-  new "sidebar toggle" line).
+- Smoother sidebar hide and show (⌘S, and sliding out at the left edge): the slide is a
+  Core Animation move run by the window server on the GPU, not by the main thread that
+  Chromium shares, so a busy page can't make it stutter. The sidebar keeps its width and
+  the page is resized once instead of on every frame. Before: longest frame 57 ms, 46
+  slow frames (over 25 ms) in 10 toggles; now 0 (`scripts/bench.sh`, new "sidebar
+  toggle" line, which also checks where both end up).
 
 ### Sleeping tabs (2026-12-16)
 
