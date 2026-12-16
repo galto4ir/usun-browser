@@ -30,6 +30,11 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   the page is resized once instead of on every frame. Before: longest frame 57 ms, 46
   slow frames (over 25 ms) in 10 toggles; now 0 (`scripts/bench.sh`, new "sidebar
   toggle" line, which also checks where both end up).
+- The sidebar slide is slower and softer: 0.35 s (sliding out at the left edge 0.28 s)
+  with a curve that starts gently and settles slowly, instead of a quick 0.2 s snap.
+- For development: `scripts/bench.sh`'s app has a `bench-swipe` scenario: two-finger
+  profile swipes sent step by step as the trackpad does, to a profile already shown and to
+  one shown for the first time, with the frames timed and (`USUN_SNAPSHOT_DIR`) pictures.
 
 ### Sleeping tabs (2026-12-16)
 

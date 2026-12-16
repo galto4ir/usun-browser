@@ -72,6 +72,10 @@ public struct SmokeConfig: Sendable, Equatable {
         /// and profile switches, each timed by the window's frames (the longest frame is the
         /// stutter). Logs "Usun bench:" lines; passes once measured.
         case benchSwitch = "bench-switch"
+        /// Profile swipe, step by step as a trackpad sends it: three profiles (the next one
+        /// held by the window, the one after only a still copy), a swipe to each, with
+        /// pictures of the window along the way (USUN_SNAPSHOT_DIR) and the frames timed.
+        case benchSwipe = "bench-swipe"
         /// Sleeping tabs: media.html (playing sound) and tab-two.html open in the background
         /// of smoke.html; 31 minutes later tab-two.html sleeps (its page closes, its row
         /// stays), media.html stays awake; selecting tab-two.html loads it again: pass.

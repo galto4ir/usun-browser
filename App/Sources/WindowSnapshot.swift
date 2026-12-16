@@ -7,10 +7,15 @@ enum WindowSnapshot {
     static func scheduleIfAsked() {
         guard let path = ProcessInfo.processInfo.environment["USUN_SNAPSHOT"], !path.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            guard let view = NSApp.windows.first(where: { $0.isVisible })?.contentView else { return }
-            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-            view.cacheDisplay(in: view.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            save(to: path)
         }
+    }
+
+    /// The first visible window's content now, as a PNG at `path`.
+    static func save(to path: String) {
+        guard let view = NSApp.windows.first(where: { $0.isVisible })?.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 }

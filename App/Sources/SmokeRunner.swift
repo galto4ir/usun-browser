@@ -138,6 +138,11 @@ final class SmokeRunner {
                 startedSwitchBench = true
                 startSwitchBench()
             }
+        case .benchSwipe:
+            if !startedSwitchBench, title == config.expectedTitle {
+                startedSwitchBench = true
+                startSwipeBench()
+            }
         case .importBrowser:
             checkImportStep(selected, title: title, onFirstProfile: onFirstProfile)
         case .splitViewWrite:
@@ -599,6 +604,83 @@ final class SmokeRunner {
             guard ok else { return self.fail("sidebar slide ended out of place: \(layout), visible \(visible)") }
             self.measureSidebarToggles(remaining: remaining - 1, samples: samples + [result])
         }
+    }
+
+    // MARK: bench-swipe
+
+    /// Profile 1 with 3 tabs; profile 2 with 3 tabs, shown once (held); profile 3 never
+    /// shown (a still copy while swiping). Back on profile 1, swipe to 2, then to 3.
+    private func startSwipeBench() {
+        for _ in 0..<2 { state.newTab(url: secondPageURL) }
+        do {
+            let first = state.profileRecord.id
+            let second = try session.profiles.create(
+                name: "Swipe Two", icon: "🪐", color: "#6aa8ff",
+                theme: ProfileTheme(appearance: .dark, intensity: 0.5, grain: 0.3))
+            guard session.switchTo(second.id) else { return fail("could not switch") }
+            for _ in 0..<3 { state.newTab(url: secondPageURL) }
+            let third = try session.profiles.create(
+                name: "Swipe Three", icon: "🌙", color: "#e0a040",
+                theme: ProfileTheme(appearance: .dark, intensity: 0.5, grain: 0.3))
+            // Saved tabs, as a profile restored at launch has: the window prepares it in the
+            // background and shows it for the first time at the swipe.
+            let now = Date()
+            try session.profiles.store.replaceOpenTabs(profileID: third.id, with: (0..<3).map {
+                TabRecord(profileID: third.id, position: $0, url: secondPageURL.absoluteString,
+                          title: "Usun Tab Two", lastActive: now, created: now)
+            })
+            guard session.switchTo(first) else { return fail("could not switch back") }
+        } catch {
+            return fail("could not create a profile: \(error)")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            self.swipe(name: "held", then: {
+                self.swipe(name: "peek", then: { self.finish(ok: true) })
+            })
+        }
+    }
+
+    /// One swipe toward the next profile, as the trackpad reports it: 8 pt every 16 ms to
+    /// 60% of the sidebar's width, then the fingers lift. Pictures at 30% and 60%, then
+    /// 0, 50, 150 and 700 ms after the lift.
+    private func swipe(name: String, then: @escaping () -> Void) {
+        guard let controller = window?.windowController as? BrowserWindowController,
+              let view = window?.contentView else { return fail("no window") }
+        let slide = controller.slide
+        let width = SidebarWidthSetting.shared.width - 2 * Theme.contentInset
+        let monitor = FrameMonitor(view: view)
+        frameMonitor = monitor
+        monitor.start()
+        let from = state.profileRecord.id
+        slide.swipeBegan()
+        var distance: CGFloat = 0
+        var shot30 = false
+        func step() {
+            distance -= 8
+            slide.swipeChanged(distance)
+            if !shot30, -distance >= 0.3 * width { shot30 = true; snapshot("\(name)-1-30pct") }
+            if -distance < 0.6 * width {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { step() }
+                return
+            }
+            snapshot("\(name)-2-60pct")
+            slide.swipeEnded(velocity: -500)
+            snapshot("\(name)-3-lift")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.snapshot("\(name)-4-50ms") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.snapshot("\(name)-5-150ms") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                self.snapshot("\(name)-6-700ms")
+                self.report("swipe to \(name) profile", [monitor.stop(callTime: 0)])
+                guard self.state.profileRecord.id != from else { return self.fail("swipe \(name) did not switch") }
+                then()
+            }
+        }
+        step()
+    }
+
+    private func snapshot(_ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"], !dir.isEmpty else { return }
+        WindowSnapshot.save(to: (dir as NSString).appendingPathComponent(name + ".png"))
     }
 
     private func report(_ name: String, _ samples: [FrameMonitor.Sample]) {

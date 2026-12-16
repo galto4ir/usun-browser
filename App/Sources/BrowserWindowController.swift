@@ -372,7 +372,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard let root = window?.contentView, let sidebar = sidebarHost else { return }
         let inset = Theme.contentInset
         let width = shownSidebarWidth
-        let duration = 0.22
+        let duration = Self.sidebarSlideDuration
         // Where both are on screen now (mid-slide too), before the jump to the end.
         root.layoutSubtreeIfNeeded()
         let sidebarFrom = Self.shownX(of: sidebar)
@@ -429,7 +429,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let from = Self.shownX(of: sidebar)
         sidebarLeading?.constant = leading
         root.layoutSubtreeIfNeeded()
-        Self.slide(sidebar, from: from, duration: 0.16)
+        Self.slide(sidebar, from: from, duration: Self.sidebarPeekDuration)
     }
 
     /// For the smoke run: the sidebar's and the page's edges once a slide has ended.
@@ -439,6 +439,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         return (sidebarHost?.frame.minX ?? .nan, webContainer.frame.minX, webContainer.frame.maxX,
                 root?.bounds.width ?? .nan)
     }
+
+    /// Hiding and showing the sidebar (⌘S), and sliding it out over the page at the left edge.
+    static let sidebarSlideDuration: CFTimeInterval = 0.35
+    static let sidebarPeekDuration: CFTimeInterval = 0.28
 
     /// The view's left edge as shown, counting a slide still running.
     private static func shownX(of view: NSView) -> CGFloat {
@@ -456,7 +460,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         move.fromValue = offset
         move.toValue = 0
         move.duration = duration
-        move.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)  // ease out
+        // Soft at both ends: starts gently, glides, settles slowly (as in Arc).
+        move.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
         layer.add(move, forKey: "usun.slide")
     }
 
@@ -471,7 +476,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         // Faded out they are hidden too, so an unseen close button can't be clicked.
         if visible { buttons.forEach { $0.isHidden = false } }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
+            context.duration = visible ? 0.3 : 0.18
             buttons.forEach { $0.animator().alphaValue = visible ? 1 : 0 }
         } completionHandler: { [weak self] in
             guard let self, !self.trafficLightsVisible else { return }
