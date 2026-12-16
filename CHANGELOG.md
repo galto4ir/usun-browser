@@ -13,7 +13,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   are one row. Only tabs are listed; Usun itself and Chromium's helper processes are in
   the bar at the bottom, which shows where the total goes, so it adds up: Tabs,
   Usun, Graphics (Chromium's graphics process, often the biggest part) and Other
-  (network, storage, parts of pages from other sites), with a legend. It reads every 1.5 s, only while open.
+  (network, storage, parts of pages from other sites), with a legend. Hovering a legend
+  item shows a card explaining it. It reads every 1.5 s, only while open.
 - End (on a row) or End Process (⌫) ends a tab's process at once, like Force Quit, a
   frozen page included: the Task Manager runs in the browser, not in the page. The tab
   shows as crashed with Reload; the rest of the browser goes on.

@@ -301,13 +301,8 @@ private struct MemoryBar: View {
             .animation(.easeOut(duration: 0.3), value: breakdown)
             HStack(spacing: 14) {
                 ForEach(parts, id: \.name) { part in
-                    HStack(spacing: 5) {
-                        Circle().fill(part.color).frame(width: 8, height: 8)
-                        Text(part.name).foregroundColor(.secondary)
-                        Text(TaskManagerView.bytes(part.bytes)).monospacedDigit()
-                    }
-                    .font(.system(size: 11))
-                    .help(help(part.name))
+                    LegendItem(name: part.name, bytes: part.bytes, color: part.color,
+                               explanation: help(part.name))
                 }
             }
         }
@@ -319,11 +314,80 @@ private struct MemoryBar: View {
 
     private func help(_ name: String) -> String {
         switch name {
-        case "Tabs": return "The open tabs listed above"
-        case "Usun": return "The app itself: windows, sidebar, settings"
-        case "Graphics": return "Chromium's graphics process: draws every page to the screen"
-        default: return "Network, storage, and parts of pages from other sites (ads, embeds)"
+        case "Tabs":
+            return "The open tabs listed above: each page's own process."
+        case "Usun":
+            return "The app itself: windows, sidebar, profiles and settings."
+        case "Graphics":
+            return "Chromium's graphics process: it draws every page to the screen. Often the biggest part."
+        default:
+            return """
+            Chromium's background processes:
+            • Parts of pages from other sites (ads, embedded videos, login boxes), each kept \
+            in its own process for security
+            • Network: downloads for every tab (connections, cache, cookies)
+            • Storage: saved site data (logins, local storage)
+            • Spare processes kept ready so new tabs open faster
+            """
         }
+    }
+}
+
+/// One part of the legend. Under the pointer, a card explains what the part is.
+private struct LegendItem: View {
+    let name: String
+    let bytes: UInt64
+    let color: Color
+    let explanation: String
+
+    @State private var hovering = false
+    @State private var showing = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(name).foregroundColor(.secondary)
+            Text(TaskManagerView.bytes(bytes)).monospacedDigit()
+            Image(systemName: "info.circle")
+                .font(.system(size: 9))
+                .foregroundColor(.secondary.opacity(hovering ? 1 : 0.5))
+        }
+        .font(.system(size: 11))
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color.primary.opacity(hovering ? 0.08 : 0))
+        )
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hovering = inside
+            if inside {
+                // A short pause, so sweeping across the legend doesn't flash cards.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    if hovering { showing = true }
+                }
+            } else {
+                showing = false
+            }
+        }
+        .popover(isPresented: $showing, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Circle().fill(color).frame(width: 8, height: 8)
+                    Text(name).font(.system(size: 12, weight: .semibold))
+                    Text(TaskManagerView.bytes(bytes)).font(.system(size: 12)).monospacedDigit()
+                        .foregroundColor(.secondary)
+                }
+                Text(explanation)
+                    .font(.system(size: 11.5))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(width: 280, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(explanation)
     }
 }
 
