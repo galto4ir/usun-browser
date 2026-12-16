@@ -14,17 +14,29 @@ enum WindowSnapshot {
                     .revealSidebarForTesting(switchingProfile: reveal == "2")
             }
         }
-        // "create": "Create a Profile" open in the sidebar.
-        if ProcessInfo.processInfo.environment["USUN_SNAPSHOT_REVEAL"] == "create" {
+        // "create": "Create a Profile" open in the sidebar; "theme": with its theme picker
+        // open too (saved beside the picture as <path>-popover.png).
+        let reveal = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_REVEAL"]
+        if reveal == "create" || reveal == "theme" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 guard let controller = NSApp.windows.first(where: { $0.isVisible })?.windowController
                     as? BrowserWindowController else { return }
                 controller.beginCreatingProfile()
                 controller.profileCreator.name = "Work"
+                if reveal == "theme" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { controller.profileCreator.showingTheme = true }
+                }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
             save(to: path)
+            // A popover is a window of its own.
+            if let popover = NSApp.windows.first(where: { $0.isVisible && $0.className.contains("Popover") }),
+               let view = popover.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let url = URL(fileURLWithPath: (path as NSString).deletingPathExtension + "-popover.png")
+                try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            }
         }
     }
 

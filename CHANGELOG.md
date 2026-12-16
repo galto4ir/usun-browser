@@ -14,14 +14,16 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   bottom. The panel is drawn in the theme being chosen. Return creates, Esc cancels;
   profile swipes are off while it is open. Edit Profile keeps its dialog.
 - The panel follows the USUN brand: the Usun mark (Mercury and its star) at the top, the
-  title in Sora, and Create Profile in the signature gradient.
-- Choose a Theme opens the theme picker beside the sidebar, as in Arc: Light / Dark, a
-  preview of the colour with its grain, the palette's colours and any colour, Intensity
-  and Grain. The row shows the chosen colour.
-- While it is open the whole window becomes frosted glass in the theme being chosen, as in
-  Arc: the page fades out, the desktop shows blurred through the window, and the sidebar
-  shows only the panel (tabs, memory meter and profile icons hidden); it all comes back on
-  Create or Cancel.
+  title in Sora, and Create Profile in the logo's Astral Blue.
+- Choose a Theme opens a dark theme picker beside the sidebar, as in Arc: a dotted pad to
+  tap or drag on for any colour (hue across, strength down; a ring marks the chosen one),
+  Light / Dark at its top, the palette's colours, and Intensity and Grain sliders in the
+  chosen colour. The row shows the chosen colour.
+- For development: `USUN_SNAPSHOT_REVEAL=theme` also pictures the theme picker
+  (`<path>-popover.png`).
+- While it is open the sidebar becomes frosted glass in the theme being chosen, as in Arc
+  (the desktop blurred through it), and shows only the panel: tabs, memory meter and
+  profile icons are hidden until Create or Cancel. The page stays as it is.
 - For development: `USUN_SNAPSHOT_REVEAL=create` pictures the panel.
 
 ### Smaller profile icons and a New menu (2026-12-16)

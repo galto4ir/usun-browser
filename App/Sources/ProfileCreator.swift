@@ -67,13 +67,13 @@ struct CreateProfilePanel: View {
             Button(action: create) {
                 Text("Create Profile")
                     .font(Theme.ui(14, .semibold))
-                    .foregroundColor(.white.opacity(creator.trimmedName.isEmpty ? 0.55 : 1))
+                    .foregroundColor(Theme.background.opacity(creator.trimmedName.isEmpty ? 0.55 : 1))
                     .frame(maxWidth: .infinity)
                     .frame(height: 36)
-                    // Brand primary button: the signature gradient.
+                    // The logo's colour (Astral Blue), solid.
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Theme.signature)
+                            .fill(Theme.astralBlue)
                             .opacity(creator.trimmedName.isEmpty ? 0.45 : 1)
                     )
                     .contentShape(Rectangle())
@@ -88,7 +88,8 @@ struct CreateProfilePanel: View {
         }
         .padding(.horizontal, 6)
         .environment(\.themePalette, palette)
-        // Clear: the window's glass (CreatorGlass) shows through, as in Arc.
+        // Frosted glass across the sidebar, in the theme being chosen (as in Arc).
+        .background(CreatorGlass(creator: creator).allowsHitTesting(false))
         .onExitCommand { creator.close() }
         .onAppear { DispatchQueue.main.async { nameFocused = true } }
     }
@@ -203,63 +204,112 @@ struct CreateProfilePanel: View {
     }
 }
 
-/// The theme picker beside the sidebar, as Arc's: Light / Dark at the top, a preview of the
-/// profile's colour with its grain, the palette's colours and any colour, and the Intensity
-/// and Grain sliders. The panel behind follows every change.
+/// The theme picker beside the sidebar, as Arc's: a dotted pad to tap or drag on for any
+/// colour (hue across, strength down) with a ring at the chosen one, Light / Dark at its
+/// top, the palette's colours below, and the Intensity and Grain sliders. The panel behind
+/// follows every change.
 private struct CreatorThemePicker: View {
     @ObservedObject var creator: ProfileCreator
 
-    private var colorBinding: Binding<Color> {
-        Binding(
-            get: { Color(profileHex: creator.color) },
-            set: { if let hex = NSColor($0).usingColorSpace(.sRGB).map(ThemeEditor.hex) { creator.color = hex } }
-        )
-    }
-
     var body: some View {
         VStack(spacing: 14) {
-            ZStack(alignment: .top) {
-                ThemeFill(palette: creator.preview.palette, opaque: true)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                    )
-                HStack(spacing: 6) {
-                    appearanceButton(.light, "sun.max")
-                    appearanceButton(.dark, "moon.stars")
-                }
-                .padding(10)
-                Text("Pick a colour for this profile")
-                    .font(Theme.ui(13, .medium))
-                    .foregroundColor(creator.preview.palette.primaryText.color)
-                    .frame(maxHeight: .infinity)
-            }
-            .frame(height: 170)
+            ColourPad(creator: creator)
+                .frame(height: 190)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 0) {
                 ForEach(ProfilePalette.colors, id: \.self) { candidate in
                     Button { creator.color = candidate } label: {
                         Circle()
                             .fill(Color(profileHex: candidate))
-                            .frame(width: 22, height: 22)
+                            .frame(width: 20, height: 20)
                             .overlay(
                                 Circle()
                                     .stroke(Color.primary, lineWidth: creator.color.lowercased() == candidate ? 2 : 0)
                                     .padding(-3)
                             )
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.plain)
                 }
-                ColorPicker("", selection: colorBinding, supportsOpacity: false)
-                    .labelsHidden()
-                    .help("Any colour")
             }
 
             ThemeSliders(intensity: $creator.intensity, grain: $creator.grain)
+                .tint(Color(profileHex: creator.color))
         }
         .padding(14)
-        .frame(width: 300)
+        .frame(width: 290)
+        // Dark, as Arc's (and so the white rings show).
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// Tap or drag anywhere for a colour: hue from left to right, from strong at the top to
+/// soft at the bottom. A white ring marks the chosen colour.
+private struct ColourPad: View {
+    @ObservedObject var creator: ProfileCreator
+    @State private var touched = false
+
+    private static let minSaturation = 0.25
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack(alignment: .top) {
+                ThemeFill(palette: creator.preview.palette, opaque: true)
+                DotGrid().fill(Color.white.opacity(0.14))
+                HStack(spacing: 6) {
+                    appearanceButton(.light, "sun.max")
+                    appearanceButton(.dark, "moon.stars")
+                }
+                .padding(10)
+                .zIndex(1)
+                if !touched {
+                    Text("Tap or drag to pick a colour")
+                        .font(Theme.ui(12, .medium))
+                        .foregroundColor(creator.preview.palette.primaryText.color.opacity(0.8))
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 10)
+                        .allowsHitTesting(false)
+                }
+                Circle()
+                    .fill(Color(profileHex: creator.color))
+                    .frame(width: 22, height: 22)
+                    .overlay(Circle().stroke(Color.white, lineWidth: 3))
+                    .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                    .position(point(in: size))
+                    .allowsHitTesting(false)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { pick(at: $0.location, in: size) }
+            )
+        }
+    }
+
+    private func pick(at location: CGPoint, in size: CGSize) {
+        touched = true
+        let x = min(max(location.x / max(size.width, 1), 0), 1)
+        let y = min(max(location.y / max(size.height, 1), 0), 1)
+        let saturation = 1 - y * (1 - Self.minSaturation)
+        let color = NSColor(hue: x * 0.999, saturation: saturation, brightness: 0.95, alpha: 1)
+        if let srgb = color.usingColorSpace(.sRGB) { creator.color = ThemeEditor.hex(srgb) }
+    }
+
+    /// Where the chosen colour sits on the pad.
+    private func point(in size: CGSize) -> CGPoint {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        NSColor(Color(profileHex: creator.color)).usingColorSpace(.sRGB)?
+            .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        let y = (1 - min(max(saturation, Self.minSaturation), 1)) / (1 - Self.minSaturation)
+        let inset: CGFloat = 14
+        return CGPoint(x: inset + hue * (size.width - 2 * inset),
+                       y: inset + y * (size.height - 2 * inset))
     }
 
     private func appearanceButton(_ appearance: ThemeAppearance, _ symbol: String) -> some View {
@@ -280,8 +330,27 @@ private struct CreatorThemePicker: View {
     }
 }
 
-/// The whole window while "Create a Profile" is open, as in Arc: frosted glass (the desktop
-/// blurred behind the window) in the theme being chosen, over the page, which fades out.
+/// A grid of small dots (the pad's texture, as in Arc).
+private struct DotGrid: Shape {
+    var spacing: CGFloat = 8
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        var y = spacing / 2
+        while y < rect.height {
+            var x = spacing / 2
+            while x < rect.width {
+                path.addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
+                x += spacing
+            }
+            y += spacing
+        }
+        return path
+    }
+}
+
+/// The sidebar while "Create a Profile" is open, as in Arc: frosted glass (the desktop
+/// blurred behind the window) in the theme being chosen.
 struct CreatorGlass: View {
     @ObservedObject var creator: ProfileCreator
 

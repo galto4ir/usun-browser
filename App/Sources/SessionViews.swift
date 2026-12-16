@@ -84,14 +84,13 @@ struct SessionSidebar: View {
                 onNew: onNewProfile
             )
         }
-        // Hidden under "Create a Profile" (tabs and footer alike): only the window's glass
-        // shows, as in Arc. They stay built underneath.
+        // Hidden under "Create a Profile" (tabs and footer alike): the panel fills the
+        // sidebar, as in Arc. They stay built underneath.
         .opacity(creator.isOpen ? 0 : 1)
         .allowsHitTesting(!creator.isOpen)
         .overlay {
             if creator.isOpen {
                 CreateProfilePanel(creator: creator, onCreate: onCreateProfile)
-                    .padding(.bottom, 6)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
