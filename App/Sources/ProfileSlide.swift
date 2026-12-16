@@ -38,6 +38,8 @@ final class ProfileSlide: ObservableObject {
     /// The fingers' travel in the current swipe (points, right is positive).
     private var translation: CGFloat = 0
     private var peekCache: [String: SidebarPeek.Snapshot] = [:]
+    /// A swipe's profile, sliding in: switched to once the slide ends.
+    private var pendingSwitch: (id: String, side: Side)?
     private var sinks: [AnyCancellable] = []
 
     /// A swipe switches once the neighbour is this far in…
@@ -176,7 +178,7 @@ final class ProfileSlide: ObservableObject {
         if Theme.reduceMotion {
             withAnimation(Theme.crossFade) { _ = session.switchTo(id) }
         } else {
-            switchAndSettle(to: id, side: side, velocity: velocity)
+            slideThenSwitch(to: id, side: side, velocity: velocity)
         }
     }
 
@@ -243,7 +245,48 @@ final class ProfileSlide: ObservableObject {
     }
 
     /// Ends a settle still running: the shown profile's sidebar is at rest at once.
+    /// After a swipe: the neighbour slides fully in first, while the main thread is free,
+    /// and only then does the profile (and its page) switch. Switching costs the main
+    /// thread tens of milliseconds (the page, Chromium's view); done at the lift, it froze
+    /// the slide halfway. The switch is invisible at the end: the sidebar is already there.
+    private func slideThenSwitch(to id: String, side: Side, velocity: CGFloat) {
+        generation += 1
+        let slide = generation
+        let end: CGFloat = side == .trailing ? -1 : 1
+        let distance = end - position
+        pendingSwitch = (id, side)
+        let initial = Double(max(0, min(30, (velocity / width) / distance)))
+        withAnimation(.interpolatingSpring(Self.settleSpring, initialVelocity: initial),
+                      completionCriteria: .logicallyComplete) {
+            position = end
+        } completion: { [weak self] in
+            guard let self, self.generation == slide else { return }
+            self.finishPendingSwitch()
+        }
+    }
+
+    /// The slide of `slideThenSwitch` is over (or cut short): switch now, without motion.
+    private func finishPendingSwitch() {
+        guard let (id, _) = pendingSwitch else { return }
+        pendingSwitch = nil
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        let switched = withTransaction(instant) { () -> Bool in
+            guard session.switchTo(id) else { return false }
+            // The new profile's sidebar is where the slide left it; the old one is out.
+            position = 0
+            target = nil
+            settling = nil
+            return true
+        }
+        if !switched { springBack() }
+    }
+
     private func settleNow() {
+        if pendingSwitch != nil {
+            generation += 1
+            return finishPendingSwitch()
+        }
         guard position != 0 || target != nil || settling != nil else { return }
         generation += 1
         var instant = Transaction()

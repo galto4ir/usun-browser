@@ -4,6 +4,15 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Profile swipe without the pause halfway (2026-12-16)
+
+**Fixed**
+- After a swipe, the sidebar no longer stops halfway before reaching the new profile. The
+  switch (its page, Chromium's view) cost the main thread tens of milliseconds right at
+  the lift and froze the slide; now the new profile's sidebar slides fully in first and
+  the switch happens once it is there. Lifting the fingers now costs 4 ms. A swipe that
+  starts while one is still sliding finishes the pending switch at once.
+
 ### Arc-style top row and resizable sidebar (2026-12-16)
 
 **Added**
