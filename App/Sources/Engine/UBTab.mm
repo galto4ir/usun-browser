@@ -4,6 +4,7 @@
 #import "UBProfileContext+Internal.h"
 #import "UBStrings.h"
 #import "UBTabClient.h"
+#import "../../Helper/UBRendererIPC.h"
 
 #include "UBBlocker.h"
 #include "include/cef_image.h"
@@ -83,6 +84,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   NSInteger _blockedCount;  // requests blocked since the address last changed
   BOOL _blockedStatePending;  // a stateChanged for the count is queued
   BOOL _closing;
+  void (^_mediaCheck)(BOOL);  // waiting for a frame to say it plays sound
 }
 
 @synthesize url = _url;
@@ -567,6 +569,41 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   id<UBTabDelegate> delegate = self.delegate;
   if ([delegate respondsToSelector:@selector(tabWantsToViewSource:)]) {
     [delegate tabWantsToViewSource:self];
+  }
+}
+
+- (void)checkPlayingMedia:(void (^)(BOOL))completion {
+  if (!_browser || _closing) {
+    completion(NO);
+    return;
+  }
+  if (_mediaCheck) {
+    _mediaCheck(NO);  // a newer question replaces it
+  }
+  _mediaCheck = [completion copy];
+  void (^asked)(BOOL) = _mediaCheck;
+  std::vector<CefString> frames;
+  _browser->GetFrameIdentifiers(frames);
+  for (const CefString& identifier : frames) {
+    if (CefRefPtr<CefFrame> frame = _browser->GetFrameByIdentifier(identifier)) {
+      frame->SendProcessMessage(PID_RENDERER, CefProcessMessage::Create(UB_MEDIA_QUERY_MESSAGE));
+    }
+  }
+  __weak UBTab* weakSelf = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+    UBTab* tab = weakSelf;
+    if (tab && tab->_mediaCheck == asked) {
+      tab->_mediaCheck = nil;
+      asked(NO);
+    }
+  });
+}
+
+- (void)framePlaysMedia {
+  void (^completion)(BOOL) = _mediaCheck;
+  _mediaCheck = nil;
+  if (completion) {
+    completion(YES);
   }
 }
 

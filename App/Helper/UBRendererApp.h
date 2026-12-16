@@ -11,7 +11,8 @@
 /// scripts run. Every embedder call then goes to the browser process as a process
 /// message, where UBDevToolsClient answers it.
 /// For every other browser it only tells the browser process, each time the main frame
-/// starts loading, which process the page runs in (for the tab's memory figure).
+/// starts loading, which process the page runs in (for the tab's memory figure), and
+/// answers whether a frame plays sound (sleeping tabs).
 class UBRendererApp : public CefApp, public CefRenderProcessHandler, public CefLoadHandler {
  public:
   UBRendererApp() = default;
@@ -29,6 +30,10 @@ class UBRendererApp : public CefApp, public CefRenderProcessHandler, public CefL
   void OnBrowserCreated(CefRefPtr<CefBrowser> browser,
                         CefRefPtr<CefDictionaryValue> extra_info) override;
   void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override;
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+                                CefRefPtr<CefFrame> frame,
+                                CefProcessId source_process,
+                                CefRefPtr<CefProcessMessage> message) override;
   void OnContextCreated(CefRefPtr<CefBrowser> browser,
                         CefRefPtr<CefFrame> frame,
                         CefRefPtr<CefV8Context> context) override;

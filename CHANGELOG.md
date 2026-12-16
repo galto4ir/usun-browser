@@ -4,6 +4,31 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Sleeping tabs (2026-12-16)
+
+**Added**
+- Today tabs you haven't shown for 30 minutes go to sleep: their page closes and frees its
+  memory, while the tab keeps its place, title and icon (dimmed). Clicking it loads the page
+  again. Checked every minute, in every window and every Profile.
+- Never put to sleep: Pinned tabs (and folders), Favorites, the shown tab and the rest of its
+  split, tabs with DevTools open, crashed tabs, and tabs playing sound. A split sleeps only as
+  a whole.
+- "Playing sound": before a tab sleeps, the app asks each of its frames (embedded players
+  too) whether an audio or video element plays unmuted. Each page frame notes the elements
+  that start playing, also ones not in the page (`new Audio()`), from before the page's own
+  scripts run.
+- Hovering a sleeping tab's title says "Asleep: uses no memory. Click to load it again".
+
+**Notes**
+- A page that slept loses its scroll position and back/forward history, as in Chrome's
+  Memory Saver. Unsaved text typed into a page is lost too: keep such a tab pinned.
+- Sound made only through the Web Audio API (some games and editors) isn't detected.
+
+**Tests**
+- `TabSleeper` (which tabs sleep): 5 unit tests.
+- New `sleep` smoke run: with the clock 31 minutes on, an idle tab sleeps and keeps its row,
+  a tab playing sound stays awake, the shown tab stays; shown again, the sleeping tab loads.
+
 ### Smoother Profile and tab switching (2026-12-16)
 
 **Changed**

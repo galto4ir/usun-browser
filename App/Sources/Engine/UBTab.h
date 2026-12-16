@@ -84,6 +84,11 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// and once closed). Tabs of the same site may share one.
 @property(nonatomic, readonly) int rendererPID;
 
+/// Asks every frame of the page whether audio or video is playing with sound, and calls
+/// `completion` on the main thread once one says so or after half a second (NO if no
+/// frame answered, or the page has no browser).
+- (void)checkPlayingMedia:(void (^)(BOOL playing))completion;
+
 /// loadURL, goBack and goForward also clear `isCrashed`: the page loads in a new renderer.
 - (void)loadURL:(NSString*)url;
 - (void)goBack;

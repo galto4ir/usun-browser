@@ -109,8 +109,14 @@ bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                            CefRefPtr<CefFrame> frame,
                                            CefProcessId source_process,
                                            CefRefPtr<CefProcessMessage> message) {
-  if (source_process != PID_RENDERER || !IsOwnBrowser(browser) || !frame || !frame->IsMain() ||
-      message->GetName() != UB_RENDERER_PID_MESSAGE) {
+  if (source_process != PID_RENDERER || !IsOwnBrowser(browser) || !frame) {
+    return false;
+  }
+  if (message->GetName() == UB_MEDIA_PLAYING_MESSAGE) {
+    [tab_ framePlaysMedia];
+    return true;
+  }
+  if (!frame->IsMain() || message->GetName() != UB_RENDERER_PID_MESSAGE) {
     return false;
   }
   CefRefPtr<CefListValue> arguments = message->GetArgumentList();

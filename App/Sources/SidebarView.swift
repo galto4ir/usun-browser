@@ -359,7 +359,7 @@ struct TabRowView: View {
 
     /// The title with the memory of the page's process, read when the pointer comes over it.
     private var memoryHelp: String {
-        guard model.isLoaded else { return "\(model.displayTitle)\nNot loaded: uses no memory" }
+        guard model.isLoaded else { return "\(model.displayTitle)\nAsleep: uses no memory. Click to load it again" }
         guard let bytes = model.processMemory else { return model.displayTitle }
         return "\(model.displayTitle)\nMemory: \(MemoryUsage.format(bytes))"
     }
@@ -368,6 +368,8 @@ struct TabRowView: View {
         HStack(spacing: 8) {
             TabIcon(model: model)
                 .frame(width: 16, height: 16)
+                // Asleep (or not loaded since launch): a dimmer icon, as in Chrome and Arc.
+                .opacity(model.isLoaded || isSelected ? 1 : 0.45)
 
             if isRenaming {
                 TextField("Tab name", text: $draft)

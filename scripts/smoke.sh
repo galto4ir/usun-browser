@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm|sleep
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -35,6 +35,8 @@
 #             install's files are left exactly as they were; a relaunch finds the imported
 #             profile again with its favorite, its folders (one closed by the first run) and
 #             the saved icon of a tab that hasn't loaded
+#   sleep    sleeping tabs: 31 minutes on, an idle tab's page closes and its row stays, a
+#            tab playing sound (media.html) stays awake, the shown one too; shown, it loads
 #   split-view  the pick bar's lifecycle (Esc leaves no pane or split, a picked tab makes a split
 #             of two, a ⌘T bar takes the empty pane away); ⌘D splits the page and the pick
 #             (tab-two.html) loads in the new pane; quit and relaunch: the split comes back
@@ -80,7 +82,7 @@ run_app() {
   USUN_SMOKE_SCENARIO="$scenario" \
   USUN_SMOKE_OUT="$out" \
   USUN_SMOKE_TIMEOUT="$timeout" \
-    "$APP/Contents/MacOS/Usun Browser" --disable-popup-blocking -ApplePersistenceIgnoreState YES >"$log" 2>&1 &
+    "$APP/Contents/MacOS/Usun Browser" --disable-popup-blocking ${EXTRA_ARGS:-} -ApplePersistenceIgnoreState YES >"$log" 2>&1 &
   local pid=$!
 
   # The app writes its result within the timeout; allow 15 s more to start up.
@@ -242,6 +244,11 @@ if want fedcm; then
   kill "$SERVER_PID" 2>/dev/null || true
   wait "$SERVER_PID" 2>/dev/null || true
   SERVER_PID=""
+fi
+if want sleep; then
+  # The test page plays sound without a click (Chromium's default needs one).
+  EXTRA_ARGS="--autoplay-policy=no-user-gesture-required" \
+    run_app sleep smoke.html sleep "Usun Tab Two" "$WORK/sleep" tab-two.html
 fi
 if want split-view; then
   run_app split-view-write smoke.html split-view-write "Usun Tab Two" "$WORK/split" tab-two.html

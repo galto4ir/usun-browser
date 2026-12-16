@@ -29,6 +29,7 @@ final class WindowState: ObservableObject {
     private var selectedSink: AnyCancellable?
     private var saveWork: DispatchWorkItem?
     private var archiveTimer: Timer?
+    private var sleepTimer: Timer?
     /// Set once the window is closing or the app is quitting: browsers closing after
     /// that must not change the saved session.
     private(set) var isShuttingDown = false
@@ -619,6 +620,8 @@ final class WindowState: ObservableObject {
         isShuttingDown = true
         archiveTimer?.invalidate()
         archiveTimer = nil
+        sleepTimer?.invalidate()
+        sleepTimer = nil
     }
 
     /// The profile was deleted: close every tab without saving anything. The state is
@@ -630,6 +633,8 @@ final class WindowState: ObservableObject {
         isShuttingDown = true
         archiveTimer?.invalidate()
         archiveTimer = nil
+        sleepTimer?.invalidate()
+        sleepTimer = nil
         onSelectionChange = nil
         onPageFocusRequest = nil
         for model in models.values {
@@ -640,6 +645,11 @@ final class WindowState: ObservableObject {
 
     /// Archives idle Today tabs now and every 10 minutes (main window only).
     func startArchiving() {
+        // Sleeping tabs: every window, saved or not.
+        sleepTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.sleepIdleTabs()
+        }
+        sleepTimer?.tolerance = 10
         guard store != nil else { return }
         archiveIdleTabs()
         archiveTimer = Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { [weak self] _ in
@@ -654,6 +664,41 @@ final class WindowState: ObservableObject {
     func archiveIdleTabs() {
         guard store != nil, !isShuttingDown else { return }
         archive(TabArchiver.idsToArchive(in: list, selectedID: selectedID, now: now()))
+    }
+
+    /// Puts idle Today tabs to sleep (TabSleeper): their pages close, their rows stay, and
+    /// selecting one loads it again. Each candidate is asked first whether it plays sound
+    /// (a tab that does stays awake), so this ends half a second later at most; `completion`
+    /// is called then. `date` replaces the clock (smoke tests).
+    func sleepIdleTabs(at date: Date? = nil, completion: (() -> Void)? = nil) {
+        let candidates = tabsToSleep(at: date, playing: [])
+        guard !isShuttingDown, !candidates.isEmpty else { completion?(); return }
+        let group = DispatchGroup()
+        var playing: Set<String> = []
+        for id in candidates {
+            guard let tab = models[id]?.tab else { continue }
+            group.enter()
+            tab.checkPlayingMedia { plays in
+                if plays { playing.insert(id) }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            defer { completion?() }
+            guard let self, !self.isShuttingDown else { return }
+            // Again, now: the selection may have moved to one of them meanwhile.
+            for id in self.tabsToSleep(at: date, playing: playing) where candidates.contains(id) {
+                self.models[id]?.unload()
+            }
+        }
+    }
+
+    private func tabsToSleep(at date: Date?, playing: Set<String>) -> [String] {
+        let loaded = models.values.filter { $0.isLoaded && !$0.isCrashed }.map(\.id)
+        let inspected = models.values.filter { $0.tab?.hasDevTools == true }.map(\.id)
+        let awake = playing.union(inspected).union(shownLayout?.tabIDs ?? [])
+        return TabSleeper.idsToSleep(in: list, selectedID: selectedID, loaded: Set(loaded),
+                                     keepAwake: awake, now: date ?? now())
     }
 
     /// "Clear" on the Today divider: archives every Today tab now, the selected one too
