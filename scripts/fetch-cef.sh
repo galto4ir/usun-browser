@@ -7,8 +7,9 @@ source "$ROOT/cef.lock"
 DEST="$ROOT/vendor/cef"
 STAMP="$DEST/.cef-version"
 
-if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$CEF_VERSION" ]; then
-  echo "CEF $CEF_VERSION already in vendor/cef"
+# "<version> codecs": built from source by scripts/build-cef-codecs.sh; never replaced here.
+if [ -f "$STAMP" ] && { [ "$(cat "$STAMP")" = "$CEF_VERSION" ] || [ "$(cat "$STAMP")" = "$CEF_VERSION codecs" ]; }; then
+  echo "CEF $(cat "$STAMP") already in vendor/cef"
   exit 0
 fi
 

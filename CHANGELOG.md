@@ -4,6 +4,20 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Building CEF with H.264/AAC (2026-12-16)
+
+**Added**
+- `scripts/build-cef-codecs.sh` builds the pinned CEF from source with the proprietary
+  codecs (H.264, AAC, HEVC) that the official downloads leave out, so Instagram, X and
+  other mp4 video can play, and installs it into vendor/cef. Hours and ~100 GB of disk;
+  the codecs are patented: fine for your own use, check licensing before distributing.
+  `fetch-cef.sh` leaves such a build alone.
+
+**Fixed (in the script, before its first successful run)**
+- It built only `cefsimple`; CEF's packaging takes the framework from `cefclient`, so the
+  archive came out without it. It builds `cefclient` now, checks the archive for the
+  framework before replacing vendor/cef, and never deletes the source itself.
+
 ### Empty slot in Favorites (2026-12-16)
 
 **Added**
