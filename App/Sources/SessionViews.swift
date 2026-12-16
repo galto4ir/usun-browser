@@ -359,6 +359,7 @@ private struct ProfileButton: View {
         .buttonStyle(ProfileIconStyle(emphasis: emphasis, hovering: hovering))
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .onHover { hovering = $0 }
+        .pointingHandCursor()
         .help(number <= 9 ? "\(profile.name) (⌥⌘\(number))" : profile.name)
         .contextMenu {
             ProfileMenuItems(model: menu, profileID: profile.id, anchor: .profileBar)

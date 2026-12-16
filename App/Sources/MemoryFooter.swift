@@ -75,10 +75,8 @@ struct MemoryFooter: View {
                     }
                 }
         )
-        .onHover { inside in
-            hovering = inside
-            if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-        }
+        .onHover { hovering = $0 }
+        .pointingHandCursor()
         .help("Open Task Manager (⇧Esc): which tabs use memory; end a frozen one")
         .onAppear { meter.start() }
         .onDisappear { meter.stop() }

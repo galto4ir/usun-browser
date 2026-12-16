@@ -22,6 +22,7 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   "Not responding" in the Task Manager. No Chrome-style dialog interrupts.
 - The memory meter looks like a button: a › at its end, and under the pointer a
   rounded background, brighter text and "Task Manager"; it dims while pressed.
+- The Profile icons at the bottom of the sidebar show the pointing-hand cursor.
 - The Profile icons at the bottom of the sidebar are centred (they scroll once there
   are too many to fit).
 - Smoke scenario `task-manager`: frozen.html (an endless loop) is listed, ended, and the
