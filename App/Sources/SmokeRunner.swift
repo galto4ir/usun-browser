@@ -655,6 +655,7 @@ final class SmokeRunner {
         slide.swipeBegan()
         var distance: CGFloat = 0
         var shot30 = false
+        var liftTime: CFTimeInterval = 0
         func step() {
             distance -= 8
             slide.swipeChanged(distance)
@@ -664,11 +665,13 @@ final class SmokeRunner {
                 return
             }
             snapshot("\(name)-2-60pct")
+            let lift = CACurrentMediaTime()
             slide.swipeEnded(velocity: -500)
-            // The profile left behind slides out on the leading side: it must stay drawn
-            // until the settle ends (it used to be hidden at once and fly off).
-            guard slide.isOnScreen(.leading), slide.neighbour(.leading) == from else {
-                return self.fail("swipe \(name): the old profile's sidebar was not kept on screen while settling")
+            liftTime = CACurrentMediaTime() - lift
+            // At the lift nothing heavy runs (it froze the slide halfway): the neighbour
+            // slides fully in, and the profile switches once it is there.
+            guard self.state.profileRecord.id == from, slide.isOnScreen(.trailing) else {
+                return self.fail("swipe \(name): switched at the lift instead of after the slide")
             }
             snapshot("\(name)-3-lift")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.snapshot("\(name)-4-50ms") }
@@ -678,7 +681,7 @@ final class SmokeRunner {
                 guard slide.settling == nil, !slide.isOnScreen(.leading) else {
                     return self.fail("swipe \(name): the old profile's sidebar still drawn after the settle")
                 }
-                self.report("swipe to \(name) profile", [monitor.stop(callTime: 0)])
+                self.report("swipe to \(name) profile", [monitor.stop(callTime: liftTime)])
                 guard self.state.profileRecord.id != from else { return self.fail("swipe \(name) did not switch") }
                 then()
             }
