@@ -4,6 +4,14 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Steady command bar (2026-12-16)
+
+**Fixed**
+- The command bar's field no longer jumps up and down while you type or clear it. The rows
+  changed first and the panel was resized a moment later; in between, the content was
+  centered in the old size. The content is now pinned to the top, and the panel is resized
+  in the same update as its rows.
+
 ### Profile icons without the pill; solid slid-out sidebar (2026-12-16)
 
 **Changed**

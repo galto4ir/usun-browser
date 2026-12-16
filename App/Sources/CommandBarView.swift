@@ -79,6 +79,9 @@ struct CommandBarView: View {
         .background(RoundedRectangle(cornerRadius: Self.radius, style: .continuous).fill(Theme.panel))
         .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+        // Pinned to the top of the panel: while the rows change and the panel's size has yet
+        // to follow, the field stays where it is (centered, it moved up and down).
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         // The panel has just become key: focus the field on the next turn. With ⌘L's
         // address in it, the field selects all of it, so typing replaces it.
         .onAppear { DispatchQueue.main.async { focused = true } }
