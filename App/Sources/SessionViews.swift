@@ -25,6 +25,10 @@ struct SessionSidebar: View {
     @ObservedObject var slide: ProfileSlide
     let profileMenu: ProfileMenuModel
     let onNewProfile: () -> Void
+    /// The sidebar is hidden (and may slide out over the page): it draws the theme colour
+    /// itself, opaque. Set by the window controller; SwiftUI misses the change otherwise,
+    /// the sidebar being off-screen when it happens.
+    var opaque = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -41,7 +45,7 @@ struct SessionSidebar: View {
         .padding([.leading, .trailing, .bottom], Theme.contentInset)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.themePalette, slide.blendedPalette)
-        .background(SidebarBackdrop(state: session.current, slide: slide))
+        .background(SidebarBackdrop(opaque: opaque, slide: slide))
         .coordinateSpace(name: sidebarCoordinateSpace)
         .onPreferenceChange(SwipeExclusionKey.self) { slide.swipeExclusions = $0 }
     }
@@ -72,12 +76,26 @@ struct SessionSidebar: View {
             ProfileBar(
                 profiles: session.profiles,
                 currentID: session.current.profileRecord.id,
+                emphasis: { emphasis(of: $0) },
                 menu: profileMenu,
                 onSelect: { slide.show($0) },
                 onNew: onNewProfile
             )
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+    }
+
+    /// How lit `id`'s icon in the profile bar is (0 dim, 1 shown): it follows the slide, so
+    /// the icon of a profile sliding in brightens as its sidebar comes in.
+    private func emphasis(of id: String) -> Double {
+        let incoming = [ProfileSlide.Side.leading, .trailing]
+            .filter { slide.neighbour($0) == id }
+            .map { slide.weight($0) }
+            .max() ?? 0
+        if id == session.current.profileRecord.id {
+            return 1 - max(slide.weight(.leading), slide.weight(.trailing))
+        }
+        return incoming
     }
 
     /// The profiles the window holds a state for, in the profiles' order.
@@ -132,11 +150,11 @@ struct SessionSidebar: View {
 /// Under the sidebar: nothing while it is shown (the window's frame is under it), the
 /// theme colour, opaque, while it is hidden and slides out over the page.
 private struct SidebarBackdrop: View {
-    @ObservedObject var state: WindowState
+    let opaque: Bool
     @ObservedObject var slide: ProfileSlide
 
     var body: some View {
-        if state.sidebarVisible {
+        if !opaque {
             Color.clear
         } else {
             SlideTint(slide: slide) { ThemeFill(palette: $0, opaque: true) }
@@ -145,11 +163,13 @@ private struct SidebarBackdrop: View {
     }
 }
 
-/// Profile icons at the bottom of the sidebar: small and dim, the shown one bright in a pill.
+/// Profile icons at the bottom of the sidebar: small, grey and dim; the shown one in colour
+/// and a little larger (no pill, as in Arc), lit as far as its sidebar has slid in.
 /// Click to switch, right-click for the Profile menu, + for a new profile.
 struct ProfileBar: View {
     @ObservedObject var profiles: ProfileManager
     let currentID: String
+    let emphasis: (String) -> Double
     let menu: ProfileMenuModel
     let onSelect: (String) -> Void
     let onNew: () -> Void
@@ -166,6 +186,7 @@ struct ProfileBar: View {
                             profile: profile,
                             number: index + 1,
                             isCurrent: profile.id == currentID,
+                            emphasis: emphasis(profile.id),
                             menu: menu,
                             onSelect: { onSelect(profile.id) }
                         )
@@ -191,17 +212,17 @@ struct ProfileBar: View {
     }
 }
 
-/// One profile's icon: greyscale and dim unless it is the shown profile, which sits in
-/// the selection pill. Grows a little under the pointer and shrinks while pressed.
+/// One profile's icon: greyscale and dim, in colour and larger as far as it is lit
+/// (`emphasis`). Grows a little under the pointer and shrinks while pressed.
 private struct ProfileButton: View {
     let profile: ProfileRecord
     let number: Int
     let isCurrent: Bool
+    let emphasis: Double
     @ObservedObject var menu: ProfileMenuModel
     let onSelect: () -> Void
 
     @State private var hovering = false
-    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Button(action: onSelect) {
@@ -209,12 +230,8 @@ private struct ProfileButton: View {
                 .frame(width: 28, height: 26)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(ProfileIconStyle(isCurrent: isCurrent, hovering: hovering))
-        .background {
-            if isCurrent {
-                RoundedRectangle(cornerRadius: 8).fill(palette.selection.color)
-            }
-        }
+        .buttonStyle(ProfileIconStyle(emphasis: emphasis, hovering: hovering))
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .onHover { hovering = $0 }
         .help(number <= 9 ? "\(profile.name) (⌥⌘\(number))" : profile.name)
         .contextMenu {
@@ -225,19 +242,23 @@ private struct ProfileButton: View {
 }
 
 private struct ProfileIconStyle: ButtonStyle {
-    let isCurrent: Bool
+    let emphasis: Double
     let hovering: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let scale: CGFloat = reduceMotion ? 1 : (configuration.isPressed ? 0.88 : (hovering ? 1.12 : 1))
+        let lit = min(1, max(0, emphasis))
+        let hover: CGFloat = configuration.isPressed ? 0.88 : (hovering ? 1.1 : 1)
+        let scale: CGFloat = reduceMotion ? 1 : hover * (1 + 0.18 * lit)
         configuration.label
-            .grayscale(isCurrent ? 0 : 1)
-            .opacity(isCurrent ? 1 : (hovering ? 0.65 : 0.38))
+            .grayscale(1 - lit)
+            .opacity(0.38 + (hovering ? 0.27 : 0) * (1 - lit) + 0.62 * lit)
             .scaleEffect(scale)
-            .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: scale)
-            .animation(Theme.crossFade, value: isCurrent)
+            // The slide drives `emphasis` (and animates it while settling); only the
+            // pointer's own effects get an animation of their own.
+            .animation(reduceMotion ? Theme.crossFade : Theme.spring, value: hover)
             .animation(Theme.crossFade, value: hovering)
+            .animation(reduceMotion ? Theme.crossFade : nil, value: lit)
     }
 }
 

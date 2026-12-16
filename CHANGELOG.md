@@ -4,6 +4,21 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Profile icons without the pill; solid slid-out sidebar (2026-12-16)
+
+**Changed**
+- The profile icons at the bottom of the sidebar have no highlight pill any more (as in
+  Arc): the shown profile's icon is in colour and a little larger, the others small, grey
+  and dim. The icon of a profile sliding in brightens as its sidebar comes in, and the old
+  one dims, so the bar follows a swipe or a click smoothly instead of jumping.
+
+**Fixed**
+- With the sidebar hidden, sliding it out at the left edge showed it see-through, the page
+  under it. Hidden, the sidebar is off-screen, and SwiftUI missed the change that makes it
+  draw its own opaque theme colour; the window controller now sets it directly.
+- For development: `USUN_SNAPSHOT_REVEAL=1` (or `2`, after a profile switch made while
+  hidden) with `USUN_SNAPSHOT` pictures the slid-out sidebar.
+
 ### Profile swipe without the pause halfway (2026-12-16)
 
 **Fixed**
