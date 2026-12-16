@@ -34,6 +34,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let resizeHandle = SidebarResizeHandle()
     /// "Create a Profile" in the sidebar.
     let profileCreator = ProfileCreator()
+    /// The window's glass while creating a profile (over the page, under the sidebar).
+    private lazy var creatorGlass = NSHostingView(rootView: CreatorGlass(creator: profileCreator))
+    private var creatorSink: AnyCancellable?
     /// Creates the profile the sidebar's panel describes (name, icon, colour, theme).
     var onCreateProfile: ((_ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void)?
     private var widthSink: AnyCancellable?
@@ -93,6 +96,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         window.delegate = self
         window.contentView = makeContent()
         setUpSidebarResizing()
+        watchProfileCreator()
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
             // Shows what the list kept: a layout it refused springs back.
@@ -196,7 +200,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         // Sidebar slides are Core Animation moves of these layers.
         root.wantsLayer = true
         webContainer.wantsLayer = true
-        for view in [background, webContainer, sidebar, resizeHandle, revealEdge] {
+        creatorGlass.isHidden = true
+        creatorGlass.alphaValue = 0
+        creatorGlass.safeAreaRegions = []
+        for view in [background, webContainer, creatorGlass, sidebar, resizeHandle, revealEdge] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
@@ -237,6 +244,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             background.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             background.topAnchor.constraint(equalTo: root.topAnchor),
             background.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+
+            creatorGlass.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            creatorGlass.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            creatorGlass.topAnchor.constraint(equalTo: root.topAnchor),
+            creatorGlass.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
             sidebarLeading,
             sidebar.topAnchor.constraint(equalTo: root.topAnchor),
@@ -514,6 +526,22 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// Slides the sidebar to `id`'s tabs and shows them (click, shortcuts, new profile).
     /// Opens "Create a Profile" in the sidebar (showing the sidebar if it is hidden).
+    /// The glass over the page fades in while creating a profile, and the page out.
+    private func watchProfileCreator() {
+        creatorSink = profileCreator.$isOpen.removeDuplicates().dropFirst().sink { [weak self] open in
+            guard let self else { return }
+            if open { self.creatorGlass.isHidden = false }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.25
+                self.creatorGlass.animator().alphaValue = open ? 1 : 0
+                self.webContainer.animator().alphaValue = open ? 0 : 1
+            }, completionHandler: { [weak self] in
+                guard let self, !self.profileCreator.isOpen else { return }
+                self.creatorGlass.isHidden = true
+            })
+        }
+    }
+
     func beginCreatingProfile() {
         profileCreator.open(existing: session.profiles.profiles)
         if !state.sidebarVisible { state.sidebarVisible = true }

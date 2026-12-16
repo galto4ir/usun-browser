@@ -88,15 +88,7 @@ struct CreateProfilePanel: View {
         }
         .padding(.horizontal, 6)
         .environment(\.themePalette, palette)
-        // See-through, in the chosen theme: the tabs show through, blurred (by the sidebar).
-        .background(
-            ZStack {
-                palette.background.color.opacity(0.5)
-                GrainOverlay(opacity: palette.grainOpacity)
-            }
-            .allowsHitTesting(false)
-            .ignoresSafeArea()
-        )
+        // Clear: the window's glass (CreatorGlass) shows through, as in Arc.
         .onExitCommand { creator.close() }
         .onAppear { DispatchQueue.main.async { nameFocused = true } }
     }
@@ -285,5 +277,21 @@ private struct CreatorThemePicker: View {
         }
         .buttonStyle(.plain)
         .help(appearance == .light ? "Light" : "Dark")
+    }
+}
+
+/// The whole window while "Create a Profile" is open, as in Arc: frosted glass (the desktop
+/// blurred behind the window) in the theme being chosen, over the page, which fades out.
+struct CreatorGlass: View {
+    @ObservedObject var creator: ProfileCreator
+
+    var body: some View {
+        ZStack {
+            Vibrancy()
+            ThemeFill(palette: creator.preview.palette)
+        }
+        .ignoresSafeArea()
+        .animation(Theme.crossFade, value: creator.color)
+        .animation(Theme.crossFade, value: creator.appearance)
     }
 }

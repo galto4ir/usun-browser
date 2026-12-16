@@ -72,16 +72,6 @@ struct SessionSidebar: View {
                 }
             }
             .clipped()
-            // Frosted under "Create a Profile": the tabs blur behind its see-through panel.
-            .blur(radius: creator.isOpen ? 16 : 0)
-            // "Create a Profile" over the tabs (they stay built underneath).
-            .overlay {
-                if creator.isOpen {
-                    CreateProfilePanel(creator: creator, onCreate: onCreateProfile)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                }
-            }
-            .animation(Theme.spring, value: creator.isOpen)
 
             MemoryFooter()
 
@@ -94,6 +84,18 @@ struct SessionSidebar: View {
                 onNew: onNewProfile
             )
         }
+        // Hidden under "Create a Profile" (tabs and footer alike): only the window's glass
+        // shows, as in Arc. They stay built underneath.
+        .opacity(creator.isOpen ? 0 : 1)
+        .allowsHitTesting(!creator.isOpen)
+        .overlay {
+            if creator.isOpen {
+                CreateProfilePanel(creator: creator, onCreate: onCreateProfile)
+                    .padding(.bottom, 6)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .animation(Theme.spring, value: creator.isOpen)
         .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
     }
 
