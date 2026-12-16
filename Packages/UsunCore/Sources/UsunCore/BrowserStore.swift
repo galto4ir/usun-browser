@@ -35,7 +35,7 @@ public final class BrowserStore {
     public let history: HistoryStore
     /// Each profile's bookmarks (same database).
     public let bookmarks: BookmarkStore
-    static let schemaVersion = 5
+    static let schemaVersion = 6
 
     public init(database: Database) throws {
         self.database = database
@@ -211,6 +211,9 @@ public final class BrowserStore {
             if version < 5 {
                 try addSplits()
             }
+            if version < 6 {
+                try addProfileGlassColumn()
+            }
             let broken = try removeOrphanRows()
             guard broken.isEmpty else {
                 NSLog("Usun: the migration found %d broken references; nothing was changed", broken.count)
@@ -288,6 +291,15 @@ public final class BrowserStore {
     /// Schema v4, part 1: each profile's theme. Existing profiles get
     /// `ProfileTheme.existingProfile` (close to the navy look they had). A column that is
     /// already there is left as it is, so the step can run again safely.
+    /// Schema v6: each profile's glass (how much of the desktop shows through). Existing
+    /// profiles keep the look they had. Safe to run again.
+    private func addProfileGlassColumn() throws {
+        guard try !columns(of: "profiles").contains("glass") else { return }
+        try database.execute(
+            "ALTER TABLE profiles ADD COLUMN glass REAL NOT NULL DEFAULT \(ProfileTheme.standardGlass)"
+        )
+    }
+
     private func addProfileThemeColumns() throws {
         let existing = try columns(of: "profiles")
         let added = [
@@ -379,12 +391,12 @@ public final class BrowserStore {
         precondition(AppPaths.isValidProfileID(profile.id), "invalid profile id: \(profile.id)")
         try database.query(
             """
-            INSERT INTO profiles (id, name, icon, color, position, appearance, intensity, grain)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO profiles (id, name, icon, color, position, appearance, intensity, grain, glass)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [.text(profile.id), .text(profile.name), .text(profile.icon), .text(profile.color),
              .integer(Int64(profile.position)), .text(profile.appearance.rawValue),
-             .real(profile.intensity), .real(profile.grain)]
+             .real(profile.intensity), .real(profile.grain), .real(profile.glass)]
         )
     }
 
@@ -395,12 +407,12 @@ public final class BrowserStore {
         try database.query(
             """
             UPDATE profiles SET name = ?, icon = ?, color = ?, position = ?,
-              appearance = ?, intensity = ?, grain = ?
+              appearance = ?, intensity = ?, grain = ?, glass = ?
             WHERE id = ?
             """,
             [.text(profile.name), .text(profile.icon), .text(profile.color),
              .integer(Int64(profile.position)), .text(profile.appearance.rawValue),
-             .real(profile.intensity), .real(profile.grain), .text(profile.id)]
+             .real(profile.intensity), .real(profile.grain), .real(profile.glass), .text(profile.id)]
         )
         guard database.changes == 1 else { throw BrowserStoreError.noSuchProfile(profile.id) }
     }
@@ -811,7 +823,8 @@ public final class BrowserStore {
             color: try text(row, "color"), position: try integer(row, "position"),
             appearance: row.text("appearance").flatMap(ThemeAppearance.init(rawValue:)) ?? fallback.appearance,
             intensity: row.real("intensity") ?? fallback.intensity,
-            grain: row.real("grain") ?? fallback.grain
+            grain: row.real("grain") ?? fallback.grain,
+            glass: row.real("glass") ?? ProfileTheme.standardGlass
         )
     }
 

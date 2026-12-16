@@ -16,6 +16,7 @@ struct ProfileEditorView: View {
     @State var appearance: ThemeAppearance
     @State var intensity: Double
     @State var grain: Double
+    @State var glass: Double
 
     /// The icon it opened with when that isn't one of the emoji (a symbol or the letter):
     /// shown first, so it can be kept.
@@ -41,6 +42,7 @@ struct ProfileEditorView: View {
         _appearance = State(initialValue: theme.appearance)
         _intensity = State(initialValue: theme.intensity)
         _grain = State(initialValue: theme.grain)
+        _glass = State(initialValue: theme.glass)
         initialIcon = icon
     }
 
@@ -115,7 +117,7 @@ struct ProfileEditorView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            ThemeSliders(intensity: $intensity, grain: $grain)
+            ThemeSliders(intensity: $intensity, grain: $grain, glass: $glass)
 
             HStack {
                 if canDelete {
@@ -128,7 +130,7 @@ struct ProfileEditorView: View {
                     .keyboardShortcut(.cancelAction)
                 // Brand primary button (signature gradient).
                 Button("Save") {
-                    onSave(trimmedName, icon, color, ProfileTheme(appearance: appearance, intensity: intensity, grain: grain))
+                    onSave(trimmedName, icon, color, ProfileTheme(appearance: appearance, intensity: intensity, grain: grain, glass: glass))
                 }
                     .buttonStyle(UsunButtonStyle())
                     .keyboardShortcut(.defaultAction)

@@ -71,7 +71,7 @@ final class SchemaV5Tests: XCTestCase {
         }
         let (store, backup) = try BrowserStore.open(at: file)
         XCTAssertNil(backup)
-        XCTAssertEqual(try store.database.userVersion(), 5)
+        XCTAssertEqual(try store.database.userVersion(), BrowserStore.schemaVersion)
         let open = try store.openTabs(profileID: "personal")
         XCTAssertEqual(open.map(\.id), ["t1", "t2"])
         XCTAssertEqual(open[0].folderID, "F")

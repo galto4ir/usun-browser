@@ -94,7 +94,8 @@ public struct Importer {
             icon: icon.flatMap { $0.isEmpty ? nil : $0 } ?? suggestion.icon,
             color: color.flatMap { $0.isEmpty ? nil : $0 } ?? suggestion.color,
             position: (existing.map(\.position).max() ?? -1) + 1,
-            appearance: theme.appearance, intensity: unit(theme.intensity), grain: unit(theme.grain)
+            appearance: theme.appearance, intensity: unit(theme.intensity), grain: unit(theme.grain),
+            glass: unit(theme.glass)
         ))
         return id
     }

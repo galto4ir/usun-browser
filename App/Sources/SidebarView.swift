@@ -27,6 +27,20 @@ struct SidebarView: View {
             : .asymmetric(insertion: .opacity.combined(with: .offset(x: -14)), removal: .opacity)
     }
 
+    /// The shown tab can join Favorites (it is not one yet).
+    private var canFavoriteSelected: Bool {
+        guard let id = state.selectedID else { return false }
+        return !state.list.favorites.contains { $0.id == id }
+    }
+
+    private func addFavorite() {
+        if canFavoriteSelected, let id = state.selectedID {
+            withAnimation(Theme.spring) { state.addToFavorites(id) }
+        } else {
+            state.requestCommandBar(.newTab)
+        }
+    }
+
     var body: some View {
         let pinnedRows = PinnedRow.rows(state.list.pinnedTree, selectedID: state.selectedID.map(state.list.rowID(of:)))
         VStack(alignment: .leading, spacing: 10) {
@@ -47,7 +61,12 @@ struct SidebarView: View {
                                     dropDelegate: { id in
                                         delegate(id.map { .before($0) } ?? .endOf(.favorite))
                                     }
-                                )
+                                ),
+                                // The empty slot: the shown tab joins Favorites (or, if it is
+                                // one already, a new tab starts there to be dragged in).
+                                onAdd: addFavorite,
+                                addHelp: canFavoriteSelected
+                                    ? "Add This Tab to Favorites" : "New Tab"
                             )
                             .padding(.bottom, 8)
                         }

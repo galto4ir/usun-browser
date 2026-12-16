@@ -17,6 +17,9 @@ struct FavoritesGrid: View {
     var onSelect: ((String) -> Void)?
     /// The tiles' menu and drag and drop (nil in the sliding copy).
     var actions: Actions?
+    /// The empty "+" tiles filling the last row (nil: none, as in the sliding copy).
+    var onAdd: (() -> Void)?
+    var addHelp = "Add to Favorites"
 
     struct Actions {
         var onRemove: (String) -> Void
@@ -24,6 +27,12 @@ struct FavoritesGrid: View {
         var onClose: (String) -> Void
         /// Drops before the tile with this id, or (nil) at the end of the grid.
         var dropDelegate: (String?) -> TabDropDelegate
+    }
+
+    /// Empty slots that fill the last row, as in Arc (none when it is full).
+    private var emptySlots: Int {
+        let columns = Theme.favoriteColumns
+        return (columns - favorites.count % columns) % columns
     }
 
     private var columns: [GridItem] {
@@ -57,6 +66,12 @@ struct FavoritesGrid: View {
                     tile
                 }
             }
+            if let onAdd {
+                ForEach(0..<emptySlots, id: \.self) { _ in
+                    AddFavoriteTile(help: addHelp, onAdd: onAdd)
+                        .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
+                }
+            }
         }
         .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
     }
@@ -72,6 +87,40 @@ private struct GridDrop: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// An empty slot with a + (as in Arc): adds to Favorites. Faint dashed outline, brighter
+/// under the pointer.
+private struct AddFavoriteTile: View {
+    let help: String
+    let onAdd: () -> Void
+
+    @State private var hovering = false
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundColor(hovering ? palette.primaryText.color : palette.tertiaryText.color)
+            .frame(maxWidth: .infinity)
+            .frame(height: Theme.favoriteTileHeight)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
+                    .fill(hovering ? palette.hover.color : .clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
+                    .strokeBorder(palette.tertiaryText.color.opacity(hovering ? 0.6 : 0.35),
+                                  style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous))
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: onAdd)
+            .help(help)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(help)
+            .accessibilityAddTraits(.isButton)
     }
 }
 

@@ -4,6 +4,43 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Empty slot in Favorites (2026-12-16)
+
+**Added**
+- Empty tiles with a + fill the rest of the favorites' last row (dashed outline, brighter
+  under the pointer), as in Arc; a full row has none. A click adds the shown tab to Favorites; if it is a favorite
+  already, it opens a new tab. Tabs can be dropped on it too.
+
+### Glass: see the desktop through the window (2026-12-16)
+
+**Added**
+- Each profile has a Glass setting (theme picker, Edit Theme Color… and Edit Profile): how
+  much of the desktop shows through the window, blurred, as in Arc. At 0 the background is
+  solid; at full glass it is drawn at 25%. Existing profiles keep the look they had
+  (16%, the window's 88% background). Saved per profile; schema v6 adds the column.
+
+### Create a Profile in the sidebar (2026-12-16)
+
+**Changed**
+- New Profile (+ menu, ⇧⌘N, Profile menu) no longer opens a dialog: "Create a Profile"
+  opens in the sidebar itself, as Arc's "Create a Space": a picture and a line about
+  profiles, the name with its icon (click it to choose an emoji), Choose a Theme (colour,
+  Light | Dark, Intensity, Grain; it folds open), and Create Profile / Cancel at the
+  bottom. The panel is drawn in the theme being chosen. Return creates, Esc cancels;
+  profile swipes are off while it is open. Edit Profile keeps its dialog.
+- The panel follows the USUN brand: the Usun mark (Mercury and its star) at the top, the
+  title in Sora, and Create Profile in the logo's deep navy (#000F36, from the logo's sky).
+- Choose a Theme opens a dark theme picker beside the sidebar, as in Arc: a dotted pad to
+  tap or drag on for any colour (hue across, strength down; a ring marks the chosen one),
+  Light / Dark at its top, the palette's colours, and Intensity and Grain sliders in the
+  chosen colour. The row shows the chosen colour.
+- For development: `USUN_SNAPSHOT_REVEAL=theme` also pictures the theme picker
+  (`<path>-popover.png`).
+- While it is open the sidebar becomes frosted glass in the theme being chosen, as in Arc
+  (the desktop blurred through it), and shows only the panel: tabs, memory meter and
+  profile icons are hidden until Create or Cancel. The page stays as it is.
+- For development: `USUN_SNAPSHOT_REVEAL=create` pictures the panel.
+
 ### Smaller profile icons and a New menu (2026-12-16)
 
 **Changed**

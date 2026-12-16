@@ -13,6 +13,7 @@ final class ThemeEditorModel: ObservableObject {
     @Published var appearance: ThemeAppearance { didSet { preview() } }
     @Published var intensity: Double { didSet { preview() } }
     @Published var grain: Double { didSet { preview() } }
+    @Published var glass: Double { didSet { preview() } }
 
     init(profiles: ProfileManager, profileID: String) {
         self.profiles = profiles
@@ -22,13 +23,14 @@ final class ThemeEditorModel: ObservableObject {
         appearance = record?.appearance ?? ProfileTheme.newProfile.appearance
         intensity = record?.intensity ?? ProfileTheme.newProfile.intensity
         grain = record?.grain ?? ProfileTheme.newProfile.grain
+        glass = record?.glass ?? ProfileTheme.standardGlass
     }
 
     /// The saved profile with the edited theme (nil if it was deleted meanwhile).
     var edited: ProfileRecord? {
         guard var record = profiles.profile(profileID) else { return nil }
         record.color = color
-        record.theme = ProfileTheme(appearance: appearance, intensity: intensity, grain: grain)
+        record.theme = ProfileTheme(appearance: appearance, intensity: intensity, grain: grain, glass: glass)
         return record
     }
 
@@ -89,7 +91,7 @@ struct ThemeEditor: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
-            ThemeSliders(intensity: $model.intensity, grain: $model.grain)
+            ThemeSliders(intensity: $model.intensity, grain: $model.grain, glass: $model.glass)
         }
         .padding(14)
         .frame(width: 270)
@@ -101,15 +103,19 @@ struct ThemeEditor: View {
     }
 }
 
-/// The Intensity and Grain sliders (the theme editor and the Edit Profile sheet).
+/// The Intensity and Grain sliders (the theme editor and the Edit Profile sheet),
+/// and Glass: how much of the desktop shows through the window, blurred.
 struct ThemeSliders: View {
     @Binding var intensity: Double
     @Binding var grain: Double
+    @Binding var glass: Double
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             labelled("Intensity", $intensity)
             labelled("Grain", $grain)
+            labelled("Glass", $glass)
+                .help("How much of your desktop shows through, blurred")
         }
     }
 

@@ -25,6 +25,8 @@ struct SessionSidebar: View {
     @ObservedObject var slide: ProfileSlide
     let profileMenu: ProfileMenuModel
     let onNewProfile: () -> Void
+    @ObservedObject var creator: ProfileCreator
+    let onCreateProfile: () -> Void
     /// The sidebar is hidden (and may slide out over the page): it draws the theme colour
     /// itself, opaque. Set by the window controller; SwiftUI misses the change otherwise,
     /// the sidebar being off-screen when it happens.
@@ -78,10 +80,21 @@ struct SessionSidebar: View {
                 currentID: session.current.profileRecord.id,
                 emphasis: { emphasis(of: $0) },
                 menu: profileMenu,
-                onSelect: { slide.show($0) },
+                onSelect: { creator.close(); slide.show($0) },
                 onNew: onNewProfile
             )
         }
+        // Hidden under "Create a Profile" (tabs and footer alike): the panel fills the
+        // sidebar, as in Arc. They stay built underneath.
+        .opacity(creator.isOpen ? 0 : 1)
+        .allowsHitTesting(!creator.isOpen)
+        .overlay {
+            if creator.isOpen {
+                CreateProfilePanel(creator: creator, onCreate: onCreateProfile)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .animation(Theme.spring, value: creator.isOpen)
         .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
     }
 
