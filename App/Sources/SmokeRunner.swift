@@ -507,8 +507,7 @@ final class SmokeRunner {
                 self.waitFor("the Task Manager to list frozen.html", {
                     MainActor.assumeIsolated {
                         manager.model.rows.contains { $0.tabs.contains { $0.id == frozen.id } && $0.memory > 0 }
-                            && manager.model.rows.contains { $0.kind == .browser }
-                            && !manager.model.rows.contains { $0.kind == .helpers }
+                            && manager.model.rows.allSatisfy { $0.kind == .tabs }
                     }
                 }, timeout: 10) {
                     MainActor.assumeIsolated {
