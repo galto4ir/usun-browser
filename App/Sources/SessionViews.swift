@@ -72,6 +72,8 @@ struct SessionSidebar: View {
                 }
             }
             .clipped()
+            // Frosted under "Create a Profile": the tabs blur behind its see-through panel.
+            .blur(radius: creator.isOpen ? 16 : 0)
             // "Create a Profile" over the tabs (they stay built underneath).
             .overlay {
                 if creator.isOpen {

@@ -13,6 +13,12 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   Light | Dark, Intensity, Grain; it folds open), and Create Profile / Cancel at the
   bottom. The panel is drawn in the theme being chosen. Return creates, Esc cancels;
   profile swipes are off while it is open. Edit Profile keeps its dialog.
+- The panel follows the USUN brand: the Usun mark (Mercury and its star) at the top, the
+  title in Sora, and Create Profile in the signature gradient. It is see-through in the
+  chosen theme, with the tabs blurred behind it.
+- Choose a Theme opens the theme picker beside the sidebar, as in Arc: Light / Dark, a
+  preview of the colour with its grain, the palette's colours and any colour, Intensity
+  and Grain. The row shows the chosen colour.
 - For development: `USUN_SNAPSHOT_REVEAL=create` pictures the panel.
 
 ### Smaller profile icons and a New menu (2026-12-16)

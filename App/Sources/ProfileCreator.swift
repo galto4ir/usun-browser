@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UsunCore
 
@@ -69,9 +70,11 @@ struct CreateProfilePanel: View {
                     .foregroundColor(.white.opacity(creator.trimmedName.isEmpty ? 0.55 : 1))
                     .frame(maxWidth: .infinity)
                     .frame(height: 36)
+                    // Brand primary button: the signature gradient.
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color(profileHex: creator.color).opacity(creator.trimmedName.isEmpty ? 0.45 : 1))
+                            .fill(Theme.signature)
+                            .opacity(creator.trimmedName.isEmpty ? 0.45 : 1)
                     )
                     .contentShape(Rectangle())
             }
@@ -85,7 +88,15 @@ struct CreateProfilePanel: View {
         }
         .padding(.horizontal, 6)
         .environment(\.themePalette, palette)
-        .background(ThemeFill(palette: palette, opaque: true).ignoresSafeArea())
+        // See-through, in the chosen theme: the tabs show through, blurred (by the sidebar).
+        .background(
+            ZStack {
+                palette.background.color.opacity(0.5)
+                GrainOverlay(opacity: palette.grainOpacity)
+            }
+            .allowsHitTesting(false)
+            .ignoresSafeArea()
+        )
         .onExitCommand { creator.close() }
         .onAppear { DispatchQueue.main.async { nameFocused = true } }
     }
@@ -95,32 +106,23 @@ struct CreateProfilePanel: View {
         onCreate()
     }
 
-    /// Three cards fanned out, as in Arc's picture: life, work, projects.
+    /// The USUN mark (the app icon: Mercury and its four-point star), Sora title, Inter line.
     private var header: some View {
         VStack(spacing: 10) {
-            ZStack {
-                card("leaf.fill", .green).rotationEffect(.degrees(-12)).offset(x: -22, y: 3)
-                card("book.closed.fill", .orange).rotationEffect(.degrees(12)).offset(x: 22, y: 3)
-                card("laptopcomputer", .gray)
-            }
-            .frame(height: 50)
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 72, height: 72)
+                .shadow(color: Theme.astralBlue.opacity(0.35), radius: 14, y: 2)
             Text("Create a Profile")
-                .font(Theme.display(17))
+                .font(Theme.display(18))
                 .foregroundColor(palette.primaryText.color)
-                .padding(.top, 6)
+                .padding(.top, 4)
             Text("Separate your tabs for life,\nwork, projects, and more.")
                 .font(Theme.ui(13))
                 .multilineTextAlignment(.center)
-                .foregroundColor(palette.primaryText.color.opacity(0.85))
+                .foregroundColor(palette.primaryText.color.opacity(0.8))
         }
-    }
-
-    private func card(_ symbol: String, _ tint: Color) -> some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(Color.white)
-            .frame(width: 36, height: 44)
-            .overlay(Image(systemName: symbol).font(.system(size: 16)).foregroundColor(tint))
-            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
     }
 
     private var nameRow: some View {
@@ -171,62 +173,117 @@ struct CreateProfilePanel: View {
         .padding(10)
     }
 
+    /// "Choose a Theme": a row that opens the theme picker beside the sidebar, as in Arc.
     private var themeRow: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                withAnimation(Theme.spring) { creator.showingTheme.toggle() }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "paintbrush.pointed.fill")
-                        .font(.system(size: 13))
-                        .foregroundColor(palette.secondaryText.color)
-                        .frame(width: 24)
-                    Text("Choose a Theme")
-                        .font(Theme.ui(14, .medium))
-                        .foregroundColor(palette.primaryText.color)
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(palette.secondaryText.color)
-                        .rotationEffect(.degrees(creator.showingTheme ? 180 : 0))
-                }
-                .frame(height: 40)
-                .contentShape(Rectangle())
+        Button { creator.showingTheme.toggle() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "paintbrush.pointed.fill")
+                    .font(.system(size: 13))
+                    .foregroundColor(palette.secondaryText.color)
+                    .frame(width: 24)
+                Text("Choose a Theme")
+                    .font(Theme.ui(14, .medium))
+                    .foregroundColor(palette.primaryText.color)
+                    .lineLimit(1)
+                    .fixedSize()
+                Spacer()
+                Circle()
+                    .fill(Color(profileHex: creator.color))
+                    .frame(width: 14, height: 14)
+                    .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 1))
             }
-            .buttonStyle(.plain)
-
-            if creator.showingTheme {
-                HStack(spacing: 8) {
-                    ForEach(ProfilePalette.colors, id: \.self) { candidate in
-                        Button { creator.color = candidate } label: {
-                            Circle()
-                                .fill(Color(profileHex: candidate))
-                                .frame(width: 18, height: 18)
-                                .overlay(
-                                    Circle()
-                                        .stroke(palette.primaryText.color,
-                                                lineWidth: creator.color.lowercased() == candidate ? 2 : 0)
-                                        .padding(-3)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                Picker("", selection: $creator.appearance) {
-                    Text("Light").tag(ThemeAppearance.light)
-                    Text("Dark").tag(ThemeAppearance.dark)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                ThemeSliders(intensity: $creator.intensity, grain: $creator.grain)
-                    .padding(.bottom, 10)
-            }
+            .padding(.horizontal, 10)
+            .frame(height: 40)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(palette.hover.color.opacity(creator.showingTheme ? 1.6 : 1))
+            )
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 10)
-        .background(row)
+        .buttonStyle(.plain)
+        .popover(isPresented: $creator.showingTheme, arrowEdge: .trailing) {
+            CreatorThemePicker(creator: creator)
+        }
     }
 
     private var row: some View {
         RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.hover.color)
+    }
+}
+
+/// The theme picker beside the sidebar, as Arc's: Light / Dark at the top, a preview of the
+/// profile's colour with its grain, the palette's colours and any colour, and the Intensity
+/// and Grain sliders. The panel behind follows every change.
+private struct CreatorThemePicker: View {
+    @ObservedObject var creator: ProfileCreator
+
+    private var colorBinding: Binding<Color> {
+        Binding(
+            get: { Color(profileHex: creator.color) },
+            set: { if let hex = NSColor($0).usingColorSpace(.sRGB).map(ThemeEditor.hex) { creator.color = hex } }
+        )
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ZStack(alignment: .top) {
+                ThemeFill(palette: creator.preview.palette, opaque: true)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                    )
+                HStack(spacing: 6) {
+                    appearanceButton(.light, "sun.max")
+                    appearanceButton(.dark, "moon.stars")
+                }
+                .padding(10)
+                Text("Pick a colour for this profile")
+                    .font(Theme.ui(13, .medium))
+                    .foregroundColor(creator.preview.palette.primaryText.color)
+                    .frame(maxHeight: .infinity)
+            }
+            .frame(height: 170)
+
+            HStack(spacing: 8) {
+                ForEach(ProfilePalette.colors, id: \.self) { candidate in
+                    Button { creator.color = candidate } label: {
+                        Circle()
+                            .fill(Color(profileHex: candidate))
+                            .frame(width: 22, height: 22)
+                            .overlay(
+                                Circle()
+                                    .stroke(Color.primary, lineWidth: creator.color.lowercased() == candidate ? 2 : 0)
+                                    .padding(-3)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                ColorPicker("", selection: colorBinding, supportsOpacity: false)
+                    .labelsHidden()
+                    .help("Any colour")
+            }
+
+            ThemeSliders(intensity: $creator.intensity, grain: $creator.grain)
+        }
+        .padding(14)
+        .frame(width: 300)
+    }
+
+    private func appearanceButton(_ appearance: ThemeAppearance, _ symbol: String) -> some View {
+        let selected = creator.appearance == appearance
+        return Button { creator.appearance = appearance } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(creator.preview.palette.primaryText.color.opacity(selected ? 1 : 0.6))
+                .frame(width: 32, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.white.opacity(selected ? 0.18 : 0))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(appearance == .light ? "Light" : "Dark")
     }
 }

@@ -21,7 +21,6 @@ enum WindowSnapshot {
                     as? BrowserWindowController else { return }
                 controller.beginCreatingProfile()
                 controller.profileCreator.name = "Work"
-                controller.profileCreator.showingTheme = true
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
