@@ -46,6 +46,23 @@ export GN_DEFINES="is_official_build=true proprietary_codecs=true ffmpeg_brandin
 symbol_level=0 blink_symbol_level=0 v8_symbol_level=0 chrome_pgo_phase=0 treat_warnings_as_errors=false"
 export CEF_ARCHIVE_FORMAT=tar.bz2
 
+# Resume a stopped download. With --no-chromium-history, automate-git downloads Chromium's
+# parts only when chromium/src doesn't exist yet: if a run was stopped during that download,
+# later runs skip it and CEF's patches fail on the missing folders (v8, …). So until a
+# download is known to be complete, finish it here the way automate-git would: undo local
+# changes (CEF's patches, reapplied later), fetch what is missing, run the setup hooks.
+SYNCED="$SRC/.chromium-synced"
+if [ -d "$SRC/chromium/src" ] && [ ! -f "$SYNCED" ]; then
+  echo "Finishing the Chromium download in $SRC/chromium"
+  (cd "$SRC/chromium" && gclient sync --nohooks --no-history --reset --force)
+  if [ -f "$SRC/cef/patch/patches/runhooks.patch" ]; then
+    (cd "$SRC/chromium/src" && "$PYTHON" "$SRC/cef/tools/patcher.py" \
+      --patch-file "$SRC/cef/patch/patches/runhooks" --patch-dir "$SRC/chromium/src")
+  fi
+  (cd "$SRC/chromium" && gclient runhooks)
+  touch "$SYNCED"
+fi
+
 # cefclient, not cefsimple: make_distrib copies the framework out of cefclient.app, and with
 # --allow-partial (which automate-git passes) it silently leaves it out if that isn't built.
 "$PYTHON" "$SRC/automate-git.py" \
@@ -54,6 +71,7 @@ export CEF_ARCHIVE_FORMAT=tar.bz2
   --arm64-build --no-debug-build --no-chromium-history \
   --minimal-distrib-only --no-distrib-docs --build-target=cefclient ${CEF_AUTOMATE_EXTRA:-}
 
+touch "$SYNCED"  # automate-git got past its download
 ARCHIVE="$(ls -t "$SRC"/chromium/src/cef/binary_distrib/cef_binary_*_macosarm64_minimal.tar.bz2 | head -1)"
 # make_distrib runs with --allow-partial: if the framework was not built, the archive has
 # only headers and sources. Check before anything is replaced or deleted.
