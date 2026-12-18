@@ -4,6 +4,23 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Video codecs: H.264 and AAC (2026-12-19)
+
+**Added**
+- Usun runs on CEF built with H.264/AAC (`scripts/build-cef-codecs.sh`), so mp4 video
+  plays on Instagram, Facebook, X and most other sites. Before, the official CEF build
+  left these codecs out ("Sorry, we're having trouble playing this video",
+  MEDIA_ERR_SRC_NOT_SUPPORTED). The codecs are patented: fine for own use; check
+  licensing before distributing Usun.
+- Smoke scenario `codecs`: tests/Fixtures/codecs.html asks the engine whether it plays
+  H.264, AAC and VP9; it runs only when vendor/cef is the codec build.
+
+**Fixed**
+- `scripts/build-cef-codecs.sh` finishes a Chromium download that was stopped part-way
+  before building. automate-git (with --no-chromium-history) downloads only into an empty
+  folder, so after a stop every later run failed on CEF's patches ("v8_build.patch failed
+  to apply"). A marker file, vendor/cef-src/.chromium-synced, records a finished download.
+
 ### Task Manager (2026-12-16)
 
 **Added**
