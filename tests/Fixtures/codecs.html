@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Codecs checking</title></head>
+<body>
+<pre id="out"></pre>
+<script>
+  // Which video and audio formats the engine can play. Official CEF builds leave out
+  // H.264 and AAC (Instagram, X and most mp4 video); Usun's codec build has them.
+  const types = {
+    "H.264": 'video/mp4; codecs="avc1.42E01E"',
+    "AAC": 'audio/mp4; codecs="mp4a.40.2"',
+    "H.264+AAC": 'video/mp4; codecs="avc1.4D401E, mp4a.40.2"',
+    "VP9": 'video/webm; codecs="vp9"',
+  };
+  const missing = [];
+  const lines = [];
+  for (const [name, type] of Object.entries(types)) {
+    const mse = window.MediaSource && MediaSource.isTypeSupported(type);
+    const plain = document.createElement("video").canPlayType(type);
+    lines.push(`${name}: MediaSource ${mse ? "yes" : "no"}, canPlayType "${plain}"`);
+    if (!mse || plain === "") missing.push(name);
+  }
+  document.getElementById("out").textContent = lines.join("\n");
+  document.title = missing.length ? "CODECS MISSING: " + missing.join(", ") : "CODECS OK";
+</script>
+</body>
+</html>
