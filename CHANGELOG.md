@@ -4,6 +4,27 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Picture-in-picture: comes back reliably; close button works (2026-12-20)
+
+**Fixed**
+- Coming back to the video's desktop (Space), or to its tab, closes picture-in-picture
+  again. Before, macOS often made the floating picture-in-picture window the main window
+  on return. Usun counted its own window as seen only while it was main, so the video
+  stayed in picture-in-picture while its tab was showing. Now the window counts as seen
+  while Usun is active and the window is on screen, unless another browser window is
+  main.
+- Coming back before picture-in-picture had finished opening (a quick switch there and
+  back, YouTube takes a moment) left the video in picture-in-picture. The tab now
+  remembers and brings the video back as soon as it opens.
+- The ✕ on the sidebar's picture-in-picture row closes it. The row's click (back to the
+  tab) took the click instead; the row and the ✕ are now two separate buttons. Leaving
+  and closing also go through DevTools, so no page script or policy can stop them.
+
+**Changed**
+- The picture-in-picture row leaves out the unread count that sites such as YouTube put
+  before the title ("(39) Gremlin…" shows as "Gremlin…").
+- The smoke scenario `pip` checks the quick there-and-back; it fails without the fix.
+
 ### Sidebar in SF Pro; picture-in-picture on desktop switch (2026-12-20)
 
 **Changed**

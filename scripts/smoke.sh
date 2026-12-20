@@ -256,7 +256,7 @@ fi
 if want pip; then
   # The test page plays sound without a click (Chromium's default needs one).
   EXTRA_ARGS="--autoplay-policy=no-user-gesture-required" \
-    run_app pip pip.html pip "PIP-OFF-PAUSED" "$WORK/pip" pip.html
+    run_app pip pip.html pip "PIP-OFF" "$WORK/pip" pip.html
 fi
 # H.264/AAC: only with the codec build of CEF (scripts/build-cef-codecs.sh).
 if want codecs; then

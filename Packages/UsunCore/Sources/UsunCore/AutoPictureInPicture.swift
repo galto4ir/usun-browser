@@ -33,6 +33,13 @@ public struct AutoPictureInPicture: Equatable, Sendable {
         return change
     }
 
+    /// A tab's title for the picture-in-picture row, without a leading unread count: sites
+    /// such as YouTube start it with "(39) " (notifications), which says nothing about the video.
+    public static func videoTitle(_ title: String) -> String {
+        guard let range = title.range(of: #"^\(\d+\+?\)\s+"#, options: .regularExpression) else { return title }
+        return String(title[range.upperBound...])
+    }
+
     /// Parses the saved setting: on unless it says "false".
     public static func isEnabled(_ saved: String?) -> Bool {
         saved != "false"
