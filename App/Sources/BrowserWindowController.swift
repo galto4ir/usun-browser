@@ -68,6 +68,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// Automatic picture-in-picture: which tabs the user saw at the last look.
     private var autoPictureInPicture = AutoPictureInPicture()
     private var appActivityObservers: [NSObjectProtocol] = []
+    /// Switching desktop (Space): NSWorkspace has its own notification center.
+    private var spaceObserver: NSObjectProtocol?
 
     init(session: WindowSession) {
         self.session = session
@@ -106,6 +108,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             guard let model = note.object as? TabViewModel else { return }
             self?.backToTab(model)
         }]
+        // Switching to another desktop (Space) keeps the app active and the window main:
+        // only the Space says the user no longer sees it.
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.updatePictureInPicture()
+        }
         setUpSidebarResizing()
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
@@ -335,10 +343,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: Automatic picture-in-picture
 
     /// Whether the user can see this window's tabs: the app active (a smoke run never is),
-    /// the window main, on screen and not minimised.
+    /// the window main, on screen and not minimised, on the desktop (Space) shown, and not
+    /// wholly covered by other windows.
     private var isInFront: Bool {
         guard let window, window.isVisible, !window.isMiniaturized else { return false }
-        return SmokeRunner.isConfigured || (NSApp.isActive && !NSApp.isHidden && window.isMainWindow)
+        if SmokeRunner.isConfigured { return true }
+        return NSApp.isActive && !NSApp.isHidden && window.isMainWindow
+            && window.isOnActiveSpace && window.occlusionState.contains(.visible)
     }
 
     /// Looks at what the user sees now: a tab no longer seen sends its playing video to
@@ -1099,10 +1110,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     func windowDidResignMain(_ notification: Notification) { updatePictureInPicture() }
     func windowDidMiniaturize(_ notification: Notification) { updatePictureInPicture() }
     func windowDidDeminiaturize(_ notification: Notification) { updatePictureInPicture() }
+    func windowDidChangeOcclusionState(_ notification: Notification) { updatePictureInPicture() }
 
     func windowWillClose(_ notification: Notification) {
         appActivityObservers.forEach(NotificationCenter.default.removeObserver)
         appActivityObservers = []
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+        spaceObserver = nil
         TabDragTracker.shared.remove(self)
         commandBar?.close()
         profileMenu.commitOpenThemeEditor()

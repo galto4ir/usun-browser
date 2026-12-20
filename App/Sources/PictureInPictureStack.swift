@@ -8,6 +8,31 @@ final class PictureInPictureTracker: ObservableObject {
     static let shared = PictureInPictureTracker()
 
     @Published private(set) var models: [TabViewModel] = []
+    private var spaceObserver: NSObjectProtocol?
+
+    init() {
+        // On every desktop (Space) switch, make sure the window is on all of them: then it
+        // is always on the desktop the user is on, whatever reset it.
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, !self.models.isEmpty else { return }
+            Self.keepOnEveryDesktop()
+        }
+    }
+
+    /// Puts every picture-in-picture window on all desktops (Spaces) and over full-screen
+    /// apps, as in Chrome: Chromium asks for that, but not for a CEF browser.
+    static func keepOnEveryDesktop() {
+        for window in NSApp.windows where isPictureInPictureWindow(window) {
+            var behavior = window.collectionBehavior
+            behavior.remove([.moveToActiveSpace, .stationary])
+            behavior.formUnion([.canJoinAllSpaces, .fullScreenAuxiliary])
+            if window.collectionBehavior != behavior {
+                window.collectionBehavior = behavior
+                window.orderFrontRegardless()
+            }
+        }
+    }
 
     func update(_ model: TabViewModel, inPictureInPicture: Bool) {
         let listed = models.contains { $0 === model }
@@ -46,19 +71,15 @@ final class PictureInPictureTracker: ObservableObject {
     }
 
     /// The picture-in-picture window goes with the user: on every desktop (Space) and over
-    /// full-screen apps, as in Chrome (Chromium asks for that, but not for a CEF browser,
-    /// so it stayed on the browser's Space), and it opens in the top-right corner of the
+    /// full-screen apps (keepOnEveryDesktop), and it opens in the top-right corner of the
     /// screen the user works on. The window may appear a moment after the page reports it:
     /// look again shortly.
     private func arrangeWindows() {
         for delay in [0.0, 0.1, 0.3, 0.8] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self else { return }
+                Self.keepOnEveryDesktop()
                 for window in NSApp.windows where Self.isPictureInPictureWindow(window) {
-                    var behavior = window.collectionBehavior
-                    behavior.remove(.moveToActiveSpace)
-                    behavior.formUnion([.canJoinAllSpaces, .fullScreenAuxiliary])
-                    if window.collectionBehavior != behavior { window.collectionBehavior = behavior }
                     if self.placed.insert(ObjectIdentifier(window)).inserted, let screen = Self.currentScreen {
                         window.setFrame(Self.topRightFrame(size: window.frame.size, on: screen), display: true)
                     }
