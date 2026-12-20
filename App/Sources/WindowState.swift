@@ -695,7 +695,8 @@ final class WindowState: ObservableObject {
 
     private func tabsToSleep(at date: Date?, playing: Set<String>) -> [String] {
         let loaded = models.values.filter { $0.isLoaded && !$0.isCrashed }.map(\.id)
-        let inspected = models.values.filter { $0.tab?.hasDevTools == true }.map(\.id)
+        // DevTools open, or a video in the picture-in-picture window (muted too).
+        let inspected = models.values.filter { $0.tab?.hasDevTools == true || $0.isInPictureInPicture }.map(\.id)
         let awake = playing.union(inspected).union(shownLayout?.tabIDs ?? [])
         return TabSleeper.idsToSleep(in: list, selectedID: selectedID, loaded: Set(loaded),
                                      keepAwake: awake, now: date ?? now())

@@ -97,6 +97,24 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// frame answered, or the page has no browser).
 - (void)checkPlayingMedia:(void (^)(BOOL playing))completion;
 
+/// One of the page's videos is in the picture-in-picture window (any frame's; sent there
+/// by enterPictureInPicture or by the page or the user). stateChanged follows each change.
+@property(nonatomic, readonly) BOOL isInPictureInPicture;
+
+/// Automatic picture-in-picture: the page's largest playing video with sound (at least
+/// 200×120 points, not marked disablePictureInPicture) goes to Chromium's picture-in-picture
+/// window. Run as if the user had clicked (DevTools Runtime.evaluate with userGesture),
+/// which requestPictureInPicture() needs. Does nothing when no video qualifies or one is
+/// already in picture-in-picture.
+- (void)enterPictureInPicture;
+
+/// Brings the page's video back from picture-in-picture (it goes on playing in the page).
+- (void)exitPictureInPicture;
+
+/// Closes the picture-in-picture window and pauses its video, like the window's own close
+/// button.
+- (void)closePictureInPicture;
+
 /// loadURL, goBack and goForward also clear `isCrashed`: the page loads in a new renderer.
 - (void)loadURL:(NSString*)url;
 - (void)goBack;

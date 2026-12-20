@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>PIP-WAITING</title></head>
+<body style="margin:0">
+<p>Plays a drawn video with sound (automatic picture-in-picture smoke test: leaving the tab sends it to picture-in-picture).</p>
+<canvas id="c" width="320" height="180" hidden></canvas>
+<video id="v" width="480" height="270" playsinline></video>
+<script>
+  // A video drawn on a canvas, with a quiet tone as its sound: no media file needed.
+  const canvas = document.getElementById('c'), g = canvas.getContext('2d');
+  let frame = 0;
+  setInterval(() => {
+    g.fillStyle = `hsl(${frame++ % 360} 70% 50%)`; g.fillRect(0, 0, 320, 180);
+    g.fillStyle = '#fff'; g.font = '40px sans-serif'; g.fillText(String(frame), 20, 100);
+  }, 40);
+  const stream = canvas.captureStream(25);
+  const audio = new AudioContext();
+  const tone = audio.createOscillator(), gain = audio.createGain();
+  gain.gain.value = 0.01;
+  tone.connect(gain);
+  const out = audio.createMediaStreamDestination();
+  gain.connect(out);
+  tone.start();
+  stream.addTrack(out.stream.getAudioTracks()[0]);
+  const video = document.getElementById('v');
+  video.srcObject = stream;
+  video.volume = 0.1;
+  video.addEventListener('enterpictureinpicture', () => { document.title = 'PIP-ON'; });
+  video.addEventListener('leavepictureinpicture', () => {
+    document.title = video.paused ? 'PIP-OFF-PAUSED' : 'PIP-OFF';
+  });
+  video.play().then(() => { document.title = 'PIP-PLAYING'; },
+                    (error) => { document.title = 'PIP-BLOCKED ' + error.name; });
+</script>
+</body>
+</html>

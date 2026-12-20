@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm|sleep|codecs|task-manager
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm|sleep|codecs|task-manager|pip
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -35,6 +35,9 @@
 #             install's files are left exactly as they were; a relaunch finds the imported
 #             profile again with its favorite, its folders (one closed by the first run) and
 #             the saved icon of a tab that hasn't loaded
+#   pip      automatic picture-in-picture: leaving pip.html's tab sends its video to a
+#            resizable picture-in-picture window, listed in the sidebar; back on the tab it
+#            returns; the sidebar row's close button closes the window and pauses the video
 #   sleep    sleeping tabs: 31 minutes on, an idle tab's page closes and its row stays, a
 #            tab playing sound (media.html) stays awake, the shown one too; shown, it loads
 #   split-view  the pick bar's lifecycle (Esc leaves no pane or split, a picked tab makes a split
@@ -249,6 +252,11 @@ if want sleep; then
   # The test page plays sound without a click (Chromium's default needs one).
   EXTRA_ARGS="--autoplay-policy=no-user-gesture-required" \
     run_app sleep smoke.html sleep "Usun Tab Two" "$WORK/sleep" tab-two.html
+fi
+if want pip; then
+  # The test page plays sound without a click (Chromium's default needs one).
+  EXTRA_ARGS="--autoplay-policy=no-user-gesture-required" \
+    run_app pip pip.html pip "PIP-OFF-PAUSED" "$WORK/pip" pip.html
 fi
 # H.264/AAC: only with the codec build of CEF (scripts/build-cef-codecs.sh).
 if want codecs; then

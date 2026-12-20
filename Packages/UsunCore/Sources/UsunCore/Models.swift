@@ -171,6 +171,9 @@ public enum SettingKey {
 
     /// Ad and tracker blocking on or off ("true"/"false"; on when missing).
     public static let contentBlockingEnabled = "contentBlocking.enabled"
+
+    /// Automatic picture-in-picture on or off ("true"/"false"; on when missing).
+    public static let autoPictureInPicture = "autoPictureInPicture.enabled"
     /// Sites where blocking is off: a JSON array of site keys (`ContentBlocking.siteKey`).
     public static let contentBlockingAllowedSites = "contentBlocking.allowedSites"
 

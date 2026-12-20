@@ -131,6 +131,41 @@ constexpr char kMediaTrackerScript[] =
     "  } });"
     "})()";
 
+/// Run in every page frame: calls `report` (native, below) with whether the document has
+/// a video in picture-in-picture each time one enters or leaves it. The events don't
+/// bubble, so they are caught on their way down (capture).
+constexpr char kPictureInPictureWatchScript[] =
+    "(function(report) {"
+    "  for (const type of ['enterpictureinpicture', 'leavepictureinpicture']) {"
+    "    document.addEventListener(type, () => report(!!document.pictureInPictureElement), true);"
+    "  }"
+    "})";
+
+/// The native `report` of kPictureInPictureWatchScript: tells the browser process.
+class UBPictureInPictureHandler : public CefV8Handler {
+ public:
+  explicit UBPictureInPictureHandler(CefRefPtr<CefFrame> frame) : frame_(frame) {}
+  UBPictureInPictureHandler(const UBPictureInPictureHandler&) = delete;
+  UBPictureInPictureHandler& operator=(const UBPictureInPictureHandler&) = delete;
+
+  bool Execute(const CefString& name,
+               CefRefPtr<CefV8Value> object,
+               const CefV8ValueList& arguments,
+               CefRefPtr<CefV8Value>& retval,
+               CefString& exception) override {
+    if (arguments.size() == 1 && arguments[0]->IsBool() && frame_->IsValid()) {
+      CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(UB_PIP_CHANGED_MESSAGE);
+      message->GetArgumentList()->SetBool(0, arguments[0]->GetBoolValue());
+      frame_->SendProcessMessage(PID_BROWSER, message);
+    }
+    return true;
+  }
+
+ private:
+  CefRefPtr<CefFrame> frame_;
+  IMPLEMENT_REFCOUNTING(UBPictureInPictureHandler);
+};
+
 /// True if the frame plays sound (an audible element the tracker saw, or one in the page).
 constexpr char kMediaPlayingScript[] =
     "(function() {"
@@ -171,6 +206,13 @@ void UBRendererApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
     CefRefPtr<CefV8Value> ignored;
     CefRefPtr<CefV8Exception> exception;
     context->Eval(kMediaTrackerScript, CefString(), 0, ignored, exception);
+    CefRefPtr<CefV8Value> watch;
+    if (context->Eval(kPictureInPictureWatchScript, CefString(), 0, watch, exception) && watch &&
+        watch->IsFunction()) {
+      CefV8ValueList arguments{
+          CefV8Value::CreateFunction("report", new UBPictureInPictureHandler(frame))};
+      watch->ExecuteFunction(nullptr, arguments);
+    }
     return;
   }
   if (!frame->IsMain() ||

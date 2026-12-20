@@ -116,6 +116,14 @@ bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
     [tab_ framePlaysMedia];
     return true;
   }
+  if (message->GetName() == UB_PIP_CHANGED_MESSAGE) {
+    CefRefPtr<CefListValue> arguments = message->GetArgumentList();
+    if (arguments->GetSize() == 1 && arguments->GetType(0) == VTYPE_BOOL) {
+      NSString* frameID = [NSString stringWithUTF8String:frame->GetIdentifier().ToString().c_str()];
+      [tab_ frame:frameID pictureInPictureChanged:arguments->GetBool(0)];
+    }
+    return true;
+  }
   if (!frame->IsMain() || message->GetName() != UB_RENDERER_PID_MESSAGE) {
     return false;
   }

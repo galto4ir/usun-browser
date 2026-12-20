@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         DevToolsSettings.shared.load(from: opened.store)
         SearchSettings.shared.load(from: opened.store)
         SidebarWidthSetting.shared.load(from: opened.store)
+        PictureInPictureSettings.shared.load(from: opened.store)
         MainActor.assumeIsolated {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
         }
@@ -244,6 +245,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         keyController?.state.selected?.tab?.reload()
     }
 
+    /// App menu › Automatic Picture in Picture: on or off for every window.
+    @objc func usunToggleAutoPictureInPicture(_ sender: Any?) {
+        let settings = PictureInPictureSettings.shared
+        settings.setEnabled(!settings.isEnabled)
+    }
+
     // MARK: Profiles
 
     @objc func usunNewProfile(_ sender: Any?) {
@@ -323,6 +330,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return true
         case #selector(usunToggleContentBlocking(_:)):
             item.state = ContentBlockingSettings.shared.isEnabled ? .on : .off
+            return true
+        case #selector(usunToggleAutoPictureInPicture(_:)):
+            item.state = PictureInPictureSettings.shared.isEnabled ? .on : .off
             return true
         default:
             return true

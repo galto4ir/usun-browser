@@ -84,6 +84,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// smoke.html; it shows in the Task Manager with its memory, End Process ends it
         /// (the tab shows as crashed) and the browser goes on: tab-two.html loads: pass.
         case taskManager = "task-manager"
+        /// Automatic picture-in-picture: pip.html plays a video with sound; leaving its
+        /// tab sends the video to a resizable picture-in-picture window listed in the
+        /// sidebar, coming back brings it back, the row's close button closes and pauses
+        /// it; back on pip.html: pass.
+        case pip
     }
 
     public struct Result: Codable, Equatable, Sendable {

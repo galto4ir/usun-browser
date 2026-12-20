@@ -32,6 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)rendererBecameResponsive;
 /// The page's main frame now runs in renderer process `pid` (sent by the renderer helper).
 - (void)rendererProcessChanged:(int)pid;
+/// Frame `frameID` says whether its document has a video in picture-in-picture.
+- (void)frame:(NSString*)frameID pictureInPictureChanged:(BOOL)active;
 /// A frame answered a media query: it plays sound.
 - (void)framePlaysMedia;
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
