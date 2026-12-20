@@ -65,6 +65,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private(set) var commandBar: CommandBarController?
     /// A folder deletion asked for while a sheet was attached: it asks once the sheet ends.
     private var pendingFolderConfirmation: NSObjectProtocol?
+    /// Automatic picture-in-picture: which tabs the user saw at the last look.
+    private var autoPictureInPicture = AutoPictureInPicture()
+    private var appActivityObservers: [NSObjectProtocol] = []
 
     init(session: WindowSession) {
         self.session = session
@@ -92,6 +95,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         super.init(window: window)
         window.delegate = self
         window.contentView = makeContent()
+        // Switching to another app (or hiding this one) stops seeing every tab.
+        appActivityObservers = [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+                                NSApplication.didHideNotification, NSApplication.didUnhideNotification].map {
+            NotificationCenter.default.addObserver(forName: $0, object: NSApp, queue: .main) { [weak self] _ in
+                self?.updatePictureInPicture()
+            }
+        }
         setUpSidebarResizing()
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
@@ -315,6 +325,33 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func layOutPanes() {
         let state = self.state
         splitContent.show(layout: state.shownLayout, focusedID: state.selectedID) { state.model($0) }
+        updatePictureInPicture()
+    }
+
+    // MARK: Automatic picture-in-picture
+
+    /// Whether the user can see this window's tabs: the app active (a smoke run never is),
+    /// the window main, on screen and not minimised.
+    private var isInFront: Bool {
+        guard let window, window.isVisible, !window.isMiniaturized else { return false }
+        return SmokeRunner.isConfigured || (NSApp.isActive && !NSApp.isHidden && window.isMainWindow)
+    }
+
+    /// Looks at what the user sees now: a tab no longer seen sends its playing video to
+    /// picture-in-picture, a tab seen again brings its video back (AutoPictureInPicture).
+    /// After every change of the shown panes, of Profile, of the window's or app's focus.
+    func updatePictureInPicture() {
+        let shown = Set(state.shownLayout?.tabIDs ?? []).subtracting([SplitLayout.placeholderID])
+        let change = autoPictureInPicture.update(
+            seeing: AutoPictureInPicture.seenTabs(shown: shown, windowInFront: isInFront),
+            enabled: PictureInPictureSettings.shared.isEnabled)
+        for id in change.leaving { anyModel(id)?.tab?.enterPictureInPicture() }
+        for id in change.returning { anyModel(id)?.tab?.exitPictureInPicture() }
+    }
+
+    /// A tab of any profile this window holds (a Profile switch leaves the old one's tabs).
+    private func anyModel(_ id: String) -> TabViewModel? {
+        session.states.values.lazy.compactMap { $0.model(id) }.first
     }
 
     /// Whether a click lands on the panes themselves, not on something above them (the
@@ -1028,7 +1065,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         setTrafficLights(visible: state.sidebarVisible || sidebarRevealedOverPage)
     }
 
+    func windowDidBecomeMain(_ notification: Notification) { updatePictureInPicture() }
+    func windowDidResignMain(_ notification: Notification) { updatePictureInPicture() }
+    func windowDidMiniaturize(_ notification: Notification) { updatePictureInPicture() }
+    func windowDidDeminiaturize(_ notification: Notification) { updatePictureInPicture() }
+
     func windowWillClose(_ notification: Notification) {
+        appActivityObservers.forEach(NotificationCenter.default.removeObserver)
+        appActivityObservers = []
         TabDragTracker.shared.remove(self)
         commandBar?.close()
         profileMenu.commitOpenThemeEditor()

@@ -4,6 +4,22 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Automatic picture-in-picture (2026-12-20)
+
+**Added**
+- A video playing with sound in a tab you leave goes to a floating, resizable
+  picture-in-picture window. You leave a tab by switching tab or Profile, switching to
+  another app, hiding Usun, or minimising or leaving the window. Coming back to the tab
+  closes the picture-in-picture window and the video goes on playing in the page. The
+  chosen video is the page's largest playing, unmuted video of at least 200×120; muted
+  autoplay videos are left alone.
+- The sidebar's bottom section, above the memory line, lists each video in
+  picture-in-picture. Click the row to go back to its tab (switching Profile if needed);
+  its ✕ closes the window and pauses the video.
+- App menu › Automatic Picture in Picture turns it on or off (on by default).
+- A tab with a video in picture-in-picture is never put to sleep.
+- Smoke scenario `pip` (tests/Fixtures/pip.html); unit tests for `AutoPictureInPicture`.
+
 ### Video codecs: H.264 and AAC (2026-12-19)
 
 **Added**

@@ -16,6 +16,10 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     @Published private(set) var isUnresponsive = false
     /// Requests the engine blocked on the current page (the address pill's shield).
     @Published private(set) var blockedCount = 0
+    /// One of the page's videos plays in the picture-in-picture window (the sidebar lists it).
+    @Published private(set) var isInPictureInPicture = false {
+        didSet { PictureInPictureTracker.shared.update(self, inPictureInPicture: isInPictureInPicture) }
+    }
     /// Changes whenever the tab's DevTools open, close or move (the window lays them out).
     @Published private(set) var devToolsRevision = 0
     /// The page's browser; nil while the tab isn't loaded (restored and never shown, or
@@ -197,6 +201,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         if isCrashed != tab.isCrashed { isCrashed = tab.isCrashed }
         if isUnresponsive != tab.isUnresponsive { isUnresponsive = tab.isUnresponsive }
         if blockedCount != tab.blockedCount { blockedCount = tab.blockedCount }
+        if isInPictureInPicture != tab.isInPictureInPicture { isInPictureInPicture = tab.isInPictureInPicture }
         let titleChanged = tab.title != lastTitle
         let finishedLoading = wasLoading && !tab.isLoading
         lastTitle = tab.title

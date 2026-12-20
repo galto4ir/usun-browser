@@ -11,3 +11,7 @@
 /// isn't put to sleep then.
 #define UB_MEDIA_QUERY_MESSAGE "usun.media.query"
 #define UB_MEDIA_PLAYING_MESSAGE "usun.media.playing"
+
+/// Sent by a frame whenever its document enters or leaves picture-in-picture: argument 0
+/// is true while one of its videos is in the picture-in-picture window (bool).
+#define UB_PIP_CHANGED_MESSAGE "usun.pip.changed"

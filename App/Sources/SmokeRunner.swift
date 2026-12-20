@@ -43,6 +43,8 @@ final class SmokeRunner {
     private var startedSwitchBench = false
     private var startedSleep = false
     private var checkedSleep = false  // slept as expected: the reload passes
+    private var startedPiP = false
+    private var checkedPiP = false  // the run passes back on pip.html
     private var startedTaskManager = false
     private var endedFrozenTab = false  // ended as expected: tab-two.html loading passes
     private var frameMonitor: FrameMonitor?
@@ -142,6 +144,15 @@ final class SmokeRunner {
             } else if checkedSleep, title == config.expectedTitle, selected.url.hasSuffix("/" + Self.secondPageName),
                       selected.isLoaded, state.list.all.count == 3 {
                 finish(ok: true)
+            }
+        case .pip:
+            if !startedPiP, title == "PIP-PLAYING" {
+                startedPiP = true
+                startPiP(selected)
+            } else if checkedPiP, title == config.expectedTitle, selected.url.hasSuffix("/pip.html") {
+                finish(ok: true)
+            } else if title.hasPrefix("PIP-BLOCKED") {
+                fail("pip.html could not play: \(title)")
             }
         case .benchSwitch:
             if !startedSwitchBench, title == config.expectedTitle {
@@ -554,6 +565,40 @@ final class SmokeRunner {
         // Shown again, it loads its page: the run passes on tab-two.html's title.
         checkedSleep = true
         state.select(quiet.id)
+    }
+
+    // MARK: pip
+
+    /// Leaves pip.html for a new tab: its video goes to a resizable picture-in-picture
+    /// window and the sidebar lists it; back on it, the video returns. Left again, the
+    /// sidebar row's close button closes the window and pauses the video.
+    private func startPiP(_ video: TabViewModel) {
+        let windowsBefore = Set(NSApp.windows.map(ObjectIdentifier.init))
+        let pipWindow = { NSApp.windows.first { !windowsBefore.contains(ObjectIdentifier($0)) && $0.isVisible } }
+        let listed = { PictureInPictureTracker.shared.models.contains { $0 === video } }
+        let other = state.newTab(url: secondPageURL)
+        waitFor("the video to enter picture-in-picture on leaving its tab", {
+            video.tab?.title == "PIP-ON" && video.isInPictureInPicture && listed() && pipWindow() != nil
+        }) {
+            guard let window = pipWindow() else { return self.fail("no picture-in-picture window") }
+            guard window.styleMask.contains(.resizable) else { return self.fail("the picture-in-picture window can't be resized") }
+            self.state.select(video.id)
+            self.waitFor("the video to come back on returning to its tab", {
+                video.tab?.title == "PIP-OFF" && !video.isInPictureInPicture && !listed()
+            }) {
+                guard let other else { return self.fail("no second tab") }
+                self.state.select(other.id)
+                self.waitFor("the video to enter picture-in-picture again", { video.tab?.title == "PIP-ON" && listed() }) {
+                    video.tab?.closePictureInPicture()  // the sidebar row's close button
+                    self.waitFor("the close button to close it and pause", {
+                        video.tab?.title == "PIP-OFF-PAUSED" && !listed() && pipWindow() == nil
+                    }) {
+                        self.checkedPiP = true
+                        self.state.select(video.id)
+                    }
+                }
+            }
+        }
     }
 
     // MARK: bench-switch

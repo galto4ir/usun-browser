@@ -73,6 +73,11 @@ struct SessionSidebar: View {
             }
             .clipped()
 
+            PictureInPictureStack(session: session) { profileID, tabID in
+                creator.close()
+                if session.current.profileRecord.id != profileID { slide.show(profileID) }
+                session.states[profileID]?.select(tabID)
+            }
             MemoryFooter()
 
             ProfileBar(

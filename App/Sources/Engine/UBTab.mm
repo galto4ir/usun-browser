@@ -67,6 +67,28 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   IMPLEMENT_REFCOUNTING(UBFaviconCallback);
 };
 
+/// Automatic picture-in-picture (see enterPictureInPicture), in the main frame.
+constexpr char kEnterPictureInPictureScript[] =
+    "(() => {"
+    "  if (!document.pictureInPictureEnabled || document.pictureInPictureElement) return 'busy';"
+    "  const area = (v) => v.clientWidth * v.clientHeight;"
+    "  const best = [...document.querySelectorAll('video')]"
+    "    .filter((v) => !v.paused && !v.ended && !v.muted && v.volume > 0 && v.readyState >= 2"
+    "                   && !v.disablePictureInPicture && v.clientWidth >= 200 && v.clientHeight >= 120)"
+    "    .sort((a, b) => area(b) - area(a))[0];"
+    "  if (!best) return 'none';"
+    "  return best.requestPictureInPicture().then(() => 'entered', (e) => 'failed: ' + e.name);"
+    "})()";
+
+/// Run in every frame (no user gesture needed to leave picture-in-picture).
+constexpr char kExitPictureInPictureScript[] =
+    "document.pictureInPictureElement && document.exitPictureInPicture().catch(() => {});";
+constexpr char kClosePictureInPictureScript[] =
+    "if (document.pictureInPictureElement) {"
+    "  document.pictureInPictureElement.pause();"
+    "  document.exitPictureInPicture().catch(() => {});"
+    "}";
+
 }  // namespace
 
 @interface UBTab () <NSWindowDelegate>
@@ -86,6 +108,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   BOOL _blockedStatePending;  // a stateChanged for the count is queued
   BOOL _closing;
   void (^_mediaCheck)(BOOL);  // waiting for a frame to say it plays sound
+  NSMutableSet<NSString*>* _pictureInPictureFrames;  // frames with a video in picture-in-picture
   CefRefPtr<CefUnresponsiveProcessCallback> _unresponsive;  // while not responding
 }
 
@@ -99,6 +122,7 @@ class UBFaviconCallback : public CefDownloadImageCallback {
   _view.autoresizesSubviews = YES;
   _url = [url copy];
   _title = @"";
+  _pictureInPictureFrames = [NSMutableSet set];
   _client = new UBTabClient(self);
 
   CefWindowInfo window_info;
@@ -479,6 +503,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 }
 
 - (void)browserClosed {
+  [_pictureInPictureFrames removeAllObjects];
   _browser = nullptr;
   _rendererPID = 0;
   _unresponsive = nullptr;
@@ -577,6 +602,71 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   }
 }
 
+- (void)evaluateWithUserGesture:(const char*)script {
+  if (!_browser || _closing) {
+    return;
+  }
+  CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+  params->SetString("expression", script);
+  params->SetBool("userGesture", true);
+  params->SetBool("awaitPromise", true);
+  _browser->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
+}
+
+- (void)enterPictureInPicture {
+  [self evaluateWithUserGesture:kEnterPictureInPictureScript];
+}
+
+- (void)runInEveryFrame:(const char*)script {
+  if (!_browser || _closing) {
+    return;
+  }
+  std::vector<CefString> frames;
+  _browser->GetFrameIdentifiers(frames);
+  for (const CefString& identifier : frames) {
+    if (CefRefPtr<CefFrame> frame = _browser->GetFrameByIdentifier(identifier)) {
+      frame->ExecuteJavaScript(script, CefString(), 0);
+    }
+  }
+}
+
+- (void)exitPictureInPicture {
+  if (_pictureInPictureFrames.count > 0) {
+    [self runInEveryFrame:kExitPictureInPictureScript];
+  }
+}
+
+- (void)closePictureInPicture {
+  if (_pictureInPictureFrames.count > 0) {
+    [self runInEveryFrame:kClosePictureInPictureScript];
+  }
+}
+
+- (BOOL)isInPictureInPicture {
+  return _pictureInPictureFrames.count > 0;
+}
+
+- (void)frame:(NSString*)frameID pictureInPictureChanged:(BOOL)active {
+  const BOOL was = self.isInPictureInPicture;
+  if (active) {
+    [_pictureInPictureFrames addObject:frameID];
+  } else {
+    [_pictureInPictureFrames removeObject:frameID];
+  }
+  if (was != self.isInPictureInPicture) {
+    [self stateChanged];
+  }
+}
+
+/// A new document, a crash or a closed browser: no video of the page is in
+/// picture-in-picture any more (Chromium closes the window with its document).
+- (void)forgetPictureInPicture {
+  if (_pictureInPictureFrames.count > 0) {
+    [_pictureInPictureFrames removeAllObjects];
+    [self stateChanged];
+  }
+}
+
 - (void)checkPlayingMedia:(void (^)(BOOL))completion {
   if (!_browser || _closing) {
     completion(NO);
@@ -614,6 +704,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 
 - (void)rendererProcessChanged:(int)pid {
   _rendererPID = pid;
+  [self forgetPictureInPicture];  // sent as each new document starts loading
 }
 
 - (void)rendererBecameUnresponsive:(CefRefPtr<CefUnresponsiveProcessCallback>)callback {
@@ -653,6 +744,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   _isUnresponsive = NO;
   self.isCrashed = YES;
   self.isLoading = NO;
+  [_pictureInPictureFrames removeAllObjects];
   id<UBTabDelegate> delegate = self.delegate;
   if ([delegate respondsToSelector:@selector(tabRendererDidCrash:)]) {
     [delegate tabRendererDidCrash:self];

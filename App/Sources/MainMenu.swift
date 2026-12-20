@@ -21,6 +21,7 @@ enum MainMenu {
         searchItem.submenu = search
         app.addItem(searchItem)
         app.addItem(item("Block Ads and Trackers", #selector(AppDelegate.usunToggleContentBlocking(_:)), ""))
+        app.addItem(item("Automatic Picture in Picture", #selector(AppDelegate.usunToggleAutoPictureInPicture(_:)), ""))
         app.addItem(.separator())
         app.addItem(item("Hide Usun Browser", #selector(NSApplication.hide(_:)), "h"))
         app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
