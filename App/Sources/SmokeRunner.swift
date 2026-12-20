@@ -45,6 +45,7 @@ final class SmokeRunner {
     private var startedSleep = false
     private var checkedSleep = false  // slept as expected: the reload passes
     private var startedPiP = false
+    private var startedDownload = false
     private var pipSink: AnyCancellable?
     private var startedTaskManager = false
     private var endedFrozenTab = false  // ended as expected: tab-two.html loading passes
@@ -153,6 +154,15 @@ final class SmokeRunner {
             } else if title.hasPrefix("PIP-BLOCKED") {
                 fail("pip.html could not play: \(title)")
             }
+        case .download:
+            // Chromium allows one download a page starts by itself: the second, of a file
+            // with the same name, is started as Retry does.
+            if !startedDownload, title == config.expectedTitle, let tab = selected.tab {
+                startedDownload = true
+                tab.startDownload(ofURL: config.url.deletingLastPathComponent()
+                    .appendingPathComponent("usun-download.txt").absoluteString)
+            }
+            checkDownloads(title: title)
         case .benchSwitch:
             if !startedSwitchBench, title == config.expectedTitle {
                 startedSwitchBench = true
@@ -1378,6 +1388,26 @@ final class SmokeRunner {
         first.flushCookies { [weak self] in self?.finish(ok: true) }
     }
 
+    /// download: both files finished, numbered, with their content, and listed.
+    private func checkDownloads(title: String) {
+        guard title == config.expectedTitle else { return }
+        MainActor.assumeIsolated {
+            let manager = DownloadManager.shared
+            manager.ensureWatching()
+            let names = ["usun-download.txt", "usun-download (1).txt"]
+            let urls = names.map { manager.folder.appendingPathComponent($0) }
+            let contents = urls.map { try? String(contentsOf: $0, encoding: .utf8) }
+            guard manager.active.isEmpty,
+                  contents.allSatisfy({ $0 == "usun download smoke\n" }) else { return }
+            let listed = Set(manager.files.map(\.name))
+            if names.allSatisfy(listed.contains) {
+                finish(ok: true)
+            } else {
+                manager.reload()  // listed on a later check
+            }
+        }
+    }
+
     private func fail(_ problem: String) {
         NSLog("Usun smoke: %@", problem)
         finish(ok: false)
@@ -1403,7 +1433,7 @@ final class SmokeRunner {
         // A page run opens exactly one tab: popup.html's gesture-less popups must not add
         // any. Nor may DevTools count as a tab.
         let urls = state.list.all.map(\.url)
-        let tabsOK = ![.page, .devtools, .devtoolsDock, .blocking].contains(config.scenario) || urls.count == 1
+        let tabsOK = ![.page, .devtools, .devtoolsDock, .blocking, .download].contains(config.scenario) || urls.count == 1
         if !tabsOK {
             NSLog("Usun smoke: expected 1 tab, found \(urls.count): \(urls)")
         }

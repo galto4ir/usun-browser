@@ -125,6 +125,8 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// Reloads the page; also brings back a crashed page.
 - (void)reload;
 - (void)stopLoading;
+/// Downloads `url` (to where UBDownloads' delegate says), as if a link to it was clicked.
+- (void)startDownloadOfURL:(NSString*)url;
 /// Asks the page to close. It may show a "Leave site?" dialog and stay open; if it does
 /// close, the delegate gets tabDidClose:. Use this when the user closes a tab.
 - (void)requestClose;

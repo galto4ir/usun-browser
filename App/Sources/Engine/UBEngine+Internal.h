@@ -16,4 +16,6 @@ class UBDevToolsClient;
 /// The content blocker cancelled a request of the browser with this id, decided for the
 /// top-page site `siteKey` (UBBlocker::SiteKey) (main thread).
 + (void)requestBlockedForBrowserID:(int)browserID siteKey:(NSString*)siteKey;
+/// The open tab whose browser has this CEF id, or nil.
++ (UBTab*)tabForBrowserID:(int)browserID;
 @end

@@ -4,6 +4,37 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Library: Downloads and Media (2026-12-21)
+
+**Added**
+- Downloads work. Until now Chromium cancelled every download without a word, because
+  Usun had no download handler. Files now save straight to `~/Downloads` with no dialog.
+  If the name is already taken, the file is saved as `name (1).ext`, `(2)`… When a
+  download finishes, its address is written to the file's "Where from" metadata, as
+  Finder shows it.
+- The Library opens from the new tray button at the left of the profile bar, or with
+  ⇧⌘J (Window › Downloads). It fills the sidebar, as in Arc, and Esc or ‹ goes back to
+  the tabs. It has two parts:
+  - **Downloads:** running downloads come first, with a progress bar and
+    "41% · 18.3 of 43.6 MB · 2.1 MB/s", plus pause/resume, cancel, and retry after a
+    failure. Below them is the whole `~/Downloads` folder, grouped by day (Today,
+    Yesterday, N days ago, then by month). Each file shows a Quick Look thumbnail and
+    "Kind from site". There is a search field and a filter (images, videos, documents,
+    archives). Click a file to open it, right-click for Open, Show in Finder, Copy and
+    Move to Trash, or drag it out. The list refreshes by itself when the folder changes.
+  - **Media:** a thumbnail grid of the images and videos in Downloads.
+- While a download runs, the tray button shows a progress ring. A dot means a download
+  finished that you haven't looked at yet.
+- Quitting during a download asks first ("Cancel Downloads and Quit" or "Keep
+  Downloading").
+- The new smoke scenario `download` checks two downloads with the same name: both are
+  saved, the second as "(1)", and the Library lists them. UsunCore has new
+  `DownloadsLibrary` unit tests.
+
+**Notes**
+- Chromium still allows only one download that a page starts by itself without a click
+  (its "multiple automatic downloads" protection). Downloads you click are not limited.
+
 ### Picture-in-picture: comes back reliably; close button works (2026-12-20)
 
 **Fixed**

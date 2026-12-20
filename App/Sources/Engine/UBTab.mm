@@ -565,6 +565,12 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   return _blockedCount;
 }
 
+- (void)startDownloadOfURL:(NSString*)url {
+  if (_browser) {
+    _browser->GetHost()->StartDownload(url.UTF8String);
+  }
+}
+
 - (int)browserIdentifier {
   return _browser ? _browser->GetIdentifier() : 0;
 }

@@ -89,6 +89,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// sidebar, coming back brings it back, the row's close button closes and pauses
         /// it; back on pip.html: pass.
         case pip
+        /// Downloads: download.html downloads usun-download.txt, then the runner downloads the
+        /// fixture of the same name (USUN_DOWNLOADS_DIR is the downloads folder); pass when
+        /// both arrive complete, the second as
+        /// "usun-download (1).txt", and the Library's folder list shows both.
+        case download
     }
 
     public struct Result: Codable, Equatable, Sendable {

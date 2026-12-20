@@ -1,4 +1,5 @@
 #import "UBEngine+Internal.h"
+#import "UBDownloads+Internal.h"
 #import "UBDevToolsClient.h"
 #import "UBTab+Internal.h"
 
@@ -206,6 +207,7 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     client->ReleaseEngineObjects();
   }
   g_open_devtools.clear();
+  [UBDownloads.shared releaseEngineObjects];
   CefShutdown();
   g_open_tabs = nil;
   g_library_loader.reset();
@@ -242,6 +244,15 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
   if (g_quitting && AllBrowsersClosed()) {
     QuitMessageLoopOnce();
   }
+}
+
++ (UBTab*)tabForBrowserID:(int)browserID {
+  for (UBTab* tab in g_open_tabs) {
+    if (tab.browserIdentifier == browserID) {
+      return tab;
+    }
+  }
+  return nil;
 }
 
 + (void)requestBlockedForBrowserID:(int)browserID siteKey:(NSString*)siteKey {

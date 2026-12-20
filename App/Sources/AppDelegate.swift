@@ -64,6 +64,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         PictureInPictureSettings.shared.load(from: opened.store)
         MainActor.assumeIsolated {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
+            DownloadManager.shared.start()
+            DownloadManager.shared.openInNewTab = { [weak self] url in
+                if let url = URL(string: url) { self?.keyController?.state.newTab(url: url) }
+            }
         }
         // Before any tab exists: the engine must know the list and settings first.
         ContentBlockingSettings.shared.load(from: opened.store)
@@ -452,6 +456,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Asked by UBApplication before quitting: save every window's tabs now, before
     /// UBEngine closes the browsers (closing must not change the saved session).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let running = UBDownloads.shared.activeCount
+        if running > 0, !SmokeRunner.isConfigured {
+            let alert = NSAlert()
+            alert.messageText = running == 1 ? "A download is still running" : "\(running) downloads are still running"
+            alert.informativeText = "Quitting cancels \(running == 1 ? "it" : "them")."
+            alert.addButton(withTitle: running == 1 ? "Cancel Download and Quit" : "Cancel Downloads and Quit")
+            alert.addButton(withTitle: "Keep Downloading")
+            guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        }
+        UBDownloads.shared.cancelAll()
         for controller in windowControllers {
             controller.profileMenu.commitOpenThemeEditor()
             controller.session.shutDown()

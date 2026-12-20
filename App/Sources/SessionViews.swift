@@ -27,6 +27,7 @@ struct SessionSidebar: View {
     let onNewProfile: () -> Void
     @ObservedObject var creator: ProfileCreator
     let onCreateProfile: () -> Void
+    @ObservedObject var library: LibraryModel
     /// The sidebar is hidden (and may slide out over the page): it draws the theme colour
     /// itself, opaque. Set by the window controller; SwiftUI misses the change otherwise,
     /// the sidebar being off-screen when it happens.
@@ -86,20 +87,27 @@ struct SessionSidebar: View {
                 emphasis: { emphasis(of: $0) },
                 menu: profileMenu,
                 onSelect: { creator.close(); slide.show($0) },
-                onNew: onNewProfile
+                onNew: onNewProfile,
+                libraryOpen: library.isOpen,
+                onLibrary: { creator.close(); library.toggle() }
             )
         }
         // Hidden under "Create a Profile" (tabs and footer alike): the panel fills the
         // sidebar, as in Arc. They stay built underneath.
-        .opacity(creator.isOpen ? 0 : 1)
-        .allowsHitTesting(!creator.isOpen)
+        .opacity(creator.isOpen || library.isOpen ? 0 : 1)
+        .allowsHitTesting(!creator.isOpen && !library.isOpen)
         .overlay {
             if creator.isOpen {
                 CreateProfilePanel(creator: creator, onCreate: onCreateProfile)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else if library.isOpen {
+                // The Library fills the sidebar too (as in Arc); the tabs stay built underneath.
+                LibraryPanel(model: library)
+                    .transition(.opacity.combined(with: .move(edge: .leading)))
             }
         }
         .animation(Theme.spring, value: creator.isOpen)
+        .animation(Theme.spring, value: library.isOpen)
         .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
     }
 
@@ -193,6 +201,8 @@ struct ProfileBar: View {
     let menu: ProfileMenuModel
     let onSelect: (String) -> Void
     let onNew: () -> Void
+    var libraryOpen = false
+    var onLibrary: () -> Void = {}
 
     @State private var hoveringNew = false
     @State private var showingNewMenu = false
@@ -201,7 +211,7 @@ struct ProfileBar: View {
     var body: some View {
         HStack(spacing: 4) {
             // As wide as the "+", so the icons sit in the middle of the sidebar.
-            Color.clear.frame(width: 24, height: 1)
+            LibraryButton(isOpen: libraryOpen, action: onLibrary)
             // Centred while they fit; scrolling once there are too many.
             ViewThatFits(in: .horizontal) {
                 profileIcons
