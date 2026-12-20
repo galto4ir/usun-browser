@@ -43,6 +43,7 @@ final class WindowSession: ObservableObject {
         self.onWarning = onWarning
         current = first
         states[profileID] = first
+        first.isShownInWindow = true
     }
 
     /// The shown profile's current record (name, icon and color change while it's shown),
@@ -89,6 +90,8 @@ final class WindowSession: ObservableObject {
             created = true
         }
         previous.cancelPendingPane()
+        previous.didHide()
+        next.isShownInWindow = true
         next.sidebarVisible = previous.sidebarVisible
         current = next
         onSwitch?(next)
@@ -96,6 +99,8 @@ final class WindowSession: ObservableObject {
             activate(next, showing: tab, requestsCommandBar: requestsCommandBar)
         } else if let tab {
             show(tab, in: next)
+        } else if let id = next.selectedID, next.selected?.isLoaded == false {
+            next.select(id)  // its page slept while the profile wasn't shown
         }
         if isSaved {
             profiles.rememberCurrentProfile(profileID)

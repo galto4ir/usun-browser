@@ -77,6 +77,16 @@ final class WindowState: ObservableObject {
     }
 
     var selected: TabViewModel? { selectedID.flatMap { models[$0] } }
+
+    /// The window shows this profile. A profile it holds without showing (left, or prepared
+    /// beside the shown one) lets its selected tab sleep too, idle from when it was left.
+    var isShownInWindow = false
+
+    /// The window switched away from this profile: its selected tab counts as used until now.
+    func didHide() {
+        isShownInWindow = false
+        selected?.touch(now())
+    }
     var canReopenClosedTab: Bool { !closedTabs.isEmpty }
     /// True for the main window, whose tabs are saved and restored.
     var isSaved: Bool { store != nil }
@@ -666,12 +676,15 @@ final class WindowState: ObservableObject {
         archive(TabArchiver.idsToArchive(in: list, selectedID: selectedID, now: now()))
     }
 
-    /// Puts idle Today tabs to sleep (TabSleeper): their pages close, their rows stay, and
+    /// Puts idle tabs to sleep (TabSleeper): their pages close, their rows stay, and
     /// selecting one loads it again. Each candidate is asked first whether it plays sound
     /// (a tab that does stays awake), so this ends half a second later at most; `completion`
-    /// is called then. `date` replaces the clock (smoke tests).
-    func sleepIdleTabs(at date: Date? = nil, completion: (() -> Void)? = nil) {
-        let candidates = tabsToSleep(at: date, playing: [])
+    /// is called then. `date` replaces the clock (smoke tests). `interval` replaces the
+    /// setting (memory pressure: 5 minutes, or 0 when memory is critical); with neither
+    /// (the setting is Never) nothing sleeps.
+    func sleepIdleTabs(at date: Date? = nil, interval: TimeInterval? = nil, completion: (() -> Void)? = nil) {
+        guard let interval = interval ?? TabSleepSettings.shared.interval else { completion?(); return }
+        let candidates = tabsToSleep(at: date, interval: interval, playing: [])
         guard !isShuttingDown, !candidates.isEmpty else { completion?(); return }
         let group = DispatchGroup()
         var playing: Set<String> = []
@@ -687,19 +700,20 @@ final class WindowState: ObservableObject {
             defer { completion?() }
             guard let self, !self.isShuttingDown else { return }
             // Again, now: the selection may have moved to one of them meanwhile.
-            for id in self.tabsToSleep(at: date, playing: playing) where candidates.contains(id) {
+            for id in self.tabsToSleep(at: date, interval: interval, playing: playing) where candidates.contains(id) {
                 self.models[id]?.unload()
             }
         }
     }
 
-    private func tabsToSleep(at date: Date?, playing: Set<String>) -> [String] {
+    private func tabsToSleep(at date: Date?, interval: TimeInterval, playing: Set<String>) -> [String] {
         let loaded = models.values.filter { $0.isLoaded && !$0.isCrashed }.map(\.id)
         // DevTools open, or a video in the picture-in-picture window (muted too).
         let inspected = models.values.filter { $0.tab?.hasDevTools == true || $0.isInPictureInPicture }.map(\.id)
-        let awake = playing.union(inspected).union(shownLayout?.tabIDs ?? [])
-        return TabSleeper.idsToSleep(in: list, selectedID: selectedID, loaded: Set(loaded),
-                                     keepAwake: awake, now: date ?? now())
+        let shown = isShownInWindow ? (shownLayout?.tabIDs ?? []) : []
+        let awake = playing.union(inspected).union(shown).union(TabSleepSettings.shared.keepAwake)
+        return TabSleeper.idsToSleep(in: list, selectedID: isShownInWindow ? selectedID : nil, loaded: Set(loaded),
+                                     keepAwake: awake, now: date ?? now(), interval: interval)
     }
 
     /// "Clear" on the Today divider: archives every Today tab now, the selected one too

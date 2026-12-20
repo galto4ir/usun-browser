@@ -54,6 +54,7 @@ struct FavoritesGrid: View {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(model(record.id)?.url ?? record.url, forType: .string)
                             }
+                            KeepAwakeToggle(tabID: record.id)
                             Divider()
                             Button("Unload Tab") { actions.onClose(record.id) }
                         }

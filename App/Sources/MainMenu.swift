@@ -22,6 +22,15 @@ enum MainMenu {
         app.addItem(searchItem)
         app.addItem(item("Block Ads and Trackers", #selector(AppDelegate.usunToggleContentBlocking(_:)), ""))
         app.addItem(item("Automatic Picture in Picture", #selector(AppDelegate.usunToggleAutoPictureInPicture(_:)), ""))
+        let sleep = NSMenu(title: "Sleep Tabs After")
+        for (index, interval) in TabSleeper.intervalChoices.enumerated() {
+            let choice = item(TabSleeper.title(of: interval), #selector(AppDelegate.usunChooseTabSleep(_:)), "")
+            choice.tag = index
+            sleep.addItem(choice)
+        }
+        let sleepItem = NSMenuItem(title: "Sleep Tabs After", action: nil, keyEquivalent: "")
+        sleepItem.submenu = sleep
+        app.addItem(sleepItem)
         app.addItem(.separator())
         app.addItem(item("Hide Usun Browser", #selector(NSApplication.hide(_:)), "h"))
         app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))

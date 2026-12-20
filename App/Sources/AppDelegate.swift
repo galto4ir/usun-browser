@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var profileManager: ProfileManager?
     private var windowControllers: [BrowserWindowController] = []
     private var smokeRunner: SmokeRunner?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
 
     // The first window opens once both have happened, in either order.
     private var didFinishLaunching = false
@@ -62,6 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         SearchSettings.shared.load(from: opened.store)
         SidebarWidthSetting.shared.load(from: opened.store)
         PictureInPictureSettings.shared.load(from: opened.store)
+        TabSleepSettings.shared.load(from: opened.store)
+        startWatchingMemoryPressure()
         MainActor.assumeIsolated {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
             DownloadManager.shared.start()
@@ -250,6 +253,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// App menu › Automatic Picture in Picture: on or off for every window.
+    @objc func usunChooseTabSleep(_ sender: NSMenuItem) {
+        guard TabSleeper.intervalChoices.indices.contains(sender.tag) else { return }
+        TabSleepSettings.shared.setInterval(TabSleeper.intervalChoices[sender.tag])
+    }
+
+    /// macOS says memory is short: background tabs sleep now instead of on the timer. A
+    /// warning sleeps those idle for 5 minutes, critical sleeps every one; the tabs on
+    /// screen, playing sound, in picture-in-picture or kept awake stay.
+    private func startWatchingMemoryPressure() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self, weak source] in
+            guard let self, let event = source?.data else { return }
+            let critical = event.contains(.critical)
+            NSLog("Usun: memory pressure (%@): putting background tabs to sleep", critical ? "critical" : "warning")
+            self.relieveMemory(critical: critical)
+        }
+        source.resume()
+        memoryPressureSource = source
+    }
+
+    /// Puts background tabs of every window and profile to sleep (memory pressure).
+    func relieveMemory(critical: Bool, completion: (() -> Void)? = nil) {
+        let group = DispatchGroup()
+        for controller in windowControllers {
+            for state in controller.session.states.values {
+                group.enter()
+                state.sleepIdleTabs(interval: critical ? 0 : TabSleeper.pressureInterval) { group.leave() }
+            }
+        }
+        group.notify(queue: .main) { completion?() }
+    }
+
     @objc func usunToggleAutoPictureInPicture(_ sender: Any?) {
         let settings = PictureInPictureSettings.shared
         settings.setEnabled(!settings.isEnabled)
@@ -334,6 +369,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return true
         case #selector(usunToggleContentBlocking(_:)):
             item.state = ContentBlockingSettings.shared.isEnabled ? .on : .off
+            return true
+        case #selector(usunChooseTabSleep(_:)):
+            let choices = TabSleeper.intervalChoices
+            item.state = choices.indices.contains(item.tag) && choices[item.tag] == TabSleepSettings.shared.interval ? .on : .off
             return true
         case #selector(usunToggleAutoPictureInPicture(_:)):
             item.state = PictureInPictureSettings.shared.isEnabled ? .on : .off
