@@ -123,50 +123,60 @@ struct PictureInPictureRow: View {
     let onClose: () -> Void
     @Environment(\.themePalette) private var palette
     @State private var hovering = false
+    @State private var hoveringClose = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            TabIcon(model: model)
-                .frame(width: 16, height: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(model.displayTitle)
-                    .font(Theme.ui(12, .medium))
-                    .foregroundColor(palette.primaryText.color)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                HStack(spacing: 4) {
-                    Image(systemName: "pip")
-                        .font(.system(size: 9, weight: .medium))
-                    Text("Picture in Picture")
-                        .font(Theme.ui(10.5))
+        // Two buttons side by side, not one inside the other: a click on the close button
+        // must never also count as a click on the row.
+        HStack(spacing: 4) {
+            Button(action: onShow) {
+                HStack(spacing: 8) {
+                    TabIcon(model: model)
+                        .frame(width: 16, height: 16)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(AutoPictureInPicture.videoTitle(model.displayTitle))
+                            .font(Theme.ui(12, .medium))
+                            .foregroundColor(palette.primaryText.color)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        HStack(spacing: 4) {
+                            Image(systemName: "pip")
+                                .font(.system(size: 9, weight: .medium))
+                            Text("Picture in Picture")
+                                .font(Theme.ui(10.5))
+                        }
+                        .foregroundColor(palette.tertiaryText.color)
+                    }
+                    Spacer(minLength: 0)
                 }
-                .foregroundColor(palette.tertiaryText.color)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 4)
+            .buttonStyle(.plain)
+            .help("Back to the tab")
+            .accessibilityLabel("\(AutoPictureInPicture.videoTitle(model.displayTitle)), Picture in Picture")
+            .accessibilityHint("Goes back to the tab")
+
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .bold))
-                    .frame(width: 18, height: 18)
-                    .background(Circle().fill(hovering ? palette.hover.color : .clear))
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(hoveringClose ? palette.hover.color : .clear))
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .foregroundColor(palette.secondaryText.color)
+            .foregroundColor(hoveringClose ? palette.primaryText.color : palette.secondaryText.color)
+            .onHover { hoveringClose = $0 }
             .help("Close Picture in Picture")
             .accessibilityLabel("Close Picture in Picture")
             .pointingHandCursor()
         }
-        .padding(.horizontal, 8)
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(hovering ? palette.hover.color : palette.hairline.color.opacity(0.5))
         )
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onShow)
         .onHover { hovering = $0 }
-        .help("Back to the tab")
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(model.displayTitle), Picture in Picture")
-        .accessibilityAddTraits(.isButton)
     }
 }

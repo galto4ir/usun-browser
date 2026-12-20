@@ -51,6 +51,14 @@ final class AutoPictureInPictureTests: XCTestCase {
         XCTAssertEqual(pip.seen, ["b"])
     }
 
+    func testVideoTitleDropsTheUnreadCount() {
+        XCTAssertEqual(AutoPictureInPicture.videoTitle("(39) Gremlin - No Sleep"), "Gremlin - No Sleep")
+        XCTAssertEqual(AutoPictureInPicture.videoTitle("(99+) Song"), "Song")
+        XCTAssertEqual(AutoPictureInPicture.videoTitle("Song (2024)"), "Song (2024)")
+        XCTAssertEqual(AutoPictureInPicture.videoTitle("(Live) Song"), "(Live) Song")
+        XCTAssertEqual(AutoPictureInPicture.videoTitle("(39)"), "(39)")
+    }
+
     func testSettingIsOnUnlessFalse() {
         XCTAssertTrue(AutoPictureInPicture.isEnabled(nil))
         XCTAssertTrue(AutoPictureInPicture.isEnabled("true"))

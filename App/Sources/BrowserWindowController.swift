@@ -343,12 +343,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: Automatic picture-in-picture
 
     /// Whether the user can see this window's tabs: the app active (a smoke run never is),
-    /// the window main, on screen and not minimised, on the desktop (Space) shown, and not
-    /// wholly covered by other windows.
+    /// the window on screen and not minimised, on the desktop (Space) shown, not wholly
+    /// covered by other windows, and no other browser window main. Not "this window main":
+    /// back on the desktop, macOS often makes the floating picture-in-picture window main,
+    /// and the tab must still count as seen then.
     private var isInFront: Bool {
         guard let window, window.isVisible, !window.isMiniaturized else { return false }
         if SmokeRunner.isConfigured { return true }
-        return NSApp.isActive && !NSApp.isHidden && window.isMainWindow
+        let otherBrowserIsMain = NSApp.mainWindow.map {
+            $0 !== window && $0.windowController is BrowserWindowController
+        } ?? false
+        return NSApp.isActive && !NSApp.isHidden && !otherBrowserIsMain
             && window.isOnActiveSpace && window.occlusionState.contains(.visible)
     }
 
@@ -360,6 +365,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let change = autoPictureInPicture.update(
             seeing: AutoPictureInPicture.seenTabs(shown: shown, windowInFront: isInFront),
             enabled: PictureInPictureSettings.shared.isEnabled)
+        if !change.leaving.isEmpty || !change.returning.isEmpty {
+            NSLog("Usun: picture-in-picture: leaving %@, returning %@ (in front: %d)",
+                  change.leaving.sorted().description, change.returning.sorted().description, isInFront)
+        }
         for id in change.leaving { anyModel(id)?.tab?.enterPictureInPicture() }
         for id in change.returning { anyModel(id)?.tab?.exitPictureInPicture() }
     }

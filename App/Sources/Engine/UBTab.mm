@@ -109,6 +109,9 @@ constexpr char kClosePictureInPictureScript[] =
   BOOL _closing;
   void (^_mediaCheck)(BOOL);  // waiting for a frame to say it plays sound
   NSMutableSet<NSString*>* _pictureInPictureFrames;  // frames with a video in picture-in-picture
+  NSInteger _autoEnter;           // counts enterPictureInPicture calls (the latest one wins)
+  BOOL _autoEnterPending;         // asked, the page hasn't entered yet
+  BOOL _autoEnterCancelled;       // and since then the user came back: leave once it enters
   CefRefPtr<CefUnresponsiveProcessCallback> _unresponsive;  // while not responding
 }
 
@@ -614,7 +617,19 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 }
 
 - (void)enterPictureInPicture {
+  // Entering takes a moment (YouTube: a few hundred ms). The user may come back first:
+  // exitPictureInPicture then finds nothing to bring back, so remember to, once it enters.
+  const NSInteger ask = ++_autoEnter;
+  _autoEnterPending = YES;
+  _autoEnterCancelled = NO;
   [self evaluateWithUserGesture:kEnterPictureInPictureScript];
+  __weak UBTab* weakSelf = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    UBTab* tab = weakSelf;
+    if (tab && tab->_autoEnter == ask) {
+      tab->_autoEnterPending = NO;  // no video qualified, or it failed
+    }
+  });
 }
 
 - (void)runInEveryFrame:(const char*)script {
@@ -630,16 +645,28 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   }
 }
 
-- (void)exitPictureInPicture {
-  if (_pictureInPictureFrames.count > 0) {
-    [self runInEveryFrame:kExitPictureInPictureScript];
+/// The main frame through DevTools (no page policy can stop it), every frame directly
+/// (a video of an iframe). Each script does nothing where no video is in picture-in-picture.
+- (void)runInPage:(const char*)script {
+  if (!_browser || _closing) {
+    return;
   }
+  CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+  params->SetString("expression", script);
+  _browser->GetHost()->ExecuteDevToolsMethod(0, "Runtime.evaluate", params);
+  [self runInEveryFrame:script];
+}
+
+- (void)exitPictureInPicture {
+  if (_autoEnterPending) {
+    _autoEnterCancelled = YES;
+  }
+  [self runInPage:kExitPictureInPictureScript];
 }
 
 - (void)closePictureInPicture {
-  if (_pictureInPictureFrames.count > 0) {
-    [self runInEveryFrame:kClosePictureInPictureScript];
-  }
+  _autoEnterPending = NO;
+  [self runInPage:kClosePictureInPictureScript];
 }
 
 - (void)pictureInPictureWantsTab {
@@ -657,6 +684,13 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   const BOOL was = self.isInPictureInPicture;
   if (active) {
     [_pictureInPictureFrames addObject:frameID];
+    if (_autoEnterPending) {
+      _autoEnterPending = NO;
+      if (_autoEnterCancelled) {  // the user came back while it was entering
+        _autoEnterCancelled = NO;
+        [self runInPage:kExitPictureInPictureScript];
+      }
+    }
   } else {
     [_pictureInPictureFrames removeObject:frameID];
   }

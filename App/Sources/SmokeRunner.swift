@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import UsunCore
 
 /// Runs one smoke scenario (see SmokeConfig.Scenario), writes the result, then quits.
@@ -44,7 +45,7 @@ final class SmokeRunner {
     private var startedSleep = false
     private var checkedSleep = false  // slept as expected: the reload passes
     private var startedPiP = false
-    private var checkedPiP = false  // the run passes back on pip.html
+    private var pipSink: AnyCancellable?
     private var startedTaskManager = false
     private var endedFrozenTab = false  // ended as expected: tab-two.html loading passes
     private var frameMonitor: FrameMonitor?
@@ -149,8 +150,6 @@ final class SmokeRunner {
             if !startedPiP, title == "PIP-PLAYING" {
                 startedPiP = true
                 startPiP(selected)
-            } else if checkedPiP, title == config.expectedTitle, selected.url.hasSuffix("/pip.html") {
-                finish(ok: true)
             } else if title.hasPrefix("PIP-BLOCKED") {
                 fail("pip.html could not play: \(title)")
             }
@@ -617,13 +616,31 @@ final class SmokeRunner {
                                     guard self.state.selectedID == other.id else {
                                         return self.fail("closing picture-in-picture jumped to the video's tab")
                                     }
-                                    self.checkedPiP = true
-                                    self.state.select(video.id)
+                                    self.checkRaceBack(video, other: other)
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// Leaves the video's tab and comes straight back, before picture-in-picture has
+    /// opened: once it opens it must close again by itself (the video stays in the page).
+    private func checkRaceBack(_ video: TabViewModel, other: TabViewModel) {
+        state.select(video.id)
+        video.tab?.reload()  // plays again (the close button paused it)
+        waitFor("pip.html to play again", { video.tab?.title == "PIP-PLAYING" && self.state.selectedID == video.id }) {
+            var entered = false
+            self.pipSink = video.$isInPictureInPicture.sink { if $0 { entered = true } }
+            self.state.select(other.id)
+            self.state.select(video.id)
+            self.waitFor("the video to enter and leave picture-in-picture by itself", {
+                entered && video.tab?.title == "PIP-OFF" && !video.isInPictureInPicture
+            }) {
+                self.pipSink = nil
+                self.finish(ok: true)
             }
         }
     }
