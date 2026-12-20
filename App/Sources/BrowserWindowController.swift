@@ -34,6 +34,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let resizeHandle = SidebarResizeHandle()
     /// "Create a Profile" in the sidebar.
     let profileCreator = ProfileCreator()
+    /// This window's Library (downloads and media), over the sidebar.
+    let library = LibraryModel()
     /// Creates the profile the sidebar's panel describes (name, icon, colour, theme).
     var onCreateProfile: ((_ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void)?
     private var widthSink: AnyCancellable?
@@ -191,7 +193,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             profileMenu: profileMenu,
             onNewProfile: { [weak self] in self?.onNewProfile?() },
             creator: profileCreator,
-            onCreateProfile: { [weak self] in self?.createProfile() }
+            onCreateProfile: { [weak self] in self?.createProfile() },
+            library: library
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
         // The sidebar draws its own top row beside the traffic lights (as in Arc): no
@@ -1023,6 +1026,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             state.closeTab(id)
         } else {
             window?.performClose(sender)
+        }
+    }
+
+    /// ⇧⌘J: opens the Library on Downloads (showing the sidebar if it is hidden), or closes it.
+    @objc func usunToggleLibrary(_ sender: Any?) {
+        if library.isOpen {
+            library.close()
+        } else {
+            profileCreator.close()
+            library.open(.downloads)
+            revealSidebarOverPage()
         }
     }
 

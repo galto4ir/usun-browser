@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Usun Download Loading</title></head>
+<body>
+<p>Downloads usun-download.txt; the smoke run then downloads the fixture of the same name (it must be saved as "usun-download (1).txt").</p>
+<script>
+  function download() {
+    const blob = new Blob(["usun download smoke\n"], {type: "text/plain"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "usun-download.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+  download();
+  document.title = "Usun Download Started";
+</script>
+</body>
+</html>

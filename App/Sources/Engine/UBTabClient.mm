@@ -1,5 +1,6 @@
 #import "UBTabClient.h"
 #import "../../Helper/UBRendererIPC.h"
+#import "UBDownloads+Internal.h"
 #import "UBStrings.h"
 #import "UBTab+Internal.h"
 
@@ -20,6 +21,10 @@ bool UBIsAllowedPopupURL(const CefString& url) {
   }
   const std::string scheme = CefString(&parts.scheme).ToString();  // lower case
   return scheme == "http" || scheme == "https";
+}
+
+CefRefPtr<CefDownloadHandler> UBTabClient::GetDownloadHandler() {
+  return UBSharedDownloadHandler();
 }
 
 bool UBTabClient::RequestNewTab(CefRefPtr<CefBrowser> browser,

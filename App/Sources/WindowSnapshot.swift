@@ -28,6 +28,18 @@ enum WindowSnapshot {
                 }
             }
         }
+        // "library" / "media": the Library open on Downloads (with a made-up running download)
+        // or on Media.
+        if reveal == "library" || reveal == "media" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                guard let controller = NSApp.windows.first(where: { $0.isVisible })?.windowController
+                    as? BrowserWindowController else { return }
+                MainActor.assumeIsolated {
+                    if reveal == "library" { DownloadManager.shared.addPreviewDownload() }
+                    controller.library.open(reveal == "media" ? .media : .downloads)
+                }
+            }
+        }
         // "tasks": the Task Manager, saved as <path>-tasks.png.
         if reveal == "tasks" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

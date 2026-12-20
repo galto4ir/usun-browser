@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm|sleep|codecs|task-manager|pip
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm|sleep|codecs|task-manager|pip
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -44,6 +44,8 @@
 #             of two, a ⌘T bar takes the empty pane away); ⌘D splits the page and the pick
 #             (tab-two.html) loads in the new pane; quit and relaunch: the split comes back
 #             (layout, focus, both panes loaded); closing the focused pane ends it
+#   download  download.html downloads a file twice: both are saved in the downloads folder
+#             without a dialog (the second as "name (1).txt") and the Library lists them
 #   fedcm    a page on http://localhost asks a local identity provider (scripts/fedcm-idp.py)
 #             for a FedCM sign-in: the request is refused and the app does not crash (Chrome's
 #             FedCM account dialog needs a Chrome window, which a CEF tab doesn't have)
@@ -257,6 +259,13 @@ if want pip; then
   # The test page plays sound without a click (Chromium's default needs one).
   EXTRA_ARGS="--autoplay-policy=no-user-gesture-required" \
     run_app pip pip.html pip "PIP-OFF" "$WORK/pip" pip.html
+fi
+if want download; then
+  mkdir -p "$WORK/downloads"
+  USUN_DOWNLOADS_DIR="$WORK/downloads" \
+    run_app download download.html download "Usun Download Started" "$WORK/download" download.html
+  ls "$WORK/downloads"
+  [ "$(ls "$WORK/downloads" | wc -l | tr -d ' ')" = 2 ] || { echo "Expected exactly 2 downloaded files" >&2; exit 1; }
 fi
 # H.264/AAC: only with the codec build of CEF (scripts/build-cef-codecs.sh).
 if want codecs; then

@@ -2,31 +2,53 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>ATSApplicationFontsPath</key><string>Fonts</string>
-	<key>CFBundleDevelopmentRegion</key><string>en</string>
-	<key>CFBundleDisplayName</key><string>Usun Browser</string>
-	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
-	<key>CFBundleIconFile</key><string>AppIcon</string>
-	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>Usun Browser</string>
-	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
-	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
-	<key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
-	<!-- Chromium asks macOS for these on a website's behalf (passkeys from a phone use
-	     Bluetooth; camera, microphone and location for sites you allow). Without a
-	     description macOS kills the app the moment Chromium asks. -->
-	<key>NSBluetoothAlwaysUsageDescription</key><string>A website wants to use Bluetooth, for example to sign in with a passkey on your phone.</string>
-	<key>NSBluetoothPeripheralUsageDescription</key><string>A website wants to use Bluetooth, for example to sign in with a passkey on your phone.</string>
-	<key>NSCameraUsageDescription</key><string>A website wants to use your camera.</string>
-	<key>NSMicrophoneUsageDescription</key><string>A website wants to use your microphone.</string>
-	<key>NSLocationUsageDescription</key><string>A website wants to know your location.</string>
-	<key>NSLocationWhenInUseUsageDescription</key><string>A website wants to know your location.</string>
-	<key>NSHighResolutionCapable</key><true/>
-	<key>NSHumanReadableCopyright</key><string>© 2026 GaltOchir Davaa</string>
-	<key>NSPrincipalClass</key><string>UBApplication</string>
-	<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+	<key>ATSApplicationFontsPath</key>
+	<string>Fonts</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Usun Browser</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Usun Browser</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>A website wants to use Bluetooth, for example to sign in with a passkey on your phone.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>A website wants to use Bluetooth, for example to sign in with a passkey on your phone.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>A website wants to use your camera.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Usun saves the files you download to your Downloads folder and shows them in the Library.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 GaltOchir Davaa</string>
+	<key>NSLocationUsageDescription</key>
+	<string>A website wants to know your location.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>A website wants to know your location.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A website wants to use your microphone.</string>
+	<key>NSPrincipalClass</key>
+	<string>UBApplication</string>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
 </dict>
 </plist>

@@ -125,6 +125,7 @@ enum MainMenu {
         let window = submenu(in: main, title: "Window")
         window.addItem(item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
         // ⇧Esc, as in Chrome.
+        window.addItem(item("Downloads", #selector(BrowserWindowController.usunToggleLibrary(_:)), "j", [.command, .shift]))
         window.addItem(item("Task Manager", #selector(AppDelegate.usunShowTaskManager(_:)), "\u{1b}", [.shift]))
         NSApp.windowsMenu = window
 
