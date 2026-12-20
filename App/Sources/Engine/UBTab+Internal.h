@@ -34,6 +34,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)rendererProcessChanged:(int)pid;
 /// Frame `frameID` says whether its document has a video in picture-in-picture.
 - (void)frame:(NSString*)frameID pictureInPictureChanged:(BOOL)active;
+/// A video came back from picture-in-picture by "back to tab": the user wants the tab.
+- (void)pictureInPictureWantsTab;
 /// A frame answered a media query: it plays sound.
 - (void)framePlaysMedia;
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;

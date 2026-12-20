@@ -589,12 +589,27 @@ final class SmokeRunner {
                 guard let other else { return self.fail("no second tab") }
                 self.state.select(other.id)
                 self.waitFor("the video to enter picture-in-picture again", { video.tab?.title == "PIP-ON" && listed() }) {
-                    video.tab?.closePictureInPicture()  // the sidebar row's close button
-                    self.waitFor("the close button to close it and pause", {
-                        video.tab?.title == "PIP-OFF-PAUSED" && !listed() && pipWindow() == nil
+                    // "Back to tab" in the window: the video leaves still playing.
+                    video.tab?.exitPictureInPicture()
+                    self.waitFor("back to tab to show the video's tab", {
+                        self.state.selectedID == video.id && video.tab?.title == "PIP-OFF" && !listed()
                     }) {
-                        self.checkedPiP = true
-                        self.state.select(video.id)
+                        self.state.select(other.id)
+                        self.waitFor("the video to enter picture-in-picture a third time", { video.tab?.title == "PIP-ON" && listed() }) {
+                            video.tab?.closePictureInPicture()  // the sidebar row's close button
+                            self.waitFor("the close button to close it and pause", {
+                                video.tab?.title == "PIP-OFF-PAUSED" && !listed() && pipWindow() == nil
+                            }) {
+                                // Closing is not "back to tab": the selection stays.
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                                    guard self.state.selectedID == other.id else {
+                                        return self.fail("closing picture-in-picture jumped to the video's tab")
+                                    }
+                                    self.checkedPiP = true
+                                    self.state.select(video.id)
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -4,6 +4,16 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Picture-in-picture: back to the right tab (2026-12-20)
+
+**Fixed**
+- "Back to tab" in the picture-in-picture window now takes you to the video's tab. You
+  stay on the screen or Space you're on until you click it; then Usun comes forward and
+  brings the tab's window forward on its own screen and Space (restoring it if it was
+  minimised), switches to the tab's Profile and selects the tab. Before, it didn't go to
+  the tab. Closing picture-in-picture with its ✕ pauses the video and stays where you are.
+- The smoke scenario `pip` now checks "back to tab" and that closing doesn't switch tabs.
+
 ### Automatic picture-in-picture (2026-12-20)
 
 **Added**

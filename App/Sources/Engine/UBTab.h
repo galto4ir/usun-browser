@@ -37,6 +37,9 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// The user chose View Source in the page's context menu. Open `view-source:` + the
 /// tab's URL as a new tab in the same profile (as View > Developer > View Source does).
 - (void)tabWantsToViewSource:(UBTab*)tab;
+/// The user chose "back to tab" in the picture-in-picture window: show this tab (its
+/// window, Profile and the tab itself).
+- (void)tabWantsToBeShown:(UBTab*)tab;
 /// The page's renderer process ended unexpectedly (crash, killed, out of memory).
 /// `isCrashed` stays YES until the next reload or navigation (loadURL, back, forward).
 - (void)tabRendererDidCrash:(UBTab*)tab;

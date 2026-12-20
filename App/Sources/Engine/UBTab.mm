@@ -642,6 +642,13 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   }
 }
 
+- (void)pictureInPictureWantsTab {
+  id<UBTabDelegate> delegate = self.delegate;
+  if ([delegate respondsToSelector:@selector(tabWantsToBeShown:)]) {
+    [delegate tabWantsToBeShown:self];
+  }
+}
+
 - (BOOL)isInPictureInPicture {
   return _pictureInPictureFrames.count > 0;
 }

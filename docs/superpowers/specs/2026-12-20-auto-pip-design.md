@@ -48,6 +48,16 @@ above 0, have frames (readyState ≥ 2), measure at least 200×120 points, and n
   reports true. It is cleared when a new document starts loading, on a crash, and when
   the browser closes.
 
+## Back to tab
+
+Chromium's "back to tab" button ends picture-in-picture without pausing the video. Its
+close button pauses the video first. The page's watch script waits 250 ms after
+`leavepictureinpicture`. If the video is still playing and out of picture-in-picture, it
+sends `usun.pip.backToTab`. The window holding the tab does nothing if the user already
+sees the tab, for example after an automatic return. Otherwise it un-minimises the
+window, activates Usun, brings the window forward (macOS moves to its Space and screen),
+switches to the tab's Profile and selects the tab.
+
 ## Pieces
 
 - `UsunCore/AutoPictureInPicture`: pure policy. It compares the tabs seen at the last look

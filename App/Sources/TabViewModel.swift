@@ -226,6 +226,13 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         onWantsNewTab?(self, target, background)
     }
 
+    /// "Back to tab" in the picture-in-picture window: the window holding this tab shows it.
+    static let wantsToBeShown = Notification.Name("UsunTabWantsToBeShown")
+
+    func tabWants(toBeShown tab: UBTab) {
+        NotificationCenter.default.post(name: Self.wantsToBeShown, object: self)
+    }
+
     func tabWants(toViewSource tab: UBTab) {
         onWantsViewSource?(self)
     }
