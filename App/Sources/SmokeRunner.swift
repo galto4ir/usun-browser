@@ -46,6 +46,7 @@ final class SmokeRunner {
     private var checkedSleep = false  // slept as expected: the reload passes
     private var startedPiP = false
     private var startedDownload = false
+    private var startedMemoryBench = false
     private var pipSink: AnyCancellable?
     private var startedTaskManager = false
     private var endedFrozenTab = false  // ended as expected: tab-two.html loading passes
@@ -144,7 +145,7 @@ final class SmokeRunner {
                 startedSleep = true
                 startSleep()
             } else if checkedSleep, title == config.expectedTitle, selected.url.hasSuffix("/" + Self.secondPageName),
-                      selected.isLoaded, state.list.all.count == 3 {
+                      selected.isLoaded, state.list.all.count == 5 {
                 finish(ok: true)
             }
         case .pip:
@@ -153,6 +154,11 @@ final class SmokeRunner {
                 startPiP(selected)
             } else if title.hasPrefix("PIP-BLOCKED") {
                 fail("pip.html could not play: \(title)")
+            }
+        case .benchMemory:
+            if !startedMemoryBench, title == config.expectedTitle {
+                startedMemoryBench = true
+                startMemoryBench()
             }
         case .download:
             // Chromium allows one download a page starts by itself: the second, of a file
@@ -556,10 +562,20 @@ final class SmokeRunner {
                 return self.fail("media.html could not play: \(media?.tab?.title ?? "no tab")")
             }
             let quiet = self.state.newTab(url: self.secondPageURL)
-            self.waitFor("tab-two.html to load", { quiet?.tab.map { !$0.isLoading && !$0.title.isEmpty } ?? false }) {
-                guard let first, let media, let quiet else { return self.fail("tabs missing") }
+            // A pinned tab sleeps too; one the user keeps awake doesn't.
+            let pinned = self.state.newTab(url: self.secondPageURL)
+            let awake = self.state.newTab(url: self.secondPageURL)
+            let loadedAll = { [quiet, pinned, awake].allSatisfy { $0?.tab.map { !$0.isLoading && !$0.title.isEmpty } ?? false } }
+            self.waitFor("tab-two.html to load", loadedAll) {
+                guard let first, let media, let quiet, let pinned, let awake else { return self.fail("tabs missing") }
+                self.state.togglePin(pinned.id)
+                TabSleepSettings.shared.setKeepAwake(awake.id, true)
                 self.state.select(first)
-                self.state.sleepIdleTabs(at: Date().addingTimeInterval(31 * 60)) {
+                self.state.sleepIdleTabs(at: Date().addingTimeInterval(16 * 60)) {
+                    TabSleepSettings.shared.setKeepAwake(awake.id, false)
+                    guard self.state.list.tab(id: pinned.id)?.section == .pinned else { return self.fail("the tab wasn't pinned") }
+                    guard !pinned.isLoaded else { return self.fail("the idle pinned tab is still loaded") }
+                    guard awake.isLoaded else { return self.fail("the tab kept awake was put to sleep") }
                     self.checkSlept(first: first, media: media, quiet: quiet)
                 }
             }
@@ -1386,6 +1402,38 @@ final class SmokeRunner {
             return finish(ok: true)
         }
         first.flushCookies { [weak self] in self?.finish(ok: true) }
+    }
+
+    /// bench-memory: every site loaded (or 25 s), settled, measured; memory pressure; measured.
+    private func startMemoryBench() {
+        let urls = (ProcessInfo.processInfo.environment["USUN_BENCH_URLS"] ?? "")
+            .split(separator: ",").compactMap { URL(string: String($0)) }
+        for url in urls { state.newTab(url: url) }
+        let first = state.list.all.first?.id
+        if let first { state.select(first) }  // the others are background tabs now
+        let tabCount = urls.count + 1
+        let giveUp = Date().addingTimeInterval(25)  // a site that never stops loading
+        waitFor("the sites to load", {
+            Date() > giveUp
+                || self.state.list.all.allSatisfy { self.state.model($0.id)?.tab.map { !$0.isLoading } ?? false }
+        }, timeout: 30) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                self.logMemory("loaded", tabs: tabCount)
+                (NSApp.delegate as? AppDelegate)?.relieveMemory(critical: true) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                        self.logMemory("relieved", tabs: tabCount)
+                        self.finish(ok: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func logMemory(_ step: String, tabs: Int) {
+        let usage = MemoryMeter.read()
+        let loaded = state.list.all.filter { state.model($0.id)?.isLoaded == true }.count
+        NSLog("Usun bench memory: %@ %d MB, %d processes, %d of %d tabs loaded", step,
+              Int(usage.used / 1_048_576), MemoryMeter.processCount(), loaded, tabs)
     }
 
     /// download: both files finished, numbered, with their content, and listed.

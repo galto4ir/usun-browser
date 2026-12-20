@@ -49,6 +49,11 @@ final class MemoryMeter: ObservableObject {
         }
     }
 
+    /// How many processes the browser runs (itself and every helper).
+    nonisolated static func processCount() -> Int {
+        MemoryUsage.processTree(root: getpid(), children: childProcesses).count
+    }
+
     nonisolated static func read() -> MemoryUsage {
         let pids = MemoryUsage.processTree(root: getpid(), children: childProcesses)
         let used = pids.reduce(UInt64(0)) { $0 + (footprint(of: $1) ?? 0) }

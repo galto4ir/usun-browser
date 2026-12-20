@@ -4,6 +4,33 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Memory Saver: every tab sleeps, sooner; memory pressure (2026-12-21)
+
+**Changed**
+- Pinned tabs and Favorites sleep too. Before, only Today tabs did, so every pinned page
+  you had opened stayed in memory until quit. A sleeping tab keeps its row, title and
+  icon, and loads again when selected.
+- Tabs sleep after 15 minutes instead of 30. App menu › Sleep Tabs After sets it: 5 or
+  15 or 30 minutes, 1 or 2 hours, or Never.
+- The selected tab of a profile the window isn't showing now sleeps too. Before, it
+  counted as "selected" and stayed loaded forever, one page for each profile you had
+  visited. Its idle time counts from when you left the profile, and switching back loads
+  it again.
+
+**Added**
+- A tab's right-click menu has **Keep Awake** (Pinned, Today, Favorites and split cells),
+  for chat apps such as Teams or Slack that must keep notifying. These tabs never sleep.
+- Memory pressure: when macOS warns that memory is short, background tabs idle for
+  5 minutes or more sleep at once. When memory is critical, every background tab sleeps.
+  The tab on screen, tabs playing sound, in picture-in-picture, with DevTools open or
+  kept awake are never put to sleep.
+- `scripts/bench-memory.sh` (smoke scenario `bench-memory`) opens 9 real sites and
+  measures. On an M3 Pro: 1720–1840 MB in 21 processes with all loaded; 330 MB in
+  8 processes 30 s after the background tabs sleep (−80%). Chromium ends a sleeping tab's
+  renderer and service workers over about 30 s.
+- The smoke scenario `sleep` also checks that a pinned tab sleeps and a tab kept awake
+  doesn't.
+
 ### Library: Downloads and Media (2026-12-21)
 
 **Added**

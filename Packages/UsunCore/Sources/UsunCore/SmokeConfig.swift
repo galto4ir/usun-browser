@@ -76,9 +76,10 @@ public struct SmokeConfig: Sendable, Equatable {
         /// held by the window, the one after only a still copy), a swipe to each, with
         /// pictures of the window along the way (USUN_SNAPSHOT_DIR) and the frames timed.
         case benchSwipe = "bench-swipe"
-        /// Sleeping tabs: media.html (playing sound) and tab-two.html open in the background
-        /// of smoke.html; 31 minutes later tab-two.html sleeps (its page closes, its row
-        /// stays), media.html stays awake; selecting tab-two.html loads it again: pass.
+        /// Sleeping tabs: media.html (playing sound), tab-two.html, a pinned tab-two.html and
+        /// one kept awake open in the background of smoke.html; 16 minutes later tab-two.html
+        /// and the pinned one sleep (their pages close, their rows stay), media.html and the
+        /// one kept awake stay; selecting tab-two.html loads it again: pass.
         case sleep
         /// Task Manager: frozen.html (an endless loop) opens in the background of
         /// smoke.html; it shows in the Task Manager with its memory, End Process ends it
@@ -94,6 +95,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// both arrive complete, the second as
         /// "usun-download (1).txt", and the Library's folder list shows both.
         case download
+        /// Memory benchmark: opens each of USUN_BENCH_URLS (comma-separated; `url` first), each
+        /// shown so it loads, then logs the browser's memory ("Usun bench memory: loaded"),
+        /// relieves critical memory pressure (every background tab sleeps) and logs it again
+        /// ("relieved"); passes once measured.
+        case benchMemory = "bench-memory"
     }
 
     public struct Result: Codable, Equatable, Sendable {

@@ -174,6 +174,10 @@ public enum SettingKey {
 
     /// Automatic picture-in-picture on or off ("true"/"false"; on when missing).
     public static let autoPictureInPicture = "autoPictureInPicture.enabled"
+    /// Sleeping tabs: seconds a tab may stay idle before it sleeps, or "never" (15 minutes when missing).
+    public static let tabSleepInterval = "tabSleep.interval"
+    /// Tabs the user keeps awake: a JSON array of tab ids.
+    public static let keepAwakeTabs = "tabSleep.keepAwake"
     /// Sites where blocking is off: a JSON array of site keys (`ContentBlocking.siteKey`).
     public static let contentBlockingAllowedSites = "contentBlocking.allowedSites"
 

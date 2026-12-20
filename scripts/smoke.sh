@@ -38,8 +38,9 @@
 #   pip      automatic picture-in-picture: leaving pip.html's tab sends its video to a
 #            resizable picture-in-picture window, listed in the sidebar; back on the tab it
 #            returns; the sidebar row's close button closes the window and pauses the video
-#   sleep    sleeping tabs: 31 minutes on, an idle tab's page closes and its row stays, a
-#            tab playing sound (media.html) stays awake, the shown one too; shown, it loads
+#   sleep    sleeping tabs: 16 minutes on, an idle tab's page closes and its row stays (a
+#            pinned one too), a tab playing sound (media.html) or kept awake stays awake,
+#            the shown one too; shown, it loads
 #   split-view  the pick bar's lifecycle (Esc leaves no pane or split, a picked tab makes a split
 #             of two, a ⌘T bar takes the empty pane away); ⌘D splits the page and the pick
 #             (tab-two.html) loads in the new pane; quit and relaunch: the split comes back

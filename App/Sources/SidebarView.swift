@@ -469,6 +469,7 @@ struct TabRowView: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(model.url, forType: .string)
             }
+            KeepAwakeToggle(tabID: model.id)
             Divider()
             Button("Close Tab", action: onClose)
         }
