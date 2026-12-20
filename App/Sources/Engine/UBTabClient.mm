@@ -116,6 +116,10 @@ bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
     [tab_ framePlaysMedia];
     return true;
   }
+  if (message->GetName() == UB_PIP_BACK_TO_TAB_MESSAGE) {
+    [tab_ pictureInPictureWantsTab];
+    return true;
+  }
   if (message->GetName() == UB_PIP_CHANGED_MESSAGE) {
     CefRefPtr<CefListValue> arguments = message->GetArgumentList();
     if (arguments->GetSize() == 1 && arguments->GetType(0) == VTYPE_BOOL) {

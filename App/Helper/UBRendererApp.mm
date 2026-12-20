@@ -133,15 +133,23 @@ constexpr char kMediaTrackerScript[] =
 
 /// Run in every page frame: calls `report` (native, below) with whether the document has
 /// a video in picture-in-picture each time one enters or leaves it. The events don't
-/// bubble, so they are caught on their way down (capture).
+/// bubble, so they are caught on their way down (capture). A video that left still
+/// playing was sent back by "back to tab" (closing pauses it first; the pause may arrive
+/// just after the event, hence the wait): then `backToTab`.
 constexpr char kPictureInPictureWatchScript[] =
-    "(function(report) {"
+    "(function(report, backToTab) {"
     "  for (const type of ['enterpictureinpicture', 'leavepictureinpicture']) {"
     "    document.addEventListener(type, () => report(!!document.pictureInPictureElement), true);"
     "  }"
+    "  document.addEventListener('leavepictureinpicture', (event) => {"
+    "    const video = event.target;"
+    "    setTimeout(() => {"
+    "      if (!video.paused && !video.ended && !document.pictureInPictureElement) backToTab();"
+    "    }, 250);"
+    "  }, true);"
     "})";
 
-/// The native `report` of kPictureInPictureWatchScript: tells the browser process.
+/// The native `report` and `backToTab` of kPictureInPictureWatchScript: tell the browser process.
 class UBPictureInPictureHandler : public CefV8Handler {
  public:
   explicit UBPictureInPictureHandler(CefRefPtr<CefFrame> frame) : frame_(frame) {}
@@ -153,7 +161,12 @@ class UBPictureInPictureHandler : public CefV8Handler {
                const CefV8ValueList& arguments,
                CefRefPtr<CefV8Value>& retval,
                CefString& exception) override {
-    if (arguments.size() == 1 && arguments[0]->IsBool() && frame_->IsValid()) {
+    if (!frame_->IsValid()) {
+      return true;
+    }
+    if (name == "backToTab") {
+      frame_->SendProcessMessage(PID_BROWSER, CefProcessMessage::Create(UB_PIP_BACK_TO_TAB_MESSAGE));
+    } else if (arguments.size() == 1 && arguments[0]->IsBool()) {
       CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(UB_PIP_CHANGED_MESSAGE);
       message->GetArgumentList()->SetBool(0, arguments[0]->GetBoolValue());
       frame_->SendProcessMessage(PID_BROWSER, message);
@@ -209,8 +222,9 @@ void UBRendererApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
     CefRefPtr<CefV8Value> watch;
     if (context->Eval(kPictureInPictureWatchScript, CefString(), 0, watch, exception) && watch &&
         watch->IsFunction()) {
-      CefV8ValueList arguments{
-          CefV8Value::CreateFunction("report", new UBPictureInPictureHandler(frame))};
+      CefRefPtr<CefV8Handler> handler = new UBPictureInPictureHandler(frame);
+      CefV8ValueList arguments{CefV8Value::CreateFunction("report", handler),
+                               CefV8Value::CreateFunction("backToTab", handler)};
       watch->ExecuteFunction(nullptr, arguments);
     }
     return;

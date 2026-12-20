@@ -101,7 +101,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             NotificationCenter.default.addObserver(forName: $0, object: NSApp, queue: .main) { [weak self] _ in
                 self?.updatePictureInPicture()
             }
-        }
+        } + [NotificationCenter.default.addObserver(forName: TabViewModel.wantsToBeShown, object: nil, queue: .main) {
+            [weak self] note in
+            guard let model = note.object as? TabViewModel else { return }
+            self?.backToTab(model)
+        }]
         setUpSidebarResizing()
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
@@ -347,6 +351,32 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             enabled: PictureInPictureSettings.shared.isEnabled)
         for id in change.leaving { anyModel(id)?.tab?.enterPictureInPicture() }
         for id in change.returning { anyModel(id)?.tab?.exitPictureInPicture() }
+    }
+
+    /// The profile holding `model` in this window, if it is one of this window's tabs.
+    private func profileID(holding model: TabViewModel) -> String? {
+        session.states.first { $0.value.model(model.id) === model }?.key
+    }
+
+    /// Brings the user to a tab of this window: the window in front (on its own screen and
+    /// Space, out of the Dock if minimised), its Profile shown and the tab selected.
+    func showTab(_ tabID: String, profileID: String) {
+        guard let window, let target = session.states[profileID] else { return }
+        if session.current.profileRecord.id != profileID {
+            profileCreator.close()
+            slide.show(profileID)
+        }
+        target.select(tabID)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// "Back to tab" in the picture-in-picture window: unless the user already sees the
+    /// tab, go to it.
+    private func backToTab(_ model: TabViewModel) {
+        guard let profileID = profileID(holding: model), !autoPictureInPicture.seen.contains(model.id) else { return }
+        showTab(model.id, profileID: profileID)
     }
 
     /// A tab of any profile this window holds (a Profile switch leaves the old one's tabs).

@@ -15,3 +15,8 @@
 /// Sent by a frame whenever its document enters or leaves picture-in-picture: argument 0
 /// is true while one of its videos is in the picture-in-picture window (bool).
 #define UB_PIP_CHANGED_MESSAGE "usun.pip.changed"
+
+/// Sent by a frame when its video left picture-in-picture still playing: the user chose
+/// "back to tab" in the picture-in-picture window (its close button pauses the video).
+/// The app shows the tab: its window, Profile and the tab itself. No arguments.
+#define UB_PIP_BACK_TO_TAB_MESSAGE "usun.pip.backToTab"
