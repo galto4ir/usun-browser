@@ -87,7 +87,8 @@ struct FolderRow: View {
                 .foregroundColor(palette.secondaryText.color)
                 .frame(width: 16, height: 16)
             if isRenaming, let actions {
-                InlineRenameField(initial: folder.title, placeholder: "Folder name", onFinish: actions.onFinishRename)
+                InlineRenameField(initial: folder.title, placeholder: "Folder name", font: Theme.folderFont,
+                                  onFinish: actions.onFinishRename)
             } else {
                 Text(folder.title.isEmpty ? "Untitled" : folder.title)
                     .lineLimit(1)
@@ -96,7 +97,7 @@ struct FolderRow: View {
             }
             Spacer(minLength: 0)
         }
-        .font(Theme.rowFont)
+        .font(Theme.folderFont)
         .padding(.horizontal, 10)
         .frame(height: Theme.tabRowHeight)
         .background {

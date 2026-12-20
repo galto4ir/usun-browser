@@ -4,6 +4,22 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Sidebar in SF Pro; picture-in-picture on desktop switch (2026-12-20)
+
+**Changed**
+- Interface text (the sidebar, command bar, menus' panels) uses SF Pro, the macOS system
+  font, as Arc does, instead of Inter. Tab rows are 14 pt regular and folder rows 14 pt
+  semibold, so folders stand out. Headings keep Sora.
+
+**Fixed**
+- Switching to another desktop (Space) now sends the playing video to
+  picture-in-picture. Before, the app stayed active and the window main, so nothing
+  happened. A window wholly covered by other windows counts as not seen too. Coming
+  back to the browser's desktop brings the video back.
+- The picture-in-picture window is put on every desktop again on each desktop switch,
+  so it is always on the desktop you're on. The smoke scenario `pip` checks this setting
+  is still there after the window was shown again.
+
 ### Picture-in-picture: follows you, opens top-right (2026-12-20)
 
 **Fixed**

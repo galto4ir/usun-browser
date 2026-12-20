@@ -603,7 +603,11 @@ final class SmokeRunner {
                         self.state.selectedID == video.id && video.tab?.title == "PIP-OFF" && !listed()
                     }) {
                         self.state.select(other.id)
-                        self.waitFor("the video to enter picture-in-picture a third time", { video.tab?.title == "PIP-ON" && listed() }) {
+                        // Still on every desktop after Chromium showed the window again.
+                        self.waitFor("the video to enter picture-in-picture a third time, on every desktop", {
+                            video.tab?.title == "PIP-ON" && listed()
+                                && pipWindow()?.collectionBehavior.contains(.canJoinAllSpaces) == true
+                        }) {
                             video.tab?.closePictureInPicture()  // the sidebar row's close button
                             self.waitFor("the close button to close it and pause", {
                                 video.tab?.title == "PIP-OFF-PAUSED" && !listed() && pipWindow() == nil

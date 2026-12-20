@@ -36,8 +36,10 @@ enum Theme {
     /// The traffic lights and the space after them, from the sidebar panel's edge.
     static let trafficLightsWidth: CGFloat = 64
     static let tabRowHeight: CGFloat = 34
-    /// Tab and folder rows: Inter 14.5 medium.
-    static let rowFont = Font.custom("Inter", size: 14.5).weight(.medium)
+    /// Tab rows: SF Pro (the system font, as in Arc) 14 regular.
+    static let rowFont = Font.system(size: 14, weight: .regular)
+    /// Folder rows: like tab rows, semibold, so folders stand out from tabs.
+    static let folderFont = Font.system(size: 14, weight: .semibold)
     /// The favorites grid's tiles.
     static let favoriteColumns = 4
     static let favoriteTileHeight: CGFloat = 48
@@ -58,9 +60,10 @@ enum Theme {
     static let nsBackground = NSColor(hex: 0x050816)
     static let nsBorder = NSColor(hex: 0x1C2547)
 
-    /// Interface text: Inter (bundled). 13 pt is the base size; labels use .medium.
+    /// Interface text: SF Pro, the system font (as in Arc). 13 pt is the base size; labels
+    /// use .medium. Inter stays bundled for the brand's own pages.
     static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Inter", size: size).weight(weight)
+        .system(size: size, weight: weight)
     }
 
     /// Headings: Sora (bundled).
