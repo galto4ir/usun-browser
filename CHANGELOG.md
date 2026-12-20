@@ -4,6 +4,19 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Picture-in-picture: follows you, opens top-right (2026-12-20)
+
+**Fixed**
+- The picture-in-picture window now shows on every desktop (Space) and over full-screen
+  apps, as in Chrome. Before, it stayed on the desktop the browser was on when you
+  switched desktops.
+
+**Changed**
+- The picture-in-picture window opens in the top-right corner of the screen you're on
+  (the one with the pointer), 16 pt from the edges and below the menu bar. After that it
+  stays wherever you drag it.
+- The smoke scenario `pip` checks both.
+
 ### Picture-in-picture: back to the right tab (2026-12-20)
 
 **Fixed**

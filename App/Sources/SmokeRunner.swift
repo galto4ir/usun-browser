@@ -577,11 +577,19 @@ final class SmokeRunner {
         let pipWindow = { NSApp.windows.first { !windowsBefore.contains(ObjectIdentifier($0)) && $0.isVisible } }
         let listed = { PictureInPictureTracker.shared.models.contains { $0 === video } }
         let other = state.newTab(url: secondPageURL)
-        waitFor("the video to enter picture-in-picture on leaving its tab", {
-            video.tab?.title == "PIP-ON" && video.isInPictureInPicture && listed() && pipWindow() != nil
+        waitFor("the video to enter picture-in-picture, on every desktop, on leaving its tab", {
+            video.tab?.title == "PIP-ON" && video.isInPictureInPicture && listed()
+                && pipWindow()?.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]) == true
         }) {
             guard let window = pipWindow() else { return self.fail("no picture-in-picture window") }
             guard window.styleMask.contains(.resizable) else { return self.fail("the picture-in-picture window can't be resized") }
+            guard PictureInPictureTracker.isPictureInPictureWindow(window) else {
+                return self.fail("the picture-in-picture window isn't recognised as one")
+            }
+            guard let screen = window.screen,
+                  window.frame.equalTo(PictureInPictureTracker.topRightFrame(size: window.frame.size, on: screen)) else {
+                return self.fail("the picture-in-picture window isn't in the top-right corner: \(NSStringFromRect(window.frame))")
+            }
             self.state.select(video.id)
             self.waitFor("the video to come back on returning to its tab", {
                 video.tab?.title == "PIP-OFF" && !video.isInPictureInPicture && !listed()

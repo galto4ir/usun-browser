@@ -48,6 +48,16 @@ above 0, have frames (readyState ≥ 2), measure at least 200×120 points, and n
   reports true. It is cleared when a new document starts loading, on a crash, and when
   the browser closes.
 
+## Window placement
+
+When a picture-in-picture window appears, Usun sets its `collectionBehavior` to
+`canJoinAllSpaces` and `fullScreenAuxiliary`, so it follows the user to every Space and
+shows over full-screen apps. It also puts the window, once, in the top-right corner of
+the visible area of the screen under the pointer, inset 16 pt. The window is recognised
+as Chromium's frameless widget window at floating level or above that isn't a browser
+window. Usun checks again at 0.1, 0.3 and 0.8 s, because the window can appear after
+the page reports picture-in-picture.
+
 ## Back to tab
 
 Chromium's "back to tab" button ends picture-in-picture without pausing the video. Its

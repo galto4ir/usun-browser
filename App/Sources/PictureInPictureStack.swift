@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UsunCore
 
@@ -10,10 +11,59 @@ final class PictureInPictureTracker: ObservableObject {
 
     func update(_ model: TabViewModel, inPictureInPicture: Bool) {
         let listed = models.contains { $0 === model }
+        if inPictureInPicture { arrangeWindows() }
         if inPictureInPicture, !listed {
             models.append(model)
         } else if !inPictureInPicture, listed {
             models.removeAll { $0 === model }
+        }
+        if models.isEmpty { placed.removeAll() }
+    }
+
+    /// Picture-in-picture windows already put in their corner: each is placed once when it
+    /// opens, then stays where the user drags it.
+    private var placed: Set<ObjectIdentifier> = []
+    static let cornerInset: CGFloat = 16
+
+    /// The screen the user works on: the one under the pointer.
+    static var currentScreen: NSScreen? {
+        let pointer = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) } ?? NSScreen.main
+    }
+
+    /// The top-right corner of `screen`'s visible area (below the menu bar), inset.
+    static func topRightFrame(size: NSSize, on screen: NSScreen) -> NSRect {
+        let area = screen.visibleFrame
+        return NSRect(x: area.maxX - size.width - cornerInset, y: area.maxY - size.height - cornerInset,
+                      width: size.width, height: size.height)
+    }
+
+    /// Chromium's picture-in-picture window: a frameless widget window floating above the
+    /// others (no other window of the app is both).
+    static func isPictureInPictureWindow(_ window: NSWindow) -> Bool {
+        window.isVisible && window.level >= .floating && !(window.windowController is BrowserWindowController)
+            && String(describing: type(of: window)).contains("Frameless")
+    }
+
+    /// The picture-in-picture window goes with the user: on every desktop (Space) and over
+    /// full-screen apps, as in Chrome (Chromium asks for that, but not for a CEF browser,
+    /// so it stayed on the browser's Space), and it opens in the top-right corner of the
+    /// screen the user works on. The window may appear a moment after the page reports it:
+    /// look again shortly.
+    private func arrangeWindows() {
+        for delay in [0.0, 0.1, 0.3, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                for window in NSApp.windows where Self.isPictureInPictureWindow(window) {
+                    var behavior = window.collectionBehavior
+                    behavior.remove(.moveToActiveSpace)
+                    behavior.formUnion([.canJoinAllSpaces, .fullScreenAuxiliary])
+                    if window.collectionBehavior != behavior { window.collectionBehavior = behavior }
+                    if self.placed.insert(ObjectIdentifier(window)).inserted, let screen = Self.currentScreen {
+                        window.setFrame(Self.topRightFrame(size: window.frame.size, on: screen), display: true)
+                    }
+                }
+            }
         }
     }
 }
