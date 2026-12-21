@@ -79,7 +79,7 @@ in its own window, like the command bar:
   browser window, covering its content area, following its frame (moves and resizes with
   it). It can become key.
 - Its SwiftUI content: a full-size dim layer (Deep Space at 55% with a light blur of the
-  window behind it via `NSVisualEffectView`), and the `WelcomeCard` centred.
+  window behind it, a SwiftUI `.ultraThinMaterial`), and the `WelcomeCard` centred.
 - While it is shown the browser window doesn't take clicks or keys (the panel covers it and
   is key). Esc does nothing at steps 1, 3 and 4 of the first-launch flow; at step 2 from
   File › Import, Esc is Cancel. Clicking the dim layer does nothing.
@@ -102,9 +102,9 @@ in its own window, like the command bar:
     subtitle, icon) so the grouping can be tested without AppKit.
 - **`ImportController`** (app): `run` reports `ImportProgressEvent(choiceID, stage)` instead
   of a line; the steps and their order don't change (Keychain keys, read all, save each,
-  write cookies each). A refused Keychain question marks that browser's items with a
-  problem "Logins were not imported: access to the Safe Storage key was refused." and goes
-  on with the rest.
+  write cookies each). A refused Keychain question keeps today's problem line ("Cookies
+  were not imported: Keychain access to “Arc Safe Storage” was not allowed.") and the rest
+  goes on.
 - **`ImportFlowModel`** (app, replaces `ImportSheetModel`): step (welcome, choose,
   customize, importing, done), mode (firstLaunch, menu), tiles and items with their chosen
   state, the chips (`ImportOptions`), the running list, per-item stage and problems, the
