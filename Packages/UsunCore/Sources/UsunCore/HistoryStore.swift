@@ -128,6 +128,35 @@ public final class HistoryStore {
         return BrowserStore.decode(rows, Self.entry)
     }
 
+    /// The profile's entries, most recently visited first, after `before` (the last entry
+    /// of the previous page; nil: from the newest).
+    public func entries(profileID: String, before: HistoryEntry?, limit: Int) throws -> [HistoryEntry] {
+        guard limit > 0 else { return [] }
+        var sql = "SELECT * FROM history WHERE profile_id = ?"
+        var arguments: [SQLValue] = [.text(profileID)]
+        if let before {
+            let time = before.lastVisit.timeIntervalSinceReferenceDate
+            sql += " AND (last_visit < ? OR (last_visit = ? AND id < ?))"
+            arguments += [.real(time), .real(time), .integer(before.id)]
+        }
+        sql += " ORDER BY last_visit DESC, id DESC LIMIT ?"
+        return BrowserStore.decode(try database.query(sql, arguments + [.integer(Int64(limit))]), Self.entry)
+    }
+
+    /// Forgets these entries of the profile (the History page's ✕ and Delete).
+    public func delete(profileID: String, ids: [Int64]) throws {
+        guard !ids.isEmpty else { return }
+        let marks = Array(repeating: "?", count: ids.count).joined(separator: ", ")
+        try database.query("DELETE FROM history WHERE profile_id = ? AND id IN (\(marks))",
+                           [.text(profileID)] + ids.map { .integer($0) })
+    }
+
+    /// Forgets the profile's pages last visited at or after `date` (Clear › Last Hour, Today).
+    public func delete(profileID: String, since date: Date) throws {
+        try database.query("DELETE FROM history WHERE profile_id = ? AND last_visit >= ?",
+                           [.text(profileID), .real(date.timeIntervalSinceReferenceDate)])
+    }
+
     /// Forgets the profile's whole history (History › Clear History…).
     public func clear(profileID: String) throws {
         try database.query("DELETE FROM history WHERE profile_id = ?", [.text(profileID)])

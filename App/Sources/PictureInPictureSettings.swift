@@ -1,12 +1,13 @@
+import Combine
 import Foundation
 import UsunCore
 
 /// App menu › Automatic Picture in Picture: whether a video playing in a tab the user
 /// leaves goes to the picture-in-picture window (AutoPictureInPicture). On by default.
-final class PictureInPictureSettings {
+final class PictureInPictureSettings: ObservableObject {
     static let shared = PictureInPictureSettings()
 
-    private(set) var isEnabled = true
+    @Published private(set) var isEnabled = true
     private var store: BrowserStore?
 
     func load(from store: BrowserStore) {

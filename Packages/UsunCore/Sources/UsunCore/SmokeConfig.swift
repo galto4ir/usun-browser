@@ -76,6 +76,10 @@ public struct SmokeConfig: Sendable, Equatable {
         /// held by the window, the one after only a still copy), a swipe to each, with
         /// pictures of the window along the way (USUN_SNAPSHOT_DIR) and the frames timed.
         case benchSwipe = "bench-swipe"
+        /// Benchmark of the Library and sidebar folders: 30 pinned tabs in 3 folders, the
+        /// Library over USUN_DOWNLOADS_DIR; times opening and closing the Library, scrolling
+        /// its Downloads list and toggling a folder. Logs "Usun bench:" lines.
+        case benchLibrary = "bench-library"
         /// Sleeping tabs: media.html (playing sound), tab-two.html, a pinned tab-two.html and
         /// one kept awake open in the background of smoke.html; 16 minutes later tab-two.html
         /// and the pinned one sleep (their pages close, their rows stay), media.html and the
@@ -85,6 +89,15 @@ public struct SmokeConfig: Sendable, Equatable {
         /// smoke.html; it shows in the Task Manager with its memory, End Process ends it
         /// (the tab shows as crashed) and the browser goes on: tab-two.html loads: pass.
         case taskManager = "task-manager"
+        /// History page: smoke.html, then tab-two.html in the background; ⌘Y opens a
+        /// chrome://history tab drawn by Usun with both pages (a second ⌘Y selects it
+        /// again), its search finds tab-two.html, ✕ forgets it, a row opens smoke.html in
+        /// the tab and Back returns to the History page; tab-two.html selected: pass.
+        case history
+        /// Settings: ⌘, is Settings… and ⇧⌘, Edit Profile…; ⌘, opens the Settings window, its
+        /// Advanced page opens chrome://version in a tab of the browser window, Esc closes
+        /// it; that tab closes and smoke.html is selected again: pass.
+        case settings
         /// Automatic picture-in-picture: pip.html plays a video with sound; leaving its
         /// tab sends the video to a resizable picture-in-picture window listed in the
         /// sidebar, coming back brings it back, the row's close button closes and pauses

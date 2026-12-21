@@ -116,6 +116,11 @@ final class WindowState: ObservableObject {
         initialSelection = nil
     }
 
+    /// A page's saved icon in this Profile (the History page).
+    func savedIcon(forURL url: String) -> NSImage? {
+        favicons?.pngData(forURL: url, profileID: profileRecord.id).flatMap(NSImage.init(data:))
+    }
+
     /// The start page's sites: this Profile's most visited, with their saved icons.
     func startPageSites(limit: Int = 8) -> [StartPageSite] {
         let sites = (try? history?.topSites(profileID: profileRecord.id, limit: limit)) ?? []
@@ -382,7 +387,7 @@ final class WindowState: ObservableObject {
     /// A click on a folder row opens or closes it; that is saved.
     func toggleFolder(_ id: String) {
         guard list.folder(id: id) != nil else { return }
-        list.toggleFolder(id: id)
+        Theme.animateFolderToggle { list.toggleFolder(id: id) }
         scheduleSave()
     }
 

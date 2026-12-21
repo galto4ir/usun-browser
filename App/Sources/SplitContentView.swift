@@ -11,19 +11,26 @@ final class PaneView: NSView {
     private let content = TabContentView()
     private let startModel = StartPageModel()
     private let start: NSHostingView<StartPageView>
+    let historyModel = HistoryPageModel()
+    private let history: NSHostingView<HistoryPageView>
     private let crash: NSHostingView<CrashedTabPanel>
     private let ring = RingView()
     private weak var model: TabViewModel?
+    /// The bound tab's address (nil without one).
+    var boundURL: String? { model?.record.url }
     private var sinks: [AnyCancellable] = []
 
-    init(tabID: String, startPage provider: StartPageProvider?) {
+    init(tabID: String, startPage provider: StartPageProvider?, history historyProvider: HistoryPageProvider?) {
         self.tabID = tabID
         startModel.provider = provider
+        historyModel.provider = historyProvider
         start = NSHostingView(rootView: StartPageView(model: startModel))
-        crash = NSHostingView(rootView: CrashedTabPanel {})
+        history = NSHostingView(rootView: HistoryPageView(model: historyModel))
+        crash = NSHostingView(rootView: CrashedTabPanel(isShown: false, onReload: {}))
         // The pane sizes them (their content would otherwise set a size of its own and push
         // them off the pane's edges).
         start.sizingOptions = []
+        history.sizingOptions = []
         crash.sizingOptions = []
         super.init(frame: .zero)
         wantsLayer = true
@@ -31,14 +38,24 @@ final class PaneView: NSView {
         layer?.masksToBounds = true
         layer?.backgroundColor = Theme.nsBackground.cgColor
         startModel.onOpen = { [weak self] url in self?.model?.tab?.loadURL(url) }
-        // Subview order: the page, then the start page, the crash panel and the ring above it.
-        for view in [content, start, crash, ring] as [NSView] {
+        historyModel.onOpen = { [weak self] url, newTab in
+            guard let model = self?.model else { return }
+            if newTab, let url = URL(string: url) {
+                model.onWantsNewTab?(model, url, false)
+            } else {
+                model.tab?.loadURL(url)
+            }
+        }
+        // Subview order: the page, then the start or History page, the crash panel and the
+        // ring above it.
+        for view in [content, start, history, crash, ring] as [NSView] {
             view.frame = bounds
             view.autoresizingMask = [.width, .height]
             addSubview(view)
         }
         crash.isHidden = true
         start.isHidden = true
+        history.isHidden = true
         ring.isHidden = true
     }
 
@@ -52,6 +69,7 @@ final class PaneView: NSView {
         sinks = []
         crash.isHidden = true
         start.isHidden = true
+        history.isHidden = true
         layOutTab()
         guard let model else { return }
         sinks.append(model.$devToolsRevision.dropFirst().sink { [weak self] _ in
@@ -60,7 +78,7 @@ final class PaneView: NSView {
         })
         sinks.append(model.$isCrashed.sink { [weak self] crashed in
             guard let self else { return }
-            if crashed { self.updateCrashPanel() }
+            self.updateCrashPanel(crashed: crashed)
             self.crash.isHidden = !crashed
         })
         sinks.append(model.$record.map { $0.url.isEmpty || $0.url == "about:blank" }.removeDuplicates()
@@ -69,11 +87,24 @@ final class PaneView: NSView {
                 if blank { self.startModel.refresh() }
                 self.start.isHidden = !blank
             })
+        sinks.append(model.$record.map { InternalPage(url: $0.url) == .history }.removeDuplicates()
+            .sink { [weak self] shown in
+                guard let self else { return }
+                if shown { self.historyModel.reload() }
+                self.history.isHidden = !shown
+
+            })
     }
 
     /// The crash screen's Reload, and its Report link when the page really crashed (read
     /// after the crash: `lastCrash` is set before `isCrashed` publishes).
-    private func updateCrashPanel() {
+    /// Built only while the page has crashed: the panel's planet drifts forever, and a hidden
+    /// hosting view still runs its animation (every pane redrew it each frame).
+    private func updateCrashPanel(crashed: Bool) {
+        guard crashed else {
+            if crash.rootView.isShown { crash.rootView = CrashedTabPanel(isShown: false, onReload: {}) }
+            return
+        }
         let report = model?.lastCrash
         crash.rootView = CrashedTabPanel(
             onReload: { [weak self] in self?.model?.tab?.reload() },
@@ -103,6 +134,16 @@ final class PaneView: NSView {
         guard !start.isHidden, let window else { return false }
         window.makeFirstResponder(start)
         startModel.focus(nudge: nudge)
+        return true
+    }
+
+    /// Puts the keyboard in the page Usun draws over the tab (the start page's or the
+    /// History page's search); false when it shows a web page.
+    func focusOverlay() -> Bool {
+        if focusStartPage() { return true }
+        guard !history.isHidden, let window else { return false }
+        window.makeFirstResponder(history)
+        historyModel.focus()
         return true
     }
 
@@ -155,6 +196,8 @@ final class SplitContentView: NSView {
     var onResize: ((SplitLayout) -> Void)?
     /// Blank tabs' start pages get their sites and search from here.
     weak var startPage: StartPageProvider?
+    /// History pages (chrome://history tabs) read and change the history here.
+    weak var historyProvider: HistoryPageProvider?
 
     /// The shown layout (a property named `layout` would clash with NSView's `layout()`).
     private(set) var splitLayout: SplitLayout?
@@ -166,6 +209,22 @@ final class SplitContentView: NSView {
     /// ⌘L on a blank tab: its start page's search field takes the keyboard (false: not blank).
     func focusStartPage(_ tabID: String, nudge: Bool = false) -> Bool {
         (panes[tabID] as? PaneView)?.focusStartPage(nudge: nudge) ?? false
+    }
+
+    /// The keyboard to the start or History page over the tab, if it shows one.
+    func focusOverlay(_ tabID: String) -> Bool {
+        (panes[tabID] as? PaneView)?.focusOverlay() ?? false
+    }
+
+    /// Every shown History page reads the history again (it was cleared).
+    func reloadHistoryPages() {
+        for case let pane as PaneView in panes.values { pane.historyModel.reload() }
+    }
+
+    /// The History page shown over the tab (smoke tests), or nil.
+    func historyPage(_ tabID: String) -> HistoryPageModel? {
+        guard let pane = panes[tabID] as? PaneView, InternalPage(url: pane.boundURL ?? "") == .history else { return nil }
+        return pane.historyModel
     }
 
     /// Where the panes and dividers are; nil with nothing shown.
@@ -195,7 +254,7 @@ final class SplitContentView: NSView {
             if panes[id] == nil {
                 let view: NSView = id == SplitLayout.placeholderID
                     ? NSHostingView(rootView: PlaceholderPane())
-                    : PaneView(tabID: id, startPage: startPage)
+                    : PaneView(tabID: id, startPage: startPage, history: historyProvider)
                 if id == SplitLayout.placeholderID {
                     view.wantsLayer = true
                     view.layer?.cornerRadius = 8

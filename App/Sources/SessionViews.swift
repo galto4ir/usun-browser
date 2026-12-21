@@ -29,6 +29,7 @@ struct SessionSidebar: View {
     let onCreateProfile: () -> Void
     var onDeleteEditedProfile: () -> Void = {}
     @ObservedObject var library: LibraryModel
+    @ObservedObject private var widthSetting = SidebarWidthSetting.shared
     /// The sidebar is hidden (and may slide out over the page): it draws the theme colour
     /// itself, opaque. Set by the window controller; SwiftUI misses the change otherwise,
     /// the sidebar being off-screen when it happens.
@@ -108,22 +109,26 @@ struct SessionSidebar: View {
                 onLibraryHover: { library.hoverButton($0) }
             )
         }
-        // Hidden under "Create a Profile" (tabs and footer alike): the panel fills the
-        // sidebar, as in Arc. They stay built underneath.
-        .opacity(creator.isOpen || library.isOpen ? 0 : 1)
+        // Hidden under "Create a Profile" or the Library (tabs and footer alike): the panel
+        // fills the sidebar, as in Arc. They stay built underneath. Only their opacity
+        // animates: an animation over the whole sidebar also animated every row of every held
+        // Profile to the Library's width, laying them all out each frame (bench-library).
+        // Under the Library the tabs keep the sidebar's own width: laying out every held
+        // Profile's rows at the Library's width (and back) cost the opening's first frames.
+        .frame(width: library.isOpen ? max(0, widthSetting.width - 2 * Theme.contentInset) : nil, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Theme.spring) { $0.opacity(creator.isOpen || library.isOpen ? 0 : 1) }
         .allowsHitTesting(!creator.isOpen && !library.isOpen)
         .overlay {
-            if creator.isOpen {
-                CreateProfilePanel(creator: creator, onCreate: onCreateProfile, onDelete: onDeleteEditedProfile)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            } else if library.isOpen {
-                // The Library fills the sidebar too (as in Arc); the tabs stay built underneath.
-                LibraryPanel(model: library)
-                    .transition(.opacity.combined(with: .move(edge: .leading)))
+            ZStack {
+                if creator.isOpen {
+                    CreateProfilePanel(creator: creator, onCreate: onCreateProfile, onDelete: onDeleteEditedProfile)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+                // The Library is drawn above, in its own view (LibraryLayer).
             }
+            .animation(Theme.spring, value: creator.isOpen)
         }
-        .animation(Theme.spring, value: creator.isOpen)
-        .animation(Theme.spring, value: library.isOpen)
         .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
     }
 
@@ -444,5 +449,27 @@ extension View {
                 key: SwipeExclusionKey.self, value: [proxy.frame(in: .named(sidebarCoordinateSpace))]
             )
         })
+    }
+}
+
+/// The Library over the sidebar's tabs (as in Arc), in its own hosting view: its changes
+/// (opening, thumbnails arriving, download progress) update only this small view, not the
+/// sidebar holding every Profile's tabs, whose every update SwiftUI follows by rebuilding
+/// the keyboard loop of all its rows (bench-library).
+struct LibraryLayer: View {
+    @ObservedObject var slide: ProfileSlide
+    @ObservedObject var library: LibraryModel
+
+    var body: some View {
+        ZStack {
+            if library.isOpen {
+                LibraryPanel(model: library)
+                    .transition(.opacity.combined(with: .move(edge: .leading)))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.themePalette, slide.blendedPalette)
+        .animation(Theme.spring, value: library.isOpen)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
     }
 }

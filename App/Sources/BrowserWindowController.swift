@@ -47,6 +47,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     var onSaveProfile: ((_ id: String, _ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void)?
     private var widthSink: AnyCancellable?
     private var librarySink: AnyCancellable?
+    private var libraryLayerSink: AnyCancellable?
+    /// The Library's own view over the sidebar (LibraryLayer); hidden while it's closed.
+    private var libraryLayer: NSView?
     /// The width when a drag at the sidebar's edge began.
     private var widthAtDragStart: CGFloat?
     private let sidebarHover = HoverTracker()
@@ -128,6 +131,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         setUpSidebarResizing()
         splitContent.startPage = self
+        splitContent.historyProvider = self
         emptyModel.provider = self
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
@@ -223,6 +227,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         sidebar.wantsLayer = true
         sidebar.layer?.masksToBounds = true
         sidebarHost = sidebar
+        let libraryLayer = NSHostingView(rootView: LibraryLayer(slide: slide, library: library))
+        libraryLayer.sizingOptions = []
+        libraryLayer.safeAreaRegions = []
+        libraryLayer.isHidden = !library.isOpen
+        self.libraryLayer = libraryLayer
         sidebarHover.onExit = { [weak self] in self?.hideSidebarOverPage() }
         sidebar.addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
@@ -242,7 +251,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         // Sidebar slides are Core Animation moves of these layers.
         root.wantsLayer = true
         webContainer.wantsLayer = true
-        for view in [background, webContainer, sidebar, resizeHandle, revealEdge] {
+        for view in [background, webContainer, sidebar, libraryLayer, resizeHandle, revealEdge] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
@@ -288,6 +297,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             sidebar.topAnchor.constraint(equalTo: root.topAnchor),
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             width,
+
+            // The Library covers the sidebar's panel: below its top row, inside its insets.
+            libraryLayer.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: inset),
+            libraryLayer.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -inset),
+            libraryLayer.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: Theme.titlebarRowHeight),
+            libraryLayer.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -inset),
 
             // The sidebar's right edge, over the gap before the page card.
             resizeHandle.centerXAnchor.constraint(equalTo: sidebar.trailingAnchor),
@@ -491,6 +506,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
                 guard let self else { return }
                 self.applySidebarWidth(self.shownSidebarWidth)
             }
+        // Shown as it opens; hidden once its closing slide has ended (it would take clicks).
+        libraryLayerSink = library.$isOpen.removeDuplicates().sink { [weak self] open in
+            guard let self else { return }
+            if open {
+                self.libraryLayer?.isHidden = false
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                    guard let self, !self.library.isOpen else { return }
+                    self.libraryLayer?.isHidden = true
+                }
+            }
+        }
         librarySink = library.$isOpen.removeDuplicates().dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -499,18 +526,43 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
     }
 
+    /// The Library opening or closing: the sidebar takes its new width at once and the page
+    /// slides to its new edge, above the sidebar meanwhile, as a Core Animation move of its
+    /// layer (on the GPU). Chromium resizes the page once (at the end when it narrows, at
+    /// once when it widens), not every frame: animating the constraints resized the page and
+    /// laid out the whole Library each frame (80 ms frames, bench-library).
     private func applySidebarWidth(_ width: CGFloat, animated: Bool) {
-        guard animated, let root = window?.contentView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard animated, state.sidebarVisible, let root = window?.contentView,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         else { return applySidebarWidth(width) }
         root.layoutSubtreeIfNeeded()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.28
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            context.allowsImplicitAnimation = true
-            applySidebarWidth(width)
-            root.layoutSubtreeIfNeeded()
+        let pageFrom = Self.shownX(of: webContainer)
+        let pageWidth = webContainer.frame.width
+        let narrowing = width > (sidebarWidth?.constant ?? width)
+        sidebarAnimation += 1
+        let animation = sidebarAnimation
+        sidebarWidth?.constant = width
+        webLeading?.constant = width
+        if narrowing {
+            // Until the slide ends the page keeps its width, its right part past the edge.
+            webTrailing?.isActive = false
+            webSlideWidth?.constant = pageWidth
+            webSlideWidth?.isActive = true
+        }
+        root.layoutSubtreeIfNeeded()
+        webContainer.layer?.zPosition = 1
+        let duration = Self.libraryWidthDuration
+        Self.slide(webContainer, from: pageFrom, duration: duration)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, animation == self.sidebarAnimation else { return }
+            self.webContainer.layer?.zPosition = 0
+            guard self.state.sidebarVisible else { return }
+            self.webSlideWidth?.isActive = false
+            self.webTrailing?.isActive = true
         }
     }
+
+    static let libraryWidthDuration: CFTimeInterval = 0.28
 
     private func applySidebarWidth(_ width: CGFloat) {
         // Hidden or slid out over the page: the drag handle is hidden, so only a change
@@ -524,6 +576,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     private func setSidebar(visible: Bool) {
+        // The Library lives in the sidebar: hiding the sidebar closes it.
+        if !visible, library.isOpen { library.close() }
         sidebarRevealedOverPage = false
         revealEdge.isHidden = visible
         resizeHandle.isHidden = !visible
@@ -897,7 +951,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case CommandBarCommandID.toggleSidebar:
             state.sidebarVisible.toggle()
         case CommandBarCommandID.copyURL:
-            guard let url = state.selected?.url else { return }
+            guard let shown = state.selected?.url else { return }
+            let url = InternalPage(url: shown)?.url ?? shown
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(url, forType: .string)
         case CommandBarCommandID.archiveTab:
@@ -925,8 +980,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func focusPageSoon() {
         DispatchQueue.main.async { [weak self] in
             guard let self, let selected = self.state.selected else { return }
-            // A blank tab's keyboard goes to its start page's search field, not the empty page.
-            if self.splitContent.focusStartPage(selected.id) { return }
+            // A blank tab's keyboard goes to its start page's search field, not the empty
+            // page; a History tab's to its search.
+            if self.splitContent.focusOverlay(selected.id) { return }
             selected.tab?.focusPage()
         }
     }
@@ -1033,6 +1089,22 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         confirmClearHistory()
     }
 
+    /// The History page over a tab (smoke tests).
+    func historyPage(for tabID: String) -> HistoryPageModel? { splitContent.historyPage(tabID) }
+
+    /// History › Show Full History (⌘Y): this Profile's History tab, opened if needed.
+    @objc func usunShowHistory(_ sender: Any?) {
+        guard !isShowingCard else { return }
+        if let open = state.list.all.first(where: { InternalPage(url: $0.url) == .history }) {
+            state.select(open.id)
+        } else if let url = URL(string: InternalPage.history.url) {
+            state.newTab(url: url)
+        }
+        // Once its pane shows the page: the keyboard to its search.
+        guard let id = state.selectedID else { return }
+        DispatchQueue.main.async { [weak self] in _ = self?.splitContent.focusOverlay(id) }
+    }
+
     func confirmClearHistory() {
         guard let window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
@@ -1044,8 +1116,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         clear.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         let state = self.state
-        alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn { state.clearHistory() }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            state.clearHistory()
+            self?.splitContent.reloadHistoryPages()
         }
     }
 
@@ -1289,6 +1363,37 @@ final class HoverTracker: NSObject {
 }
 
 // MARK: Start page
+
+extension BrowserWindowController: HistoryPageProvider {
+    func historyEntries(before: HistoryEntry?, limit: Int) -> [HistoryEntry] {
+        (try? state.history?.entries(profileID: state.profileRecord.id, before: before, limit: limit)) ?? []
+    }
+
+    func historySearch(_ query: String, limit: Int) -> [HistoryEntry] {
+        (try? state.history?.search(profileID: state.profileRecord.id, query: query, limit: limit)) ?? []
+    }
+
+    func historyIcon(forURL url: String) -> NSImage? {
+        state.savedIcon(forURL: url)
+    }
+
+    func deleteHistory(ids: [Int64]) {
+        do {
+            try state.history?.delete(profileID: state.profileRecord.id, ids: ids)
+        } catch {
+            NSLog("Usun: could not delete history: %@", "\(error)")
+        }
+    }
+
+    func clearHistory(since date: Date?) {
+        guard let date else { return confirmClearHistory() }
+        do {
+            try state.history?.delete(profileID: state.profileRecord.id, since: date)
+        } catch {
+            NSLog("Usun: could not clear history: %@", "\(error)")
+        }
+    }
+}
 
 extension BrowserWindowController: StartPageProvider {
     func startPageSites() -> [StartPageSite] { state.startPageSites() }

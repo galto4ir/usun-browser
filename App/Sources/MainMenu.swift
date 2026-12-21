@@ -2,7 +2,7 @@ import AppKit
 import UsunCore
 
 /// The menu bar. Shortcuts follow Usun Terminal where they overlap (⌘T, ⌘W, ⌘1–9,
-/// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌘⇧N, ⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
+/// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌘⇧N, ⇧⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
 /// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T, ⌥⌘I, ⌥⌘U, ⌘⇧D, ⇧⌘B).
 enum MainMenu {
     static func make() -> NSMenu {
@@ -11,26 +11,8 @@ enum MainMenu {
         let app = submenu(in: main, title: "Usun Browser")
         app.addItem(item("About Usun Browser", #selector(AppDelegate.showAbout(_:)), ""))
         app.addItem(.separator())
-        let search = NSMenu(title: "Search Engine")
-        for (index, engine) in SearchEngine.allCases.enumerated() {
-            let choice = item(engine.displayName, #selector(AppDelegate.usunChooseSearchEngine(_:)), "")
-            choice.tag = index
-            search.addItem(choice)
-        }
-        let searchItem = NSMenuItem(title: "Search Engine", action: nil, keyEquivalent: "")
-        searchItem.submenu = search
-        app.addItem(searchItem)
-        app.addItem(item("Block Ads and Trackers", #selector(AppDelegate.usunToggleContentBlocking(_:)), ""))
-        app.addItem(item("Automatic Picture in Picture", #selector(AppDelegate.usunToggleAutoPictureInPicture(_:)), ""))
-        let sleep = NSMenu(title: "Sleep Tabs After")
-        for (index, interval) in TabSleeper.intervalChoices.enumerated() {
-            let choice = item(TabSleeper.title(of: interval), #selector(AppDelegate.usunChooseTabSleep(_:)), "")
-            choice.tag = index
-            sleep.addItem(choice)
-        }
-        let sleepItem = NSMenuItem(title: "Sleep Tabs After", action: nil, keyEquivalent: "")
-        sleepItem.submenu = sleep
-        app.addItem(sleepItem)
+        // Search engine, ad blocking, sleeping tabs, picture in picture, DevTools…
+        app.addItem(item("Settings…", #selector(AppDelegate.usunShowSettings(_:)), ","))
         app.addItem(.separator())
         app.addItem(item("Hide Usun Browser", #selector(NSApplication.hide(_:)), "h"))
         app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
@@ -97,6 +79,8 @@ enum MainMenu {
         view.addItem(developerItem)
 
         let history = submenu(in: main, title: "History")
+        history.addItem(item("Show Full History", #selector(BrowserWindowController.usunShowHistory(_:)), "y"))
+        history.addItem(.separator())
         history.addItem(item("Clear History…", #selector(BrowserWindowController.usunClearHistory(_:)), ""))
 
         let bookmarks = submenu(in: main, title: "Bookmarks")
@@ -117,7 +101,7 @@ enum MainMenu {
 
         let profile = submenu(in: main, title: "Profile")
         profile.addItem(item("New Profile…", #selector(AppDelegate.usunNewProfile(_:)), "n", [.command, .shift]))
-        profile.addItem(item("Edit Profile…", #selector(AppDelegate.usunEditProfile(_:)), ","))
+        profile.addItem(item("Edit Profile…", #selector(AppDelegate.usunEditProfile(_:)), ",", [.command, .shift]))
         profile.addItem(item("Delete Profile…", #selector(AppDelegate.usunDeleteProfile(_:)), ""))
         profile.addItem(.separator())
         profile.addItem(item("Next Profile", #selector(BrowserWindowController.usunNextProfile(_:)),

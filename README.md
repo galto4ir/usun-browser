@@ -73,7 +73,7 @@ with `security find-identity -v -p codesigning`.
 | | Action | Keys |
 |---|---|---|
 | **Profiles** | New profile | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>N</kbd> |
-| | Edit current profile | <kbd>⌘</kbd><kbd>,</kbd> |
+| | Edit current profile | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>,</kbd> · Settings › Profiles |
 | | Switch profile | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> · <kbd>⌥</kbd><kbd>⌘</kbd><kbd>↑</kbd>/<kbd>↓</kbd> · two-finger swipe on the sidebar · click an icon |
 | **Tabs** | New tab (command bar) | <kbd>⌘</kbd><kbd>T</kbd> |
 | | Close tab | <kbd>⌘</kbd><kbd>W</kbd> · middle-click · × on hover |
@@ -91,13 +91,15 @@ with `security find-identity -v -p codesigning`.
 | | Inspect (DevTools, toggles) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>I</kbd> · right-click › Inspect |
 | | DevTools: docked ↔ separate window | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>D</kbd> · View › Developer › Dock to Right / Bottom / Left · DevTools' own ⋮ › Dock side |
 | | View source (new tab) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>U</kbd> |
+| **History** | Show full history (`chrome://history`) | <kbd>⌘</kbd><kbd>Y</kbd> · History › Show Full History |
 | **Split view** | Split right / down | <kbd>⌘</kbd><kbd>D</kbd> / <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> · drag a sidebar tab onto a pane's edge |
 | | Focus previous / next pane | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>←</kbd> / <kbd>→</kbd> · click a pane |
 | | Resize · equalize | Drag a divider · double-click it |
 | | Separate tabs | View › Separate Tabs · right-click the split |
 | **Command bar** | Choose · open · close | <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>Return</kbd> · <kbd>Esc</kbd> |
 | **Import** | Import from another browser | File › Import from Another Browser… |
-| **Windows** | New window | <kbd>⌘</kbd><kbd>N</kbd> |
+| **Windows** | Settings | <kbd>⌘</kbd><kbd>,</kbd> |
+| | New window | <kbd>⌘</kbd><kbd>N</kbd> |
 | | Close window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>W</kbd> |
 | | Show / hide sidebar | <kbd>⌘</kbd><kbd>S</kbd> |
 
@@ -117,6 +119,20 @@ imported, only counted. The importer reads copies of the other browser's files a
 changes them, and nothing leaves your Mac. macOS asks once per browser for its "Safe Storage"
 Keychain key, which decrypts the cookies. Quit the browser you are importing first. An import
 always creates new Profiles. Firefox and open tabs from Chrome-family browsers come later.
+
+## Built-in pages
+
+Usun runs Chromium in CEF's lightweight mode, which has Chromium's diagnostic pages
+(`chrome://version`, `chrome://gpu`, `chrome://net-internals`, `chrome://chrome-urls`,
+`chrome://crash`) but not Chrome's own screens. `chrome://history` (⌘Y) is Usun's own
+History page: this Profile's pages by day, newest first, with search, ✕ to forget one, and
+Clear for the last hour, today or all time. Click a page to open it there, ⌘-click to open it
+in a new tab. It is a real tab, so Back and Forward work and it comes back after a restart.
+Usun's own settings are in **Settings** (⌘,), not in a page. General has the search engine,
+the downloads folder and import. Privacy has ad and tracker blocking, the sites allowed to
+show ads, and history. Performance has sleeping tabs, the Task Manager and automatic picture
+in picture. Profiles lists every Profile with Edit… and New Profile…. Advanced has where
+DevTools open, the built-in pages above, and the crash log.
 
 ## Crashes
 
@@ -161,7 +177,7 @@ Usun Browser.app (Swift)
   cookies never cross profiles.
 - History (kept for a year), bookmarks and archived tabs are stored per Profile in
   `app.sqlite` and searched with SQLite full-text search; History › Clear History… forgets a
-  profile's history. The search engine (Google, DuckDuckGo or Brave Search) is in the app menu.
+  profile's history. The search engine (Google, DuckDuckGo or Brave Search) is in Settings › General.
 - Ads and trackers are blocked by default, with no lists downloaded behind your back: about
   94,000 hosts from [EasyList and EasyPrivacy](https://easylist.to) ship inside the app
   with their request-type, third-party and exception rules (CC BY-SA 3.0, plus a small MIT

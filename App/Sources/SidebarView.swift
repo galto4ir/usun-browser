@@ -454,7 +454,7 @@ struct TabRowView: View {
         .onHover { hovering = $0 }
         .onTapGesture(perform: onSelect)
         .simultaneousGesture(TapGesture(count: 2).onEnded(onStartRename))
-        .overlay(MiddleClickCatcher(action: onClose))
+        .closesOnMiddleClick(onClose)
         .contextMenu {
             Button("Add to Favorites", action: menu.onAddToFavorites)
             SwiftUI.Menu("Move to Folder") {
@@ -500,6 +500,8 @@ struct TabIcon: View {
                 ProgressView().controlSize(.small).scaleEffect(0.6)
             } else if model.isCrashed {
                 Image(systemName: "exclamationmark.triangle")
+            } else if InternalPage(url: model.record.url) == .history {
+                Image(systemName: "clock.arrow.circlepath")
             } else if let favicon = model.favicon {
                 Image(nsImage: favicon).resizable().interpolation(.high)
             } else {
@@ -819,31 +821,55 @@ extension View {
     }
 }
 
-/// Middle-click on a row closes the tab. SwiftUI has no middle-click gesture, so this
-/// view takes part in hit-testing only for "other mouse" events and lets clicks through.
-struct MiddleClickCatcher: NSViewRepresentable {
-    let action: () -> Void
+/// Middle-click on a row closes the tab under the pointer. SwiftUI has no middle-click
+/// gesture: one event monitor serves every row, and a row under the pointer leaves its
+/// action here. (An AppKit view per row did it before, but SwiftUI rebuilds its keyboard
+/// loop from every AppKit view it hosts on each frame of an animation: a folder opening
+/// over several Profiles' rows ran at half speed, bench-library.)
+@MainActor
+final class MiddleClick {
+    static let shared = MiddleClick()
 
-    func makeNSView(context: Context) -> CatcherView { CatcherView() }
+    private var target: (id: UUID, action: () -> Void)?
+    private var monitor: Any?
 
-    func updateNSView(_ view: CatcherView, context: Context) {
-        view.action = action
+    /// The row `id` is under the pointer (or no longer is).
+    func hover(_ inside: Bool, id: UUID, action: @escaping () -> Void) {
+        if inside {
+            target = (id, action)
+            startMonitoring()
+        } else if target?.id == id {
+            target = nil
+        }
     }
 
-    final class CatcherView: NSView {
-        var action: (() -> Void)?
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            switch NSApp.currentEvent?.type {
-            case .otherMouseDown, .otherMouseUp: return super.hitTest(point)
-            default: return nil
+    private func startMonitoring() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp]) { [weak self] event in
+            guard event.buttonNumber == 2, let self, let target = self.target else { return event }
+            if event.type == .otherMouseUp {
+                self.target = nil  // the row goes; the one sliding under the pointer hovers anew
+                target.action()
             }
+            return nil
         }
+    }
+}
 
-        override func otherMouseDown(with event: NSEvent) {}
+extension View {
+    /// Middle-click on this view (a tab's row) runs `action` (closes the tab).
+    func closesOnMiddleClick(_ action: @escaping () -> Void) -> some View {
+        modifier(MiddleClickModifier(action: action))
+    }
+}
 
-        override func otherMouseUp(with event: NSEvent) {
-            if event.buttonNumber == 2 { action?() }
-        }
+private struct MiddleClickModifier: ViewModifier {
+    let action: () -> Void
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { MiddleClick.shared.hover($0, id: id, action: action) }
+            .onDisappear { MiddleClick.shared.hover(false, id: id, action: action) }
     }
 }

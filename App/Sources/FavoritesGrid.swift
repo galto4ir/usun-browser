@@ -62,7 +62,7 @@ struct FavoritesGrid: View {
                             Button("Unload Tab") { actions.onClose(record.id) }
                         }
                         // Middle-click unloads it too (WindowState.closeTab keeps favorites).
-                        .overlay(MiddleClickCatcher { actions.onClose(record.id) })
+                        .closesOnMiddleClick { actions.onClose(record.id) }
                         // Dragged out of the grid onto Pinned or Today, it leaves Favorites.
                         .onDrag { NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString) }
                         .onDrop(of: [.text], delegate: actions.dropDelegate(record.id))

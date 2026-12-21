@@ -132,6 +132,7 @@ public struct TabRecord: Equatable, Sendable, Identifiable {
         if let customTitle, !customTitle.isEmpty { return customTitle }
         if !title.isEmpty { return title }
         if url.isEmpty || url == "about:blank" { return "New Tab" }
+        if let page = InternalPage(url: url) { return page.title }
         return url
     }
 }

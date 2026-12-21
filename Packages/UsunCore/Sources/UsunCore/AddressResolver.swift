@@ -2,7 +2,7 @@ import Foundation
 
 /// Turns what the user typed in the command bar into a URL to load. In order:
 /// - `view-source:` + an address → the source of that address (web and file pages only);
-/// - a known scheme typed in full (http, https, file, about, data, mailto) → as is;
+/// - a known scheme typed in full (http, https, file, about, data, mailto, chrome) → as is;
 /// - `/an/absolute/path` → a file URL;
 /// - `[IPv6]`, localhost, IPv4 or `name:port` → http://;
 /// - `host.tld` with a real top-level domain (`TopLevelDomains`) → https://; spaces after
@@ -13,7 +13,7 @@ import Foundation
 public struct AddressResolver: Sendable {
     public var searchEngine: SearchEngine
 
-    private static let schemes: Set<String> = ["http", "https", "file", "about", "data", "mailto"]
+    private static let schemes: Set<String> = ["http", "https", "file", "about", "data", "mailto", "chrome"]
     private static let viewSourcePrefix = "view-source:"
 
     public init(searchEngine: SearchEngine = .default) {
@@ -88,6 +88,8 @@ public struct AddressResolver: Sendable {
         switch scheme {
         case "http", "https": return (url.host ?? "").isEmpty ? nil : url
         case "mailto": return input.contains("@") ? url : nil
+        // chrome://version, chrome://history (Usun's own page): needs a page name.
+        case "chrome": return (url.host ?? "").isEmpty ? nil : url
         default: return url
         }
     }

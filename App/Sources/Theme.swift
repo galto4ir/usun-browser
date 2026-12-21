@@ -50,6 +50,18 @@ enum Theme {
     /// The one spring for sidebar motion: profile slides, the selection pill, tab rows,
     /// profile icons.
     static let spring = Animation.spring(response: 0.35, dampingFraction: 0.85)
+    /// A folder opening or closing: short, so the sidebar's rows are laid out for few
+    /// frames (each one costs SwiftUI a pass over every row: the spring's long settling
+    /// made the toggle feel slow, bench-library).
+    static let folderToggle = Animation.easeOut(duration: 0.16)
+
+    /// Runs `change` (a folder opening or closing) with its own quick animation: the
+    /// sidebar's spring for moved rows stays out of it.
+    static func animateFolderToggle(_ change: () -> Void) {
+        var transaction = Transaction(animation: reduceMotion ? crossFade : folderToggle)
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
+    }
     /// What replaces motion when the user asked macOS to reduce it.
     static let crossFade = Animation.easeInOut(duration: 0.2)
 

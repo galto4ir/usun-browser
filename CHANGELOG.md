@@ -4,6 +4,60 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### 2026-12-21 (Settings)
+
+**Added**
+- A Settings window (Usun Browser › Settings…, ⌘,) in the brand's deep-space look. It
+  has a column of sections:
+  - **General**: search engine, where downloads are saved (Show in Finder), and Import….
+  - **Privacy**: block ads and trackers, with every site allowed to show ads listed and a
+    Block Again button for each. Also Show History and Clear History….
+  - **Performance**: sleep tabs after, the Task Manager, and automatic picture in picture.
+  - **Profiles**: every Profile with its icon and Edit…, plus New Profile….
+  - **Advanced**: where DevTools open, the built-in `chrome://` pages
+    (history, version, gpu, net-internals, chrome-urls) with Open buttons, and the crash log.
+
+**Changed**
+- Edit Profile… moved from ⌘, to ⇧⌘,. ⌘, is Settings, as in every Mac app.
+- The app menu's Search Engine, Block Ads and Trackers, Automatic Picture in Picture and
+  Sleep Tabs After items moved into Settings.
+
+### 2026-12-21 (Faster Library and folders)
+
+**Changed**
+- Opening and closing a folder in the sidebar is quick (a short ease instead of the
+  long spring) and keeps 120 frames a second. With one Profile, every frame took
+  about 8 ms in `scripts/bench.sh` (it took up to 30 ms before).
+- Opening and closing the Library is smoother. The page slides on the GPU and resizes
+  once instead of on every frame. The Library is drawn in its own view, so the tabs
+  under it no longer lay themselves out again at its width. Its worst frame went from
+  83 to 50 ms (open) and from 75 to 34 ms (close). Frames over 25 ms went from 47 to 14.
+- Middle-click to close a tab works through one event monitor instead of an AppKit
+  view in every row. SwiftUI rebuilt its keyboard loop over all those views on every
+  animation frame, which made each extra Profile slow the sidebar down.
+- A pane's crash screen is built only while its page has crashed. Before, every pane
+  kept its hidden planet animating.
+
+**Fixed**
+- The split-view smoke test no longer finishes while the tab it just closed is still
+  selected. It failed most runs.
+
+**Developer**
+- `BENCH_ONLY=library scripts/bench.sh` times folder toggles and Library
+  open/close/scroll against 155 generated downloads. `USUN_BENCH_PROFILES=n` adds n held
+  Profiles, and `USUN_BENCH_FRAMES=1` logs every frame's length.
+
+### 2026-12-21 (History)
+
+**Added**
+- History page (⌘Y, History › Show Full History, or type `chrome://history`): this
+  Profile's pages grouped by day (Today, Yesterday, then dates), newest first, loading more
+  as you scroll. It has search, ✕ on hover to forget a page, Clear (Last Hour, Today, All
+  Time…), a right-click menu, and click to open (⌘-click for a new tab). It is a real tab
+  with a clock icon, so Back, Forward and restore work. A second ⌘Y selects the open one.
+- The address bar opens `chrome://` pages (`chrome://version`, `chrome://gpu`, …) instead
+  of searching for them.
+
 ### First-launch welcome and import (2026-12-21)
 
 **Added**

@@ -1,13 +1,14 @@
 import AppKit
+import Combine
 import UsunCore
 
 /// Where DevTools open: one choice for the whole app (every profile and window), kept in
 /// the settings table (`devTools.*` keys). How big docked DevTools are is DevTools' own
 /// setting (its splitter), kept with its other settings in the profile.
-final class DevToolsSettings {
+final class DevToolsSettings: ObservableObject {
     static let shared = DevToolsSettings()
 
-    private(set) var layout = DevToolsLayout()
+    @Published private(set) var layout = DevToolsLayout()
     private var store: BrowserStore?
 
     /// Reads the saved layout (once the store is open).

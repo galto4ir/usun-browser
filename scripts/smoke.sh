@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|pip
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -50,6 +50,8 @@
 #             (layout, focus, both panes loaded); closing the focused pane ends it
 #   download  download.html downloads a file twice: both are saved in the downloads folder
 #             without a dialog (the second as "name (1).txt") and the Library lists them
+#   settings  ⌘, is Settings… and ⇧⌘, Edit Profile…; the Settings window opens, its Advanced
+#             page opens chrome://version in the browser window, and Esc closes it
 #   fedcm    a page on http://localhost asks a local identity provider (scripts/fedcm-idp.py)
 #             for a FedCM sign-in: the request is refused and the app does not crash (Chrome's
 #             FedCM account dialog needs a Chrome window, which a CEF tab doesn't have)
@@ -296,6 +298,12 @@ if want codecs; then
 fi
 if want task-manager; then
   run_app task-manager smoke.html task-manager "Usun Tab Two" "$WORK/task-manager" tab-two.html
+fi
+if want settings; then
+  run_app settings smoke.html settings "Usun Smoke OK" "$WORK/settings" smoke.html
+fi
+if want history; then
+  run_app history smoke.html history "Usun Tab Two" "$WORK/history" tab-two.html
 fi
 if want split-view; then
   run_app split-view-write smoke.html split-view-write "Usun Tab Two" "$WORK/split" tab-two.html

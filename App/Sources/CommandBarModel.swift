@@ -75,7 +75,7 @@ final class CommandBarModel: ObservableObject {
         editedTabID = editing?.id
         self.excludedTabIDs = excludedTabIDs
         let url = editing?.url ?? ""
-        query = url == "about:blank" ? "" : url
+        query = url == "about:blank" ? "" : InternalPage(url: url)?.url ?? url
         refresh()
     }
 

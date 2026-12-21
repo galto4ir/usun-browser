@@ -272,24 +272,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         session.showFirstProfile()
     }
 
-    /// App menu › Search Engine (the item's tag is a SearchEngine.allCases index).
-    @objc func usunChooseSearchEngine(_ sender: NSMenuItem) {
-        guard SearchEngine.allCases.indices.contains(sender.tag) else { return }
-        SearchSettings.shared.choose(SearchEngine.allCases[sender.tag])
+    /// Usun Browser › Settings… (⌘,).
+    @objc func usunShowSettings(_ sender: Any?) {
+        showSettings()
     }
 
-    /// App menu › Block Ads and Trackers: on or off everywhere; reloads the key window's
-    /// page so the change shows.
-    @objc func usunToggleContentBlocking(_ sender: Any?) {
-        let settings = ContentBlockingSettings.shared
-        settings.setEnabled(!settings.isEnabled)
-        keyController?.state.selected?.tab?.reload()
+    /// The Settings window, on `section` if given. Its actions reach the browser window
+    /// the user was in (the key one before Settings, else the main or the first one).
+    func showSettings(_ section: SettingsSection? = nil) {
+        let settings = SettingsWindowController.shared
+        settings.model.actions = SettingsWindowController.Actions(
+            openURL: { [weak self] url in
+                guard let controller = self?.browserController, let target = URL(string: url) else { return }
+                if InternalPage(url: url) == .history {
+                    controller.usunShowHistory(nil)
+                } else {
+                    controller.state.newTab(url: target)
+                }
+                controller.window?.makeKeyAndOrderFront(nil)
+            },
+            importBrowser: { [weak self] in
+                guard let self, let controller = self.browserController, self.canImport else { return }
+                controller.window?.makeKeyAndOrderFront(nil)
+                self.presentImportFlow(on: controller, mode: .menu)
+            },
+            showHistory: { [weak self] in
+                guard let controller = self?.browserController else { return }
+                controller.window?.makeKeyAndOrderFront(nil)
+                controller.usunShowHistory(nil)
+            },
+            clearHistory: { [weak self] in
+                guard let controller = self?.browserController else { return }
+                controller.window?.makeKeyAndOrderFront(nil)
+                controller.confirmClearHistory()
+            },
+            newProfile: { [weak self] in
+                guard let controller = self?.browserController else { return }
+                controller.window?.makeKeyAndOrderFront(nil)
+                controller.beginCreatingProfile()
+            },
+            editProfile: { [weak self] id in
+                guard let controller = self?.browserController, let record = self?.profileManager?.profile(id) else { return }
+                controller.window?.makeKeyAndOrderFront(nil)
+                controller.beginEditingProfile(record)
+            },
+            showTaskManager: { MainActor.assumeIsolated { TaskManagerWindowController.shared.show() } },
+            showCrashLog: { CrashReporter.shared.revealLog() },
+            reloadPage: { [weak self] in self?.browserController?.state.selected?.tab?.reload() },
+            profiles: { [weak self] in self?.profileManager }
+        )
+        settings.show(section)
     }
 
-    /// App menu › Automatic Picture in Picture: on or off for every window.
-    @objc func usunChooseTabSleep(_ sender: NSMenuItem) {
-        guard TabSleeper.intervalChoices.indices.contains(sender.tag) else { return }
-        TabSleepSettings.shared.setInterval(TabSleeper.intervalChoices[sender.tag])
+    /// The browser window Settings acts on: the frontmost one.
+    private var browserController: BrowserWindowController? {
+        NSApp.orderedWindows.lazy.compactMap { $0.windowController as? BrowserWindowController }.first
+            ?? windowControllers.first
     }
 
     /// macOS says memory is short: background tabs sleep now instead of on the timer. A
@@ -317,11 +355,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
         group.notify(queue: .main) { completion?() }
-    }
-
-    @objc func usunToggleAutoPictureInPicture(_ sender: Any?) {
-        let settings = PictureInPictureSettings.shared
-        settings.setEnabled(!settings.isEnabled)
     }
 
     // MARK: Profiles
@@ -419,19 +452,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let isDevTools = NSApp.keyWindow?.identifier?.rawValue == UBTab.devToolsWindowIdentifier
             item.state = isDevTools ? .on : .off
             return isDevTools
-        case #selector(usunChooseSearchEngine(_:)):
-            item.state = SearchEngine.allCases.firstIndex(of: SearchSettings.shared.engine) == item.tag ? .on : .off
-            return true
-        case #selector(usunToggleContentBlocking(_:)):
-            item.state = ContentBlockingSettings.shared.isEnabled ? .on : .off
-            return true
-        case #selector(usunChooseTabSleep(_:)):
-            let choices = TabSleeper.intervalChoices
-            item.state = choices.indices.contains(item.tag) && choices[item.tag] == TabSleepSettings.shared.interval ? .on : .off
-            return true
-        case #selector(usunToggleAutoPictureInPicture(_:)):
-            item.state = PictureInPictureSettings.shared.isEnabled ? .on : .off
-            return true
         default:
             return true
         }
