@@ -823,8 +823,21 @@ struct RecentDownloadsPeek: View {
             }
         }
         .padding(6)
+        .padding(.top, Self.fade)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Covers the tabs behind it, fading in at the top.
+        .background(
+            ThemeFill(palette: palette, opaque: true)
+                .mask(VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.fade)
+                    Color.black
+                })
+        )
     }
+
+    /// The height of the fade above the list.
+    private static let fade: CGFloat = 44
 }
 
 private struct PeekRow<Icon: View>: View {
