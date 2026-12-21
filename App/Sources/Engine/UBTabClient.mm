@@ -214,6 +214,36 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   [tab_ stateChanged];
 }
 
+void UBTabClient::OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                              TransitionType) {
+  if (!IsOwnBrowser(browser) || !frame->IsMain()) {
+    return;
+  }
+  tab_.mainFrameStatus = 0;
+}
+
+void UBTabClient::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                            int httpStatusCode) {
+  if (!IsOwnBrowser(browser) || !frame->IsMain()) {
+    return;
+  }
+  // A failed load also ends here (status 0): keep the error OnLoadError set.
+  if (httpStatusCode > 0) {
+    tab_.mainFrameStatus = httpStatusCode;
+  }
+  [tab_ stateChanged];
+}
+
+void UBTabClient::OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                              ErrorCode errorCode, const CefString&, const CefString&) {
+  // ERR_ABORTED: the user or a new navigation stopped it, not a failure.
+  if (!IsOwnBrowser(browser) || !frame->IsMain() || errorCode == ERR_ABORTED) {
+    return;
+  }
+  tab_.mainFrameStatus = errorCode;
+  [tab_ stateChanged];
+}
+
 bool UBTabClient::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
                                    CefRefPtr<CefFrame> frame,
                                    const CefString& target_url,
