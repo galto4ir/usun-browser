@@ -2,15 +2,15 @@ import AppKit
 import SwiftUI
 import UsunCore
 
-/// The welcome and import card: a starry Deep Space card with a planet rim, 440 pt wide,
-/// showing one step of an ImportFlowModel. Steps slide sideways; the background stays.
+/// The welcome and import screen: starry Deep Space over the whole browser window with a
+/// planet rim along its bottom, showing one step of an ImportFlowModel in a centred column.
+/// Steps slide sideways; the background stays.
 struct WelcomeCard: View {
     @ObservedObject var model: ImportFlowModel
-    static let width: CGFloat = 480
+    /// The content column's width.
+    static let width: CGFloat = 640
 
     var body: some View {
-        // The content alone sizes the card; the background (wider than the card, for the
-        // planet's curve) only fills it.
         ZStack {
             Group {
                 switch model.step {
@@ -23,19 +23,12 @@ struct WelcomeCard: View {
             }
             .id(model.step)
             .transition(Theme.reduceMotion ? .opacity : .push(from: model.movingBack ? .leading : .trailing))
-            .padding(24)
+            .frame(width: Self.width)
+            .padding(.vertical, 40)
         }
-        .frame(width: Self.width)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(WelcomeCardBackground())
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.10)))
-        // The big shadows come from a plain shape behind, not from the whole card's contents.
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.panel)
-                .shadow(color: .black.opacity(0.55), radius: 40, y: 20)
-                .shadow(color: Theme.cosmicViolet.opacity(0.18), radius: 60)
-        )
+        .clipped()
         .animation(Theme.reduceMotion ? nil : Theme.spring, value: model.step)
         .environment(\.colorScheme, .dark)
     }
@@ -46,37 +39,42 @@ struct WelcomeCard: View {
 /// Deep Space, a seeded starfield, and a planet horizon with a cyan → violet rim glow.
 struct WelcomeCardBackground: View {
     var body: some View {
-        ZStack(alignment: .bottom) {
-            RadialGradient(colors: [Color(hex: 0x1D2370), Theme.panel, Color(hex: 0x070B1F)],
-                           center: UnitPoint(x: 0.5, y: 1.25), startRadius: 0, endRadius: 520)
-            // Stars are laid out in a fixed card-wide × 600 space from the top, so they stay put
-            // while the card's height animates between steps.
-            Canvas { context, size in
-                let field = CGSize(width: WelcomeCard.width, height: 600)
-                var seed: UInt64 = 11
-                func next() -> Double {
-                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                    return Double(seed >> 33) / Double(1 << 31)
+        GeometryReader { geo in
+            let size = geo.size
+            ZStack(alignment: .bottom) {
+                RadialGradient(colors: [Color(hex: 0x1D2370), Theme.panel, Color(hex: 0x070B1F)],
+                               center: UnitPoint(x: 0.5, y: 1.25), startRadius: 0,
+                               endRadius: max(size.width, size.height) * 0.9)
+                // Stars are laid out in a fixed 2400 × 1600 field from the top-left, so they
+                // stay put while the window resizes or steps change.
+                Canvas { context, size in
+                    let field = CGSize(width: 2400, height: 1600)
+                    var seed: UInt64 = 11
+                    func next() -> Double {
+                        seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                        return Double(seed >> 33) / Double(1 << 31)
+                    }
+                    for _ in 0..<520 {
+                        let x = next() * field.width, y = next() * field.height, z = next()
+                        guard x < size.width, y < size.height * 0.85 else { continue }
+                        let r = z < 0.95 ? 0.5 + z * 0.6 : 1.4
+                        let alpha = 0.15 + z * 0.6 * (1 - y / max(size.height, 1))
+                        context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)),
+                                     with: .color(.white.opacity(alpha)))
+                    }
                 }
-                for _ in 0..<90 {
-                    let x = next() * field.width, y = next() * field.height * 0.8, z = next()
-                    guard y < size.height else { continue }
-                    let r = z < 0.95 ? 0.5 + z * 0.6 : 1.4
-                    let alpha = 0.15 + z * 0.6 * (1 - y / field.height)
-                    context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)),
-                                 with: .color(.white.opacity(alpha)))
-                }
+                // The planet: a wide ellipse whose top edge is the horizon.
+                Ellipse()
+                    .fill(Color(hex: 0x0C1035))
+                    .overlay(Ellipse().strokeBorder(
+                        LinearGradient(colors: [.clear, Theme.astralBlue, Theme.cosmicViolet, Theme.nebulaPurple, .clear],
+                                       startPoint: .leading, endPoint: .trailing), lineWidth: 2))
+                    .shadow(color: Theme.astralBlue.opacity(0.35), radius: 24, y: -8)
+                    .shadow(color: Theme.cosmicViolet.opacity(0.25), radius: 60, y: -20)
+                    .frame(width: size.width * 1.6, height: 420)
+                    .offset(y: 420 - min(110, size.height * 0.14))
             }
-            // The planet: a wide ellipse whose top edge is the horizon.
-            Ellipse()
-                .fill(Color(hex: 0x0C1035))
-                .overlay(Ellipse().strokeBorder(
-                    LinearGradient(colors: [.clear, Theme.astralBlue, Theme.cosmicViolet, Theme.nebulaPurple, .clear],
-                                   startPoint: .leading, endPoint: .trailing), lineWidth: 1.5))
-                .shadow(color: Theme.astralBlue.opacity(0.35), radius: 18, y: -6)
-                .shadow(color: Theme.cosmicViolet.opacity(0.25), radius: 40, y: -14)
-                .frame(width: WelcomeCard.width * 1.6, height: 260)
-                .offset(y: 226)
+            .frame(width: size.width, height: size.height)
         }
         .allowsHitTesting(false)
     }
@@ -87,14 +85,14 @@ struct WelcomeCardBackground: View {
 private struct CardTitle: View {
     let text: String
     var body: some View {
-        Text(text).font(Theme.display(21)).foregroundColor(Theme.foreground)
+        Text(text).font(Theme.display(27.5)).foregroundColor(Theme.foreground)
     }
 }
 
 private struct CardSubtitle: View {
     let text: String
     var body: some View {
-        Text(text).font(Theme.ui(12.5)).foregroundColor(Theme.muted)
+        Text(text).font(Theme.ui(16)).foregroundColor(Theme.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -103,10 +101,10 @@ private struct CardSubtitle: View {
 private struct GlowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Theme.ui(13, .semibold))
+            .font(Theme.ui(17, .semibold))
             .foregroundColor(Theme.foreground)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 30)
+            .padding(.vertical, 12)
             .background(Capsule().fill(Theme.signature))
             .shadow(color: Theme.cosmicViolet.opacity(0.5), radius: 12)
             .opacity(configuration.isPressed ? 0.8 : 1)
@@ -115,7 +113,7 @@ private struct GlowButtonStyle: ButtonStyle {
 
 private struct QuietButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(Theme.ui(12.5)).foregroundColor(Theme.muted)
+        configuration.label.font(Theme.ui(16)).foregroundColor(Theme.muted)
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
@@ -127,7 +125,7 @@ private struct StepDots: View {
         HStack(spacing: 6) {
             ForEach(0..<3) { i in
                 Capsule().fill(i == index ? Theme.astralBlue : Color.white.opacity(0.2))
-                    .frame(width: i == index ? 16 : 6, height: 6)
+                    .frame(width: i == index ? 20 : 7, height: 7)
             }
         }
         .accessibilityElement()
@@ -175,9 +173,9 @@ private struct BrowserIcon: View {
 
     var body: some View {
         if let image = Self.image(for: source) {
-            Image(nsImage: image).resizable().frame(width: 40, height: 40)
+            Image(nsImage: image).resizable().frame(width: 60, height: 60)
         } else {
-            Image(systemName: "globe").font(.system(size: 26)).foregroundColor(Theme.muted).frame(width: 40, height: 40)
+            Image(systemName: "globe").font(.system(size: 38)).foregroundColor(Theme.muted).frame(width: 60, height: 60)
         }
     }
 }
@@ -190,16 +188,16 @@ private struct WelcomeStep: View {
     var body: some View {
         VStack(spacing: 0) {
             Image(nsImage: NSApp.applicationIconImage)
-                .resizable().frame(width: 84, height: 84)
+                .resizable().frame(width: 128, height: 128)
                 .shadow(color: Theme.astralBlue.opacity(0.4), radius: 24)
                 .shadow(color: Theme.nebulaPurple.opacity(0.3), radius: 44)
-                .padding(.top, 8).padding(.bottom, 16)
+                .padding(.bottom, 24)
             CardTitle(text: "Welcome to Usun Browser")
             CardSubtitle(text: "A calm, private browser with your Profiles in a sidebar.\nNo accounts. No telemetry. Ads blocked.")
                 .multilineTextAlignment(.center).padding(.top, 6)
             Button(model.foundNothing ? "Start browsing" : "Get started") { model.getStarted() }
-                .buttonStyle(GlowButtonStyle()).keyboardShortcut(.defaultAction).padding(.top, 22)
-            StepDots(index: 0).padding(.top, 20)
+                .buttonStyle(GlowButtonStyle()).keyboardShortcut(.defaultAction).padding(.top, 32)
+            StepDots(index: 0).padding(.top, 28)
         }
         .frame(maxWidth: .infinity)
     }
@@ -219,16 +217,16 @@ private struct ChooseStep: View {
                     .padding(.top, 22)
             } else {
                 CardSubtitle(text: "Found on this Mac. Nothing leaves it.").padding(.top, 4)
-                HStack(spacing: 10) {
+                HStack(spacing: 14) {
                     ForEach(model.tiles) { tile in TileView(model: model, tile: tile) }
                 }
-                .padding(.top, 16)
-                DataChips(model: model).padding(.top, 12)
+                .padding(.top, 24)
+                DataChips(model: model).padding(.top, 18)
                 Button("Customize ›") { model.customize() }
-                    .buttonStyle(.plain).font(Theme.ui(11.5)).foregroundColor(Theme.astralBlue).padding(.top, 8)
-                ChooseFooter(model: model).padding(.top, 18)
+                    .buttonStyle(.plain).font(Theme.ui(15)).foregroundColor(Theme.astralBlue).padding(.top, 8)
+                ChooseFooter(model: model).padding(.top, 28)
             }
-            if model.mode == .firstLaunch { HStack { Spacer(); StepDots(index: 1); Spacer() }.padding(.top, 16) }
+            if model.mode == .firstLaunch { HStack { Spacer(); StepDots(index: 1); Spacer() }.padding(.top, 28) }
         }
     }
 }
@@ -240,24 +238,24 @@ private struct TileView: View {
     var body: some View {
         let chosen = model.selection.isChosen(tile: tile)
         Button { model.toggle(tile: tile) } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 BrowserIcon(source: tile.source)
-                Text(tile.title).font(Theme.ui(12.5, .semibold)).foregroundColor(Theme.foreground)
+                Text(tile.title).font(Theme.ui(16, .semibold)).foregroundColor(Theme.foreground)
                     .lineLimit(1).minimumScaleFactor(0.8)
-                Text(tile.detail).font(Theme.ui(10.5)).foregroundColor(Theme.muted)
+                Text(tile.detail).font(Theme.ui(13.5)).foregroundColor(Theme.muted)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(chosen
+            .frame(maxWidth: .infinity).padding(.vertical, 20).padding(.horizontal, 6)
+            .background(RoundedRectangle(cornerRadius: 16).fill(chosen
                 ? AnyShapeStyle(LinearGradient(colors: [Theme.astralBlue.opacity(0.14), Theme.cosmicViolet.opacity(0.10)],
                                                startPoint: .top, endPoint: .bottom))
                 : AnyShapeStyle(Color.white.opacity(0.04))))
-            .overlay(RoundedRectangle(cornerRadius: 12)
+            .overlay(RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(chosen ? Theme.astralBlue.opacity(0.55) : Color.white.opacity(0.08)))
             .shadow(color: chosen ? Theme.astralBlue.opacity(0.25) : .clear, radius: 10)
             .overlay(alignment: .topTrailing) {
                 if chosen {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 14))
-                        .foregroundStyle(Theme.signature).padding(7)
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 18))
+                        .foregroundStyle(Theme.signature).padding(9)
                 }
             }
             .contentShape(Rectangle())
@@ -272,7 +270,7 @@ private struct DataChips: View {
     @ObservedObject var model: ImportFlowModel
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             if model.offersTabs { chip("Tabs & Spaces", $model.options.tabs) }
             chip("Bookmarks", $model.options.bookmarks)
             chip("History", $model.options.history)
@@ -282,8 +280,8 @@ private struct DataChips: View {
 
     private func chip(_ title: String, _ isOn: Binding<Bool>) -> some View {
         Button { isOn.wrappedValue.toggle() } label: {
-            Text(title).font(Theme.ui(11)).foregroundColor(isOn.wrappedValue ? Theme.foreground : Theme.muted)
-                .padding(.horizontal, 10).padding(.vertical, 4)
+            Text(title).font(Theme.ui(14.5)).foregroundColor(isOn.wrappedValue ? Theme.foreground : Theme.muted)
+                .padding(.horizontal, 14).padding(.vertical, 6)
                 .background(Capsule().fill(isOn.wrappedValue ? Theme.astralBlue.opacity(0.15) : Color.white.opacity(0.05)))
                 .overlay(Capsule().strokeBorder(isOn.wrappedValue ? Theme.astralBlue.opacity(0.45) : Color.white.opacity(0.1)))
         }
@@ -299,7 +297,7 @@ private struct ChooseFooter: View {
         VStack(alignment: .leading, spacing: 10) {
             if !model.running.isEmpty {
                 Text("Quit \(Self.list(model.running)), then try again.")
-                    .font(Theme.ui(12.5, .medium)).foregroundColor(Theme.red)
+                    .font(Theme.ui(16, .medium)).foregroundColor(Theme.red)
             }
             HStack {
                 Button(model.mode == .menu ? "Cancel" : "Start fresh") { model.finish() }
@@ -328,13 +326,13 @@ private struct CustomizeStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button("‹ Back") { model.back() }
-                .buttonStyle(.plain).font(Theme.ui(11.5)).foregroundColor(Theme.astralBlue)
+                .buttonStyle(.plain).font(Theme.ui(15)).foregroundColor(Theme.astralBlue)
             CardTitle(text: "Choose what comes over").padding(.top, 6)
             CardSubtitle(text: "Each one becomes a Profile in Usun Browser.").padding(.top, 4)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(model.tiles) { tile in
-                        Text(tile.title).font(Theme.ui(12, .semibold)).foregroundColor(Theme.foreground)
+                        Text(tile.title).font(Theme.ui(15.5, .semibold)).foregroundColor(Theme.foreground)
                             .padding(.top, 8).padding(.bottom, 2)
                         ForEach(tile.itemIDs, id: \.self) { id in
                             if let choice = model.choice(id) { ItemRow(model: model, choice: choice) }
@@ -343,11 +341,11 @@ private struct CustomizeStep: View {
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
             }
-            .frame(maxHeight: 220)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.04)))
+            .frame(maxHeight: 340)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(0.04)))
             .padding(.top, 12)
             DataChips(model: model).padding(.top, 12)
-            ChooseFooter(model: model).padding(.top, 18)
+            ChooseFooter(model: model).padding(.top, 28)
         }
     }
 }
@@ -360,10 +358,10 @@ private struct ItemRow: View {
         Toggle(isOn: Binding(get: { model.selection.isChosen(item: choice.id) },
                              set: { model.set(item: choice.id, on: $0) })) {
             HStack(spacing: 9) {
-                ImportItemIcon(stored: choice.arcIcon, name: choice.title, size: 20)
-                Text(choice.title).font(Theme.ui(12.5)).foregroundColor(Theme.foreground)
+                ImportItemIcon(stored: choice.arcIcon, name: choice.title, size: 26)
+                Text(choice.title).font(Theme.ui(16)).foregroundColor(Theme.foreground)
                 Spacer()
-                Text(choice.subtitle).font(Theme.ui(10.5)).foregroundColor(Theme.muted)
+                Text(choice.subtitle).font(Theme.ui(13.5)).foregroundColor(Theme.muted)
             }
         }
         .toggleStyle(.switch).controlSize(.mini).tint(Theme.astralBlue)
@@ -384,11 +382,11 @@ private struct ImportingStep: View {
                     ForEach(model.importing, id: \.id) { choice in ProgressRow(model: model, choice: choice) }
                 }
             }
-            .frame(maxHeight: 250).padding(.top, 12)
+            .frame(maxHeight: 360).padding(.top, 18)
             if model.options.cookies {
                 (Text("🔑 macOS asks once per browser for its “Safe Storage” key. Click ")
                     + Text("Always Allow").bold() + Text(" to bring your logins."))
-                    .font(Theme.ui(11)).foregroundColor(Theme.muted)
+                    .font(Theme.ui(14.5)).foregroundColor(Theme.muted)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 9).fill(Theme.astralBlue.opacity(0.07)))
                     .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.astralBlue.opacity(0.25)))
@@ -415,11 +413,11 @@ private struct ProgressRow: View {
         HStack(spacing: 10) {
             ImportItemIcon(stored: choice.arcIcon, name: choice.title)
             VStack(alignment: .leading, spacing: 3) {
-                Text(choice.title).font(Theme.ui(12.5)).foregroundColor(Theme.foreground)
-                Text(model.status(for: choice.id)).font(Theme.ui(10.5))
+                Text(choice.title).font(Theme.ui(16)).foregroundColor(Theme.foreground)
+                Text(model.status(for: choice.id)).font(Theme.ui(13.5))
                     .foregroundColor(model.isFailure(choice.id) ? Theme.red : Theme.muted).lineLimit(1)
                 ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
-                    Text(problem).font(Theme.ui(10.5)).foregroundColor(Theme.red)
+                    Text(problem).font(Theme.ui(13.5)).foregroundColor(Theme.red)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
@@ -439,10 +437,10 @@ private struct ProgressRow: View {
             if stage.isRunning {
                 ProgressView().controlSize(.small)
             } else if stage == .done {
-                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.astralBlue)
+                Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.astralBlue)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 14).padding(.vertical, 11)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
         .opacity(stage == .waiting && model.summary == nil ? 0.45 : 1)
     }
@@ -478,7 +476,7 @@ private struct DoneStep: View {
                     Text("Some sites (Google, banks) may ask you to sign in again.")
                 }
             }
-            .font(Theme.ui(11.5)).foregroundColor(Theme.muted)
+            .font(Theme.ui(15)).foregroundColor(Theme.muted)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.top, 14)
             if !problems.isEmpty {
@@ -488,16 +486,16 @@ private struct DoneStep: View {
                             Text(problem).foregroundColor(Theme.red).textSelection(.enabled)
                         }
                     }
-                    .font(Theme.ui(11.5))
+                    .font(Theme.ui(15))
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
                 }
-                .frame(maxHeight: 110)
+                .frame(maxHeight: 170)
                 .padding(.top, 6)
             }
             Button("Start browsing") { model.finish() }
                 .buttonStyle(GlowButtonStyle()).keyboardShortcut(.defaultAction).padding(.top, 20)
-            if model.mode == .firstLaunch { StepDots(index: 2).padding(.top, 18) }
+            if model.mode == .firstLaunch { StepDots(index: 2).padding(.top, 28) }
         }
         .frame(maxWidth: .infinity)
     }
@@ -521,14 +519,14 @@ private struct CreatedProfileIcon: View {
             if let profile = model.createdProfile(for: choice.id) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08))
-                    ProfileIconView(profile: profile, size: 22)
+                    ProfileIconView(profile: profile, size: 30)
                         // Light text on the dark card, whatever the Profile's theme.
                         .environment(\.themePalette, profile.palette.hasLightText ? profile.palette : .fallback)
                 }
-                .frame(width: 40, height: 40)
+                .frame(width: 56, height: 56)
                 .accessibilityHidden(true)
             } else {
-                ImportItemIcon(stored: choice.arcIcon, name: choice.title, size: 40)
+                ImportItemIcon(stored: choice.arcIcon, name: choice.title, size: 56)
             }
         }
         .shadow(color: Theme.astralBlue.opacity(0.3), radius: 10)

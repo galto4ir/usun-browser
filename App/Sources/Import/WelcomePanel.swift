@@ -107,10 +107,10 @@ private struct WelcomeOverlay: View {
                 dim.fill(Theme.background.opacity(0.55))
             }
             .contentShape(dim)
-            VStack(spacing: 0) {
-                Color.clear.frame(height: strip).allowsHitTesting(false)
-                WelcomeCard(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            // The welcome screen fills the window (its corners rounded like the window's).
+            WelcomeCard(model: model)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(dim)
             if strip > 0 {
                 WindowDragArea()
                     .frame(maxWidth: .infinity).frame(height: strip)
