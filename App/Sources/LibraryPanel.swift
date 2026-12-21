@@ -373,8 +373,10 @@ private struct SuggestBar: View {
                     .offset(x: hovering && !reduceMotion ? 3 : 0)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 11)
-            .background(SuggestSky().clipShape(Self.shape))
+            .padding(.vertical, 10)
+            // The sky takes the card's size and stays inside its rounded shape.
+            .background { SuggestSky() }
+            .clipShape(Self.shape)
             .overlay(Self.shape.strokeBorder(
                 LinearGradient(colors: [Theme.astralBlue.opacity(hovering ? 0.7 : 0.4), Color.white.opacity(0.08),
                                         Theme.cosmicViolet.opacity(hovering ? 0.7 : 0.4)],
@@ -396,7 +398,9 @@ private struct SuggestBar: View {
 /// bottom right.
 private struct SuggestSky: View {
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        GeometryReader { geo in
+        let size = geo.size
+        ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(hex: 0x0B1230), Color(hex: 0x161C52)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             Canvas { context, size in
@@ -412,12 +416,15 @@ private struct SuggestSky: View {
                                  with: .color(.white.opacity(0.15 + z * 0.45)))
                 }
             }
+            // A planet's rim rising at the bottom right, inside the card.
             Ellipse()
-                .stroke(LinearGradient(colors: [.clear, Theme.astralBlue, Theme.cosmicViolet],
-                                       startPoint: .leading, endPoint: .trailing), lineWidth: 1.5)
-                .shadow(color: Theme.astralBlue.opacity(0.6), radius: 6)
-                .frame(width: 220, height: 90)
-                .offset(x: 90, y: 62)
+                .stroke(LinearGradient(colors: [.clear, Theme.astralBlue.opacity(0.8), Theme.cosmicViolet],
+                                       startPoint: .leading, endPoint: .trailing), lineWidth: 1.2)
+                .shadow(color: Theme.astralBlue.opacity(0.5), radius: 5)
+                .frame(width: size.width * 0.9, height: size.height * 1.6)
+                .offset(x: size.width * 0.45, y: size.height * 0.72)
+        }
+        .frame(width: size.width, height: size.height)
         }
         .allowsHitTesting(false)
     }
