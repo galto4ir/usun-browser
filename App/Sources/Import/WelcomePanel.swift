@@ -195,6 +195,25 @@ final class WelcomePanelController: NSObject {
         NSAnimationContext.runAnimationGroup { $0.duration = Theme.reduceMotion ? 0 : 0.25; panel.animator().alphaValue = 1 }
     }
 
+    /// How long the first launch's "Hello, World" stays before the screen fades away.
+    static let helloDuration: TimeInterval = 2.4
+
+    /// Closes the card after its goodbye: at first launch "Hello, World" plays over the
+    /// starfield, then the whole screen fades into the browser. File › Import (and smoke
+    /// runs) just close.
+    func closeWithHello() {
+        guard !isClosed else { return }
+        guard model.mode == .firstLaunch, !SmokeRunner.isConfigured else { return close() }
+        model.sayHello()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.helloDuration) { [weak self] in
+            guard let self, !self.isClosed else { return }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = Theme.reduceMotion ? 0.15 : 0.6
+                self.panel.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in self?.close() })
+        }
+    }
+
     /// Closes the card; the browser window gets the keyboard back. A running import stops
     /// (after its current step).
     func close() {

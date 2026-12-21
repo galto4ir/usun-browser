@@ -5,7 +5,7 @@ import UsunCore
 /// the import is. Main thread.
 final class ImportFlowModel: ObservableObject {
     enum Mode { case firstLaunch, menu }
-    enum Step: Equatable { case welcome, choose, customize, importing, done }
+    enum Step: Equatable { case welcome, choose, customize, importing, done, hello }
 
     /// How long the finished rows (✓ and counts) stay before All set. None in a smoke run.
     static var doneDelay: TimeInterval { SmokeRunner.isConfigured ? 0 : 1.2 }
@@ -17,6 +17,8 @@ final class ImportFlowModel: ObservableObject {
     @Published private(set) var step: Step
     /// The last step change went back (Customize › Back): steps slide in from the leading edge.
     @Published private(set) var movingBack = false
+    /// On the way to the closing hello: the step leaving fades instead of sliding.
+    @Published private(set) var sayingHello = false
     @Published var selection: ImportSelection
     @Published var options = ImportOptions()
     /// Chosen browsers that were running when Import was clicked: they must be quit first.
@@ -87,6 +89,18 @@ final class ImportFlowModel: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.stepGeneration == generation else { return }
             self.step = next
+        }
+    }
+
+    /// The first launch's goodbye: the step fades out and "Hello, World" comes in.
+    func sayHello() {
+        guard !sayingHello else { return }
+        stepGeneration += 1
+        sayingHello = true
+        let generation = stepGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.stepGeneration == generation else { return }
+            self.step = .hello
         }
     }
 

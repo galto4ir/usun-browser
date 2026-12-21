@@ -359,8 +359,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     NSLog("Usun: could not save the welcome state: %@", "\(error)")
                 }
             }
-            card?.close()
-            // The user may have deleted it meanwhile.
+            card?.closeWithHello()
+            // The user may have deleted it meanwhile (the browser behind the hello is ready).
             guard let firstProfileID, self?.profileManager?.profile(firstProfileID) != nil else { return }
             controller?.switchProfile(to: firstProfileID)
         }

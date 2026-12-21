@@ -19,10 +19,12 @@ struct WelcomeCard: View {
                 case .customize: CustomizeStep(model: model)
                 case .importing: ImportingStep(model: model)
                 case .done: DoneStep(model: model)
+                case .hello: HelloStep()
                 }
             }
             .id(model.step)
-            .transition(Theme.reduceMotion ? .opacity : .push(from: model.movingBack ? .leading : .trailing))
+            .transition(Theme.reduceMotion || model.sayingHello
+                        ? .opacity : .push(from: model.movingBack ? .leading : .trailing))
             .frame(width: Self.width)
             .padding(.vertical, 40)
         }
@@ -111,10 +113,30 @@ private struct GlowButtonStyle: ButtonStyle {
     }
 }
 
+/// The secondary pill: a soft outline that lights up when hovered or pressed.
 private struct QuietButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(Theme.ui(16)).foregroundColor(Theme.muted)
-            .opacity(configuration.isPressed ? 0.6 : 1)
+        QuietPill(configuration: configuration)
+    }
+
+    private struct QuietPill: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovered = false
+
+        var body: some View {
+            let lit = hovered || configuration.isPressed
+            configuration.label
+                .font(Theme.ui(16, .medium))
+                .foregroundColor(lit ? Theme.foreground : Theme.muted)
+                .padding(.horizontal, 26)
+                .padding(.vertical, 12)
+                .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.12 : hovered ? 0.08 : 0.04)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(lit ? 0.28 : 0.14)))
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .contentShape(Capsule())
+                .onHover { hovered = $0 }
+                .animation(.easeOut(duration: 0.15), value: lit)
+        }
     }
 }
 
@@ -176,6 +198,62 @@ private struct BrowserIcon: View {
             Image(nsImage: image).resizable().frame(width: 60, height: 60)
         } else {
             Image(systemName: "globe").font(.system(size: 38)).foregroundColor(Theme.muted).frame(width: 60, height: 60)
+        }
+    }
+}
+
+// MARK: Hello (the first launch's goodbye)
+
+/// "Hello, World" writing itself on in the signature gradient, a sheen passing over it,
+/// then "Your browser is ready."
+private struct HelloStep: View {
+    @State private var reveal: CGFloat = 0
+    @State private var settled = false
+    @State private var showLine = false
+    @State private var shine: CGFloat = -0.4
+
+    private var hello: some View {
+        Text("Hello, World").font(Theme.display(84)).fixedSize()
+    }
+
+    var body: some View {
+        VStack(spacing: 20) {
+            hello
+                .foregroundStyle(LinearGradient(colors: [Theme.astralBlue, Theme.cosmicViolet, Theme.nebulaPurple],
+                                                startPoint: .leading, endPoint: .trailing))
+                .overlay {
+                    GeometryReader { geo in
+                        LinearGradient(colors: [.clear, .white.opacity(0.6), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: geo.size.width * 0.3)
+                            .offset(x: geo.size.width * shine)
+                    }
+                    .mask(hello)
+                }
+                .shadow(color: Theme.cosmicViolet.opacity(0.55), radius: 34)
+                .shadow(color: Theme.astralBlue.opacity(0.3), radius: 70)
+                // Written on from the left, with a soft edge.
+                .mask(alignment: .leading) {
+                    GeometryReader { geo in
+                        Rectangle().frame(width: geo.size.width * 1.3 * reveal).blur(radius: 16)
+                    }
+                }
+                .blur(radius: settled ? 0 : 10)
+                .scaleEffect(settled ? 1 : 0.94)
+            Text("Your browser is ready.")
+                .font(Theme.ui(19)).foregroundColor(Theme.muted)
+                .opacity(showLine ? 1 : 0).offset(y: showLine ? 0 : 10)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .onAppear {
+            guard !Theme.reduceMotion else {
+                reveal = 1; settled = true; showLine = true
+                return
+            }
+            withAnimation(.easeOut(duration: 1.0)) { reveal = 1 }
+            withAnimation(.spring(response: 0.9, dampingFraction: 0.85)) { settled = true }
+            withAnimation(.easeInOut(duration: 1.0).delay(0.8)) { shine = 1.2 }
+            withAnimation(.easeOut(duration: 0.6).delay(0.9)) { showLine = true }
         }
     }
 }
