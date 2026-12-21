@@ -76,6 +76,16 @@ public struct AppPaths: Sendable, Equatable {
         root.appendingPathComponent("cef.log")
     }
 
+    /// One line per crash (CrashLog).
+    public var crashLog: URL {
+        root.appendingPathComponent("crashes.log")
+    }
+
+    /// Exists while the app runs (RunMarker): found at a start, the last run crashed.
+    public var runMarker: URL {
+        root.appendingPathComponent("running")
+    }
+
     /// The site icon cache (`FaviconCache`): one folder per profile.
     public var favicons: URL {
         root.appendingPathComponent("Favicons", isDirectory: true)

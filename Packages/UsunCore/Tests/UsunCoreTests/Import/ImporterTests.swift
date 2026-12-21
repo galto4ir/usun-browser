@@ -31,10 +31,10 @@ final class ImporterTests: XCTestCase {
         let profiles = try store.profiles()
         XCTAssertEqual(profiles.map(\.name), ["Personal", "Work", "Chrome – Galt", "Imported Profile", "Half"])
         XCTAssertEqual(profiles.map(\.position), [0, 1, 2, 3, 4])
-        // Personal has ⚡ and #00c2ff: the suggestions go on from there, and each one sees
+        // Personal has ⚡ and #6366ff: the suggestions go on from there, and each one sees
         // the profiles created before it in the same run.
         XCTAssertEqual(profiles.map(\.icon), ["⚡", "💼", "🪐", "🔥", "💰"])
-        XCTAssertEqual(profiles.map(\.color), ["#00c2ff", "#123456", "#6366ff", "#8b5cf6", "#abcdef"])
+        XCTAssertEqual(profiles.map(\.color), ["#6366ff", "#123456", "#00c2ff", "#8b5cf6", "#abcdef"])
 
         let created = profiles.dropFirst()
         XCTAssertEqual(Set(created.map(\.id)).count, 4)

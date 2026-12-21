@@ -328,54 +328,105 @@ private struct RailTile: View {
     }
 }
 
-/// Fixed under the Downloads and Media lists: a glowing 💡 with "Have an idea for Usun?
-/// Suggest a feature →"; opens the Suggest page. Lifts and glows more under the pointer.
+/// Fixed under the Downloads and Media lists: a small night sky in the USUN look (stars, a
+/// planet's glowing rim), a sparkle badge, "Have an idea?" and a gradient arrow; opens the
+/// Suggest page. Lifts and glows under the pointer, and the arrow slides on.
 private struct SuggestBar: View {
     let action: () -> Void
-    @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
+    private static let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 ZStack {
-                    Circle()
-                        .fill(RadialGradient(colors: [Theme.astralBlue.opacity(hovering ? 0.6 : 0.35), .clear],
-                                             center: .center, startRadius: 0, endRadius: 15))
-                        .frame(width: 30, height: 30)
-                    Image(systemName: hovering ? "lightbulb.fill" : "lightbulb")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(Theme.astralBlue)
-                        .shadow(color: Theme.astralBlue.opacity(hovering ? 0.9 : 0.5), radius: hovering ? 4 : 2)
-                        .rotationEffect(.degrees(hovering && !reduceMotion ? -8 : 0))
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.06))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Theme.signature, lineWidth: 1).opacity(hovering ? 1 : 0.7))
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.signature)
+                        .shadow(color: Theme.astralBlue.opacity(hovering ? 0.9 : 0.5), radius: hovering ? 6 : 3)
+                        .scaleEffect(hovering && !reduceMotion ? 1.12 : 1)
                 }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Have an idea for Usun?")
-                        .font(Theme.ui(13, .semibold))
-                        .foregroundColor(palette.primaryText.color)
-                    Text("Suggest a feature →")
-                        .font(Theme.ui(12, .medium))
-                        .foregroundColor(Theme.astralBlue)
+                .frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Have an idea?")
+                        .font(Theme.display(14))
+                        .foregroundColor(Theme.foreground)
+                    Text("Help shape Usun: suggest a feature")
+                        .font(Theme.ui(11.5))
+                        .foregroundColor(Theme.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(Theme.foreground)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(Theme.signature))
+                    .shadow(color: Theme.cosmicViolet.opacity(hovering ? 0.7 : 0.35), radius: hovering ? 10 : 5)
+                    .offset(x: hovering && !reduceMotion ? 3 : 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Theme.astralBlue.opacity(hovering ? 0.16 : 0.09))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Theme.astralBlue.opacity(hovering ? 0.55 : 0.3), lineWidth: 1))
-                    .shadow(color: Theme.astralBlue.opacity(hovering ? 0.35 : 0), radius: 8)
-            )
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            // The sky takes the card's size and stays inside its rounded shape.
+            .background { SuggestSky() }
+            .clipShape(Self.shape)
+            .overlay(Self.shape.strokeBorder(
+                LinearGradient(colors: [Theme.astralBlue.opacity(hovering ? 0.7 : 0.4), Color.white.opacity(0.08),
+                                        Theme.cosmicViolet.opacity(hovering ? 0.7 : 0.4)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+            .shadow(color: Theme.cosmicViolet.opacity(hovering ? 0.35 : 0), radius: 14, y: 4)
             .offset(y: hovering && !reduceMotion ? -1.5 : 0)
-            .contentShape(Rectangle())
+            .contentShape(Self.shape)
         }
         .buttonStyle(.plain)
+        .environment(\.colorScheme, .dark)
         .animation(.spring(response: 0.3, dampingFraction: 0.65), value: hovering)
         .onHover { hovering = $0 }
         .help("Suggest a feature")
+        .accessibilityLabel("Have an idea? Suggest a feature")
+    }
+}
+
+/// The Suggest bar's background: deep space with a few stars and a planet's rim along the
+/// bottom right.
+private struct SuggestSky: View {
+    var body: some View {
+        GeometryReader { geo in
+        let size = geo.size
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(hex: 0x0B1230), Color(hex: 0x161C52)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            Canvas { context, size in
+                var seed: UInt64 = 7
+                func next() -> Double {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return Double(seed >> 33) / Double(1 << 31)
+                }
+                for _ in 0..<26 {
+                    let x = next() * size.width, y = next() * size.height, z = next()
+                    let r = 0.4 + z * 0.7
+                    context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)),
+                                 with: .color(.white.opacity(0.15 + z * 0.45)))
+                }
+            }
+            // A planet's rim rising at the bottom right, inside the card.
+            Ellipse()
+                .stroke(LinearGradient(colors: [.clear, Theme.astralBlue.opacity(0.8), Theme.cosmicViolet],
+                                       startPoint: .leading, endPoint: .trailing), lineWidth: 1.2)
+                .shadow(color: Theme.astralBlue.opacity(0.5), radius: 5)
+                .frame(width: size.width * 0.9, height: size.height * 1.6)
+                .offset(x: size.width * 0.45, y: size.height * 0.72)
+        }
+        .frame(width: size.width, height: size.height)
+        }
+        .allowsHitTesting(false)
     }
 }
 

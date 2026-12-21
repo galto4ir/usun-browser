@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|split-view|fedcm|sleep|codecs|task-manager|pip
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|pip
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -25,6 +25,9 @@
 #             same DevTools (bottom, window, left, window); the app quits with the window open
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab;
 #             other profiles' tabs show their profile's emoji, symbol or letter
+#   welcome  first launch: the welcome card shows; with nothing to import Start browsing
+#            leads to Make it yours, whose colour and icon are saved; with a fake Arc install it imports through the card; a relaunch
+#            shows no card and welcome.pending is gone
 #   blocking  requests to listed hosts (and their subdomains) are cancelled and counted, within
 #             their rule's request types and except @@ hosts; others are not
 #   import   a fake Arc install (scripts/make-import-fixture.py; never the real browsers or the
@@ -235,6 +238,21 @@ if want import; then
   fi
   if ! import_listing | diff - "$WORK/import-files-before" >&2; then
     echo "The import changed the source's files (import)" >&2
+    exit 1
+  fi
+fi
+if want welcome; then
+  # First launch with nothing to import: Start browsing closes the card.
+  run_app welcome-fresh smoke.html welcome-fresh "Usun Smoke OK" "$WORK/welcome-fresh" smoke.html
+  # First launch with a fake Arc install: the card imports it; a relaunch shows no card.
+  welcome_src="$WORK/welcome-src"
+  python3 -I "$ROOT/scripts/make-import-fixture.py" "$welcome_src" "usun-smoke-safe-storage" \
+    "file://$ROOT/tests/Fixtures/smoke.html" "file://$ROOT/tests/Fixtures/tab-two.html"
+  USUN_SMOKE_IMPORT_ROOT="$welcome_src" USUN_SMOKE_IMPORT_PASSWORD="usun-smoke-safe-storage" \
+    run_app welcome smoke.html welcome "Usun Smoke OK" "$WORK/welcome" "smoke.html?favorite"
+  run_app welcome-check smoke.html welcome-check "Usun Smoke OK" "$WORK/welcome" smoke.html
+  if [ -n "$(sqlite3 "$WORK/welcome/app.sqlite" "SELECT value FROM settings WHERE key = 'welcome.pending'")" ]; then
+    echo "welcome.pending is still set after the welcome (welcome)" >&2
     exit 1
   fi
 fi

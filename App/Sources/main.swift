@@ -43,3 +43,5 @@ UBEngine.runMessageLoop()
 NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: app)
 delegate.tearDown()
 UBEngine.shutdown()
+// Quit cleanly: the next start finds no crash to report.
+CrashReporter.shared.end()

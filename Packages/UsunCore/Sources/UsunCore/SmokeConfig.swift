@@ -4,7 +4,7 @@ import Foundation
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
 /// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check,
-/// devtools, devtools-dock, command-bar, blocking, import, import-check, split-view-write, split-view-check or bench; default page),
+/// devtools, devtools-dock, command-bar, blocking, import, import-check, welcome, welcome-check, welcome-fresh, split-view-write, split-view-check or bench; default page),
 /// USUN_SMOKE_HOLD (seconds to stay open after writing the result, default 0).
 /// The import scenario also reads USUN_SMOKE_IMPORT_ROOT (a made-up stand-in for
 /// ~/Library/Application Support) and USUN_SMOKE_IMPORT_PASSWORD (its Safe Storage password).
@@ -100,6 +100,16 @@ public struct SmokeConfig: Sendable, Equatable {
         /// relieves critical memory pressure (every background tab sleeps) and logs it again
         /// ("relieved"); passes once measured.
         case benchMemory = "bench-memory"
+        /// First-launch welcome on a fresh data folder with the fake Arc install in
+        /// USUN_SMOKE_IMPORT_ROOT: the card shows at Welcome; Get started → Import → All set
+        /// → Start browsing imports the Space; pass when the card is gone, the welcome is no
+        /// longer pending and the window shows the imported Profile.
+        case welcome
+        /// Run on the data of a welcome run: no card comes back; pass 2 s after the page loads.
+        case welcomeCheck = "welcome-check"
+        /// First launch with no other browser: the Welcome step's button is Start browsing;
+        /// pass when it closes the card and the welcome is no longer pending.
+        case welcomeFresh = "welcome-fresh"
     }
 
     public struct Result: Codable, Equatable, Sendable {

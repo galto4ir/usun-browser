@@ -187,6 +187,14 @@ final class SmokeRunner {
             checkSplitCheckStep(selected, title: title)
         case .importCheck:
             if selected.id == state.list.favorites.first?.id, title == config.expectedTitle { finish(ok: true) }
+        case .welcome, .welcomeFresh:
+            checkWelcomeStep(title: title, onFirstProfile: onFirstProfile)
+        case .welcomeCheck:
+            guard title == Self.firstPageTitle, Date().timeIntervalSince(started) > 2 else { return }
+            let flow = (NSApp.delegate as? AppDelegate)?.currentImportFlow
+            if flow != nil { return fail("the welcome came back after it was finished") }
+            if WelcomeState.isPending(in: session.profiles.store) { return fail("the welcome is still pending") }
+            finish(ok: true)
         }
     }
 
@@ -522,7 +530,8 @@ final class SmokeRunner {
 
     /// sleep: media.html and tab-two.html open (each shown, so it loads), then smoke.html
     /// is shown again; the clock moves 31 minutes on.
-    /// frozen.html in the background; the Task Manager lists it, End Process ends it.
+    /// frozen.html in the background; the Task Manager lists it, End Process ends it (not
+    /// logged as a crash). Then chrome://crash crashes a page: logged, with a report.
     private func startTaskManager() {
         let frozenURL = config.url.deletingLastPathComponent().appendingPathComponent("frozen.html")
         guard let frozen = state.newTab(url: frozenURL, select: false) else { return fail("no frozen tab") }
@@ -545,12 +554,35 @@ final class SmokeRunner {
                         manager.model.endProcess(row)
                     }
                     self.waitFor("frozen.html to end", { frozen.isCrashed }, timeout: 10) {
-                        self.endedFrozenTab = true
-                        // The browser goes on: a new tab loads.
-                        self.state.newTab(url: self.secondPageURL)
+                        guard frozen.lastCrash == nil else {
+                            return self.fail("End Process was taken for a crash: \(String(describing: frozen.lastCrash))")
+                        }
+                        self.checkPageCrash()
                     }
                 }
             }
+        }
+    }
+
+    private func checkPageCrash() {
+        guard let crashing = state.newTab(url: URL(string: "chrome://crash")!, select: false) else {
+            return fail("no chrome://crash tab")
+        }
+        waitFor("chrome://crash to crash", { crashing.isCrashed }, timeout: 20) {
+            guard let report = crashing.lastCrash, case .page(_, let status, let code) = report.kind else {
+                return self.fail("the page crash made no report (status \(crashing.tab?.terminationStatus ?? -1))")
+            }
+            let log = CrashReporter.shared.logURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            guard log.split(separator: "\n").count == 1, log.contains("page \(status.description) (code \(code))") else {
+                return self.fail("crashes.log is wrong: \(log)")
+            }
+            guard report.issueURL.absoluteString.hasPrefix("https://github.com/galto4ir/usun-browser/issues/new?") else {
+                return self.fail("bad issue link \(report.issueURL)")
+            }
+            NSLog("Usun smoke: page crash logged: %@", log)
+            self.endedFrozenTab = true
+            // The browser goes on: a new tab loads.
+            self.state.newTab(url: self.secondPageURL)
         }
     }
 
@@ -864,8 +896,59 @@ final class SmokeRunner {
     static let importCookieURL = "https://import.usun.test/"
     static let importCookieName = "usun_import"
 
+    /// welcome / welcome-fresh: drives the first-launch card as a user would.
+    private func checkWelcomeStep(title: String, onFirstProfile: Bool) {
+        let flow = (NSApp.delegate as? AppDelegate)?.currentImportFlow
+        let store = session.profiles.store
+        switch dockStep {
+        case 0:
+            guard title == Self.firstPageTitle else { return }
+            guard let flow, flow.step == .welcome else { return fail("no welcome card at first launch") }
+            if config.scenario == .welcomeFresh {
+                guard flow.foundNothing else { return fail("expected no browser to import, found \(flow.tiles.map(\.title))") }
+            } else {
+                guard flow.tiles.map(\.source) == [.arc] else { return fail("expected the Arc tile, found \(flow.tiles.map(\.title))") }
+            }
+            flow.getStarted()
+        case 1:
+            if config.scenario == .welcomeFresh {
+                // Nothing to import: Make it yours, a violet planet Profile, Continue.
+                guard let flow, flow.step == .yours, flow.yours != nil else { return }
+                flow.yours?.color = "#8b5cf6"
+                flow.yours?.icon = "🪐"
+                flow.keepYours()
+                break
+            }
+            guard let flow, flow.step == .choose, flow.canStart else { return }
+            flow.start()
+        case 2 where config.scenario == .welcomeFresh:
+            guard flow == nil else { return fail("Continue did not close the card") }
+            guard !WelcomeState.isPending(in: store) else { return fail("the welcome is still pending") }
+            let profile = session.profiles.profile(state.profileRecord.id)
+            guard profile?.color == "#8b5cf6", profile?.icon == "🪐" else {
+                return fail("Make it yours was not saved: \(String(describing: profile))")
+            }
+            return finish(ok: true)
+        case 2:
+            guard let flow, flow.step == .done, let summary = flow.summary else { return }
+            guard summary.profiles.count == 1, !(summary.profiles.first?.profileID.isEmpty ?? true) else {
+                return fail("the welcome import made \(summary.profiles.map(\.problems))")
+            }
+            flow.finish()
+        case 3:
+            guard flow == nil else { return fail("Start browsing did not close the card") }
+            guard !WelcomeState.isPending(in: store) else { return fail("the welcome is still pending") }
+            guard !onFirstProfile, state.profileRecord.name == "Smoke Space" else { return }
+            return finish(ok: true)
+        default:
+            return
+        }
+        NSLog("Usun smoke: welcome step \(dockStep) done")
+        dockStep += 1
+    }
+
     /// import: once the first page has loaded, everything in the fixture folder is
-    /// imported (ImportController, as the sheet does) and checked; then the window
+    /// imported (ImportController, as the import card does) and checked; then the window
     /// switches to the new profile and its favorite must load.
     private func checkImportStep(_ selected: TabViewModel, title: String, onFirstProfile: Bool) {
         switch dockStep {
@@ -879,7 +962,7 @@ final class SmokeRunner {
             importController = controller
             controller.run(
                 choices, options: ImportOptions(),
-                progress: { NSLog("Usun smoke: import: %@", $0) },
+                progress: { NSLog("Usun smoke: import: %@ %@", $0.choiceID, $0.stage.status) },
                 completion: { [weak self] summary in self?.checkImport(summary) }
             )
         case 1:

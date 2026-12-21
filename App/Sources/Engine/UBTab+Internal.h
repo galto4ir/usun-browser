@@ -27,7 +27,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)mainFrameURLChanged:(NSString*)url;
 /// A user-initiated popup for an allowed URL (already filtered by UBTabClient).
 - (void)popupRequestedWithURL:(NSString*)url background:(BOOL)background;
-- (void)rendererTerminated;
+/// `status` is CEF's cef_termination_status_t; `code` the exit code or signal.
+- (void)rendererTerminatedWithStatus:(int)status code:(int)code;
 /// The hang monitor says the renderer is not responding; `callback` can end it.
 - (void)rendererBecameUnresponsive:(CefRefPtr<CefUnresponsiveProcessCallback>)callback;
 - (void)rendererBecameResponsive;

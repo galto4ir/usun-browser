@@ -13,11 +13,13 @@ final class ProfileThemeTests: XCTestCase {
     }
 
     func testDefaults() {
-        XCTAssertEqual(ProfileTheme.newProfile, ProfileTheme(appearance: .dark, intensity: 0.5, grain: 0.3))
+        XCTAssertEqual(ProfileTheme.newProfile, ProfileTheme(appearance: .dark, intensity: 0.5, grain: 0.3, glass: 1),
+                       "new profiles start with full glass")
         XCTAssertEqual(ProfileTheme.existingProfile, ProfileTheme(appearance: .dark, intensity: 0.25, grain: 0.3))
         let record = ProfileRecord(id: "p-00000new", name: "New", icon: "⚡", color: "#00c2ff", position: 1)
         XCTAssertEqual(record.theme, .newProfile, "a new profile gets the new-profile defaults")
-        XCTAssertEqual(ProfileRecord.firstProfile.theme, .existingProfile, "the first profile stays close to navy")
+        XCTAssertEqual(ProfileRecord.firstProfile.theme, ProfileTheme(appearance: .dark, intensity: 0.25, grain: 0, glass: 1),
+                       "the first profile: dark, a light tint, no grain, full glass")
     }
 
     func testThemeIsReadAndWrittenThroughTheRecordFields() {

@@ -147,3 +147,29 @@ public final class HistoryStore {
         )
     }
 }
+
+// The start page's sites (here, for the store's private database).
+extension HistoryStore {
+    /// The profile's most visited sites for the start page: one per host (its most visited
+    /// page), http and https only, most visits first.
+    public func topSites(profileID: String, limit: Int) throws -> [TopSite] {
+        guard limit > 0 else { return [] }
+        let rows = try database.query("""
+            SELECT * FROM history WHERE profile_id = ? AND (url LIKE 'http://%' OR url LIKE 'https://%')
+            ORDER BY visit_count DESC, last_visit DESC LIMIT ?
+            """, [.text(profileID), .integer(Int64(limit * 12))])
+        var seen = Set<String>()
+        var sites: [TopSite] = []
+        for entry in BrowserStore.decode(rows, Self.entry) {
+            guard var host = URL(string: entry.url)?.host?.lowercased(), !host.isEmpty else { continue }
+            if host.hasPrefix("www.") { host.removeFirst(4) }
+            guard seen.insert(host).inserted else { continue }
+            let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            sites.append(TopSite(url: entry.url, host: host,
+                                 title: title.isEmpty ? TopSite.name(host: host) : title,
+                                 visitCount: entry.visitCount))
+            if sites.count == limit { break }
+        }
+        return sites
+    }
+}

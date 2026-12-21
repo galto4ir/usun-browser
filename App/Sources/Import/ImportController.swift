@@ -33,6 +33,22 @@ struct ImportOptions {
     var cookies = true
 }
 
+/// One step of a running import, for one item.
+struct ImportProgressEvent {
+    let choiceID: String
+    let stage: ImportStage
+    /// The item's summary entry, sent with its final `.done` or `.failed` event (nil when
+    /// it was never saved).
+    var result: ImportSummary.Profile? = nil
+}
+
+extension ImportChoice {
+    /// The UI-free part, for UsunCore's ImportFlow.
+    var summary: ImportChoiceSummary {
+        ImportChoiceSummary(id: id, source: source, title: title, detail: subtitle, icon: arcIcon, isSpace: arcSpace != nil)
+    }
+}
+
 /// Imports from other browsers: finds what is there, reads it (always from copies), writes
 /// new Profiles into the store and their cookies into the engine. No UI here. Use it from
 /// the main thread.
@@ -128,6 +144,9 @@ final class ImportController {
         Self.sources(of: choices).filter(Self.isRunning).map(\.displayName)
     }
 
+    /// A Profile the import created (for its icon), or nil if it is gone.
+    func profile(_ id: String) -> ProfileRecord? { profiles.profile(id) }
+
     /// Whether the browser is running. Always false in a smoke run. Any thread.
     private static func isRunning(_ source: ImportSource) -> Bool {
         guard !SmokeRunner.isConfigured else { return false }
@@ -159,18 +178,19 @@ final class ImportController {
 
     private var isCancelled = false
 
-    /// Imports the chosen items. `progress` gets one line per step ("Work: reading
-    /// cookies…"), on the main thread. Completion on the main thread with the summary
+    /// Imports the chosen items. `progress` gets one event per step and item
+    /// (main thread). Every item that was read ends with a `.done` or `.failed` event
+    /// before completion; items never read (stopped early) get none. Completion on the main thread with the summary
     /// (cookie counts filled in), one entry per imported choice, in order; never called
     /// after `cancel()`.
     func run(
         _ choices: [ImportChoice], options: ImportOptions,
-        progress: @escaping (String) -> Void, completion: @escaping (ImportSummary) -> Void
+        progress: @escaping (ImportProgressEvent) -> Void, completion: @escaping (ImportSummary) -> Void
     ) {
         Self.current = self
-        let progress: (String) -> Void = { [weak self] line in
+        let progress: (ImportProgressEvent) -> Void = { [weak self] event in
             guard let self, !self.isCancelled else { return }
-            progress(line)
+            progress(event)
         }
         let completion: (ImportSummary) -> Void = { [weak self] summary in
             guard let self else { return }
@@ -194,8 +214,8 @@ final class ImportController {
             let stopFlag = self.stopFlag
             let readings = Self.read(
                 choices, options: options, keys: keys, root: root, isStopped: { stopFlag.isSet }
-            ) { line in
-                DispatchQueue.main.async { progress(line) }
+            ) { event in
+                DispatchQueue.main.async { progress(event) }
             }
             DispatchQueue.main.async {
                 // 3. New profiles with their tabs, bookmarks and history, one per turn.
@@ -203,20 +223,20 @@ final class ImportController {
                     self.profiles.reload()
                     // 4. Cookies, one profile after the other; then 5. the summary.
                     self.writeCookies(
-                        from: 0, cookies: readings.map(\.profile.cookies), summary: summary,
-                        progress: progress, completion: completion
+                        from: 0, ids: readings.map(\.choiceID), cookies: readings.map(\.profile.cookies),
+                        summary: summary, progress: progress, completion: completion
                     )
                 }
             }
         }
     }
 
-    /// Saves `readings[index...]` as new Profiles, one per main-queue turn: the progress
-    /// line ("Saving Work…") draws before each, and the window stays responsive between
+    /// Saves `readings[index...]` as new Profiles, one per main-queue turn: the
+    /// `.saving` event draws before each, and the window stays responsive between
     /// them. Ends early once stopped.
     private func save(
         _ readings: [Reading], from index: Int, summary: ImportSummary,
-        progress: @escaping (String) -> Void, completion: @escaping (ImportSummary) -> Void
+        progress: @escaping (ImportProgressEvent) -> Void, completion: @escaping (ImportSummary) -> Void
     ) {
         var summary = summary
         guard index < readings.count else { return completion(summary) }
@@ -225,7 +245,7 @@ final class ImportController {
             return completion(summary)
         }
         let reading = readings[index]
-        progress("Saving \(reading.profile.name)…")
+        if !reading.skipped { progress(ImportProgressEvent(choiceID: reading.choiceID, stage: .saving)) }
         DispatchQueue.main.async {
             if self.isStopped {
                 summary.stopped = true
@@ -246,6 +266,8 @@ final class ImportController {
 
     /// What was read for one choice, and what went wrong while reading it.
     private struct Reading {
+        /// The ImportChoice it was read for.
+        var choiceID: String
         var profile: ImportedProfile
         var problems: [String] = []
         /// Cookies that were found but could not be decrypted.
@@ -273,7 +295,7 @@ final class ImportController {
     /// have opened it after clicking Import): if it is, none of its items is read.
     private static func read(
         _ choices: [ImportChoice], options: ImportOptions, keys: [ImportSource: CookieKey], root: URL,
-        isStopped: () -> Bool, progress: (String) -> Void
+        isStopped: () -> Bool, progress: (ImportProgressEvent) -> Void
     ) -> [Reading] {
         var folders: [String: FolderData] = [:]
         var readings: [Reading] = []
@@ -285,7 +307,7 @@ final class ImportController {
             if opened[choice.source] == nil { opened[choice.source] = isRunning(choice.source) }
             if opened[choice.source] == true {
                 readings.append(Reading(
-                    profile: ImportedProfile(name: choice.title),
+                    choiceID: choice.id, profile: ImportedProfile(name: choice.title),
                     problems: ["\(choice.source.displayName) was opened during the import; quit it and import again."],
                     skipped: true
                 ))
@@ -319,7 +341,7 @@ final class ImportController {
                 }
             }
             readings.append(Reading(
-                profile: profile, problems: data.problems, undecrypted: data.undecrypted, icons: icons
+                choiceID: choice.id, profile: profile, problems: data.problems, undecrypted: data.undecrypted, icons: icons
             ))
         }
         return readings
@@ -359,12 +381,12 @@ final class ImportController {
     }
 
     private static func read(
-        _ folder: URL, of choice: ImportChoice, options: ImportOptions, key: CookieKey?, progress: (String) -> Void
+        _ folder: URL, of choice: ImportChoice, options: ImportOptions, key: CookieKey?, progress: (ImportProgressEvent) -> Void
     ) -> FolderData {
         var data = FolderData()
         let now = Date()
         if options.bookmarks {
-            progress("\(choice.title): reading bookmarks…")
+            progress(ImportProgressEvent(choiceID: choice.id, stage: .readingBookmarks))
             // A profile without bookmarks has no Bookmarks file: that is not a problem.
             let file = folder.appendingPathComponent("Bookmarks")
             if FileManager.default.fileExists(atPath: file.path) {
@@ -376,7 +398,7 @@ final class ImportController {
             }
         }
         if options.history {
-            progress("\(choice.title): reading history…")
+            progress(ImportProgressEvent(choiceID: choice.id, stage: .readingHistory))
             do {
                 data.history = try ChromiumData.history(profileFolder: folder, now: now)
             } catch {
@@ -386,7 +408,7 @@ final class ImportController {
         if options.cookies {
             switch key {
             case .key(let key)?:
-                progress("\(choice.title): reading cookies…")
+                progress(ImportProgressEvent(choiceID: choice.id, stage: .readingCookies))
                 do {
                     let read = try ChromiumData.cookies(profileFolder: folder, key: key, now: now)
                     data.cookies = read.cookies
@@ -419,21 +441,34 @@ final class ImportController {
 
     /// Sets the cookies of the profile at `index` in its new Profile, flushes them to
     /// disk, then goes on to the next profile; `completion` after the last one, or once
-    /// stopped (the summary then says so).
+    /// stopped (the summary then says so). Sends each item's `.writingCookies` and its final
+    /// `.done` or `.failed` event.
     private func writeCookies(
-        from index: Int, cookies: [[ImportedCookie]], summary: ImportSummary,
-        progress: @escaping (String) -> Void, completion: @escaping (ImportSummary) -> Void
+        from index: Int, ids: [String], cookies: [[ImportedCookie]], summary: ImportSummary,
+        progress: @escaping (ImportProgressEvent) -> Void, completion: @escaping (ImportSummary) -> Void
     ) {
         guard index < summary.profiles.count else { return completion(summary) }
         if isStopped {
             var summary = summary
             summary.stopped = true
+            for j in index..<summary.profiles.count {
+                let entry = summary.profiles[j]
+                progress(ImportProgressEvent(choiceID: ids[j], stage: entry.profileID.isEmpty ? .failed : .done, result: entry))
+            }
+            for j in summary.profiles.count..<ids.count {
+                progress(ImportProgressEvent(choiceID: ids[j], stage: .failed))
+            }
             return completion(summary)
         }
         let entry = summary.profiles[index]
         let list = cookies[index]
         let next: (ImportSummary) -> Void = { summary in
-            self.writeCookies(from: index + 1, cookies: cookies, summary: summary, progress: progress, completion: completion)
+            // This item is finished: done, or failed when no Profile was created.
+            let entry = summary.profiles[index]
+            let failed = entry.profileID.isEmpty || self.profiles.profile(entry.profileID) == nil
+            progress(ImportProgressEvent(choiceID: ids[index], stage: failed ? .failed : .done, result: entry))
+            self.writeCookies(from: index + 1, ids: ids, cookies: cookies, summary: summary,
+                              progress: progress, completion: completion)
         }
         // No profile (it could not be created, or the user has deleted it meanwhile):
         // nowhere to put its cookies.
@@ -447,7 +482,7 @@ final class ImportController {
             )
             return next(summary)
         }
-        progress("\(entry.name): importing \(Self.counted(list.count, "cookie"))…")
+        progress(ImportProgressEvent(choiceID: ids[index], stage: .writingCookies))
         setCookies(list, from: 0, result: CookieResult(), in: context) { result in
             // Quitting: the engine is going away, so no flush (Chromium writes on its own exit).
             Self.withTimeout({ done in

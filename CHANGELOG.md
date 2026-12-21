@@ -4,6 +4,62 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### First-launch welcome and import (2026-12-21)
+
+**Added**
+- A welcome card on the very first launch, over the dimmed browser window, in the
+  installer's look (starfield, planet rim glow): Welcome → Bring your stuff over →
+  Importing → All set. Installs from before never see it; quitting midway shows it again
+  next launch until it is finished or skipped (Start fresh).
+- Bring your stuff over shows one tile per browser found (its real icon, "3 Spaces",
+  "2 profiles"), all chosen; chips for Tabs & Spaces, Bookmarks, History and Logins;
+  Customize to pick single Spaces and profiles.
+- Importing shows a row per Profile with its live step, a progress bar and a ✓ with its
+  counts; All set shows the new Profiles with their icons and the totals.
+- A fresh start (Start fresh, or nothing to import) leads to Make it yours: the first
+  Profile's colour, light or dark, icon and name, with a live preview of the sidebar.
+- On the way out of the first launch, "Hello, World" writes itself on in the brand
+  gradient over the starfield, then the screen fades into the browser.
+- Blank tabs show a start page in the same look: a greeting and the date, a search field
+  you type into (Enter opens the address or searches; the Profile's history comes up
+  underneath, ↑↓ to pick, Esc to clear; ⌘L on a blank tab focuses it) and the Profile's
+  most visited sites as tiles.
+- While the card is up, the whole window is dimmed; its title strip still drags it and
+  ⇧⌘W / ⌘M still close or minimize it; other menu commands for that window are off, and
+  closing the window stops an import in progress.
+
+**Changed**
+- File › Import from Another Browser… opens the same card (from Bring your stuff over)
+  instead of the old checkbox sheet.
+- A new install's first Profile is Cosmic Violet (#6366ff), dark, lightly tinted, with no
+  grain and full glass; new Profiles (Create a Profile, imports without a theme) start with
+  full glass. Existing Profiles keep theirs.
+- Library › Suggest loads the contact form's embedded version (`?embed=1`).
+- Edit Profile opens the same in-sidebar panel as Create a Profile (titled Edit Profile,
+  with the Profile's own icon, Save, and Delete Profile… when it isn't the last one)
+  instead of a separate sheet. Create a Profile starts in the same violet, full-glass look,
+  with an icon no Profile uses yet.
+- The crashed-tab screen has the starfield, a floating cracked planet and a glowing Reload.
+- A window with no tabs shows the start page too (its search and sites open a new tab)
+  instead of "No tabs open".
+- The Library's Suggest bar is a small night sky: a sparkle badge, "Have an idea?" and a
+  gradient arrow that slides on under the pointer.
+
+**Fixed**
+- A blank tab's page no longer takes the keyboard when it loads, so the start page's search
+  keeps it: the sidebar's address, ⌘L and a new tab put the cursor there.
+- Clicking the sidebar's address on a blank tab jiggles the start page's search bar with a
+  glowing ring as the cursor lands there (not with Reduce Motion).
+- The start page and the crashed-tab screen fit their pane: they no longer grow wider than
+  it and push the greeting and search off-centre.
+- Favorites are always shown: with none yet, the sidebar has a row of four empty slots to
+  click (adds the shown tab) or drop a tab on. A blank tab's slot opens the New Tab bar.
+- Crash log and reports: every page or app crash is written to `crashes.log` in the data
+  folder (Help › Show Crash Log). The crash screen has **Report this crash**, which opens a
+  GitHub issue filled in with the versions, the site's host and the crash status. After an
+  app crash, the next launch offers to report it with the crashed thread from macOS's crash
+  report. Nothing is sent without the user. Task Manager kills aren't counted.
+
 ### Releases on GitHub (2026-12-21)
 
 **Added**

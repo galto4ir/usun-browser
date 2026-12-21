@@ -4,31 +4,41 @@ import SwiftUI
 import UsunCore
 
 /// One pane: an opaque rounded card with a tab's page and docked DevTools
-/// (`TabContentView`), its crash panel and, when focused among several panes, a ring.
+/// (`TabContentView`), the start page over a blank tab, its crash panel and, when focused
+/// among several panes, a ring.
 final class PaneView: NSView {
     let tabID: String
     private let content = TabContentView()
+    private let startModel = StartPageModel()
+    private let start: NSHostingView<StartPageView>
     private let crash: NSHostingView<CrashedTabPanel>
     private let ring = RingView()
     private weak var model: TabViewModel?
     private var sinks: [AnyCancellable] = []
 
-    init(tabID: String) {
+    init(tabID: String, startPage provider: StartPageProvider?) {
         self.tabID = tabID
+        startModel.provider = provider
+        start = NSHostingView(rootView: StartPageView(model: startModel))
         crash = NSHostingView(rootView: CrashedTabPanel {})
+        // The pane sizes them (their content would otherwise set a size of its own and push
+        // them off the pane's edges).
+        start.sizingOptions = []
+        crash.sizingOptions = []
         super.init(frame: .zero)
-        crash.rootView = CrashedTabPanel { [weak self] in self?.model?.tab?.reload() }
         wantsLayer = true
         layer?.cornerRadius = 8
         layer?.masksToBounds = true
         layer?.backgroundColor = Theme.nsBackground.cgColor
-        // Subview order: the page, then the crash panel and the ring above it.
-        for view in [content, crash, ring] as [NSView] {
+        startModel.onOpen = { [weak self] url in self?.model?.tab?.loadURL(url) }
+        // Subview order: the page, then the start page, the crash panel and the ring above it.
+        for view in [content, start, crash, ring] as [NSView] {
             view.frame = bounds
             view.autoresizingMask = [.width, .height]
             addSubview(view)
         }
         crash.isHidden = true
+        start.isHidden = true
         ring.isHidden = true
     }
 
@@ -41,13 +51,39 @@ final class PaneView: NSView {
         self.model = model
         sinks = []
         crash.isHidden = true
+        start.isHidden = true
         layOutTab()
         guard let model else { return }
         sinks.append(model.$devToolsRevision.dropFirst().sink { [weak self] _ in
             // After the change is published (the tab has updated its state by then).
             DispatchQueue.main.async { self?.layOutTab() }
         })
-        sinks.append(model.$isCrashed.sink { [weak self] crashed in self?.crash.isHidden = !crashed })
+        sinks.append(model.$isCrashed.sink { [weak self] crashed in
+            guard let self else { return }
+            if crashed { self.updateCrashPanel() }
+            self.crash.isHidden = !crashed
+        })
+        sinks.append(model.$record.map { $0.url.isEmpty || $0.url == "about:blank" }.removeDuplicates()
+            .sink { [weak self] blank in
+                guard let self else { return }
+                if blank { self.startModel.refresh() }
+                self.start.isHidden = !blank
+            })
+    }
+
+    /// The crash screen's Reload, and its Report link when the page really crashed (read
+    /// after the crash: `lastCrash` is set before `isCrashed` publishes).
+    private func updateCrashPanel() {
+        let report = model?.lastCrash
+        crash.rootView = CrashedTabPanel(
+            onReload: { [weak self] in self?.model?.tab?.reload() },
+            onReport: report.map { report in
+                { [weak self] in
+                    guard let model = self?.model else { return }
+                    model.onWantsNewTab?(model, report.issueURL, false)
+                }
+            }
+        )
     }
 
     /// Puts the tab's page (and docked DevTools) in the card. The page lives inside
@@ -60,6 +96,14 @@ final class PaneView: NSView {
 
     var showsFocusRing = false {
         didSet { ring.isHidden = !showsFocusRing }
+    }
+
+    /// Puts the keyboard in the start page's search field; false when the tab isn't blank.
+    func focusStartPage(nudge: Bool = false) -> Bool {
+        guard !start.isHidden, let window else { return false }
+        window.makeFirstResponder(start)
+        startModel.focus(nudge: nudge)
+        return true
     }
 
     /// Lets the page go: the next pane that shows the tab adds it to itself.
@@ -109,6 +153,8 @@ final class SplitContentView: NSView {
 
     /// A divider drag ended, or a double-click equalized: the new layout.
     var onResize: ((SplitLayout) -> Void)?
+    /// Blank tabs' start pages get their sites and search from here.
+    weak var startPage: StartPageProvider?
 
     /// The shown layout (a property named `layout` would clash with NSView's `layout()`).
     private(set) var splitLayout: SplitLayout?
@@ -117,6 +163,11 @@ final class SplitContentView: NSView {
     /// again (a title changed) keeps the dragged one; any other layout ends the drag.
     private var dragBase: SplitLayout?
     private var panes: [String: NSView] = [:]
+    /// ⌘L on a blank tab: its start page's search field takes the keyboard (false: not blank).
+    func focusStartPage(_ tabID: String, nudge: Bool = false) -> Bool {
+        (panes[tabID] as? PaneView)?.focusStartPage(nudge: nudge) ?? false
+    }
+
     /// Where the panes and dividers are; nil with nothing shown.
     private(set) var frames: SplitFrames?
 
@@ -144,7 +195,7 @@ final class SplitContentView: NSView {
             if panes[id] == nil {
                 let view: NSView = id == SplitLayout.placeholderID
                     ? NSHostingView(rootView: PlaceholderPane())
-                    : PaneView(tabID: id)
+                    : PaneView(tabID: id, startPage: startPage)
                 if id == SplitLayout.placeholderID {
                     view.wantsLayer = true
                     view.layer?.cornerRadius = 8

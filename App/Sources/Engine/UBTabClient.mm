@@ -143,6 +143,17 @@ bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
   return true;
 }
 
+// A blank tab loading takes no keyboard: its start page's search field has it (a click
+// on the page or focusPage still focuses it).
+bool UBTabClient::OnSetFocus(CefRefPtr<CefBrowser> browser, FocusSource source) {
+  if (source != FOCUS_SOURCE_NAVIGATION) {
+    return false;
+  }
+  CefRefPtr<CefFrame> frame = browser->GetMainFrame();
+  const std::string url = frame ? frame->GetURL().ToString() : std::string();
+  return url.empty() || url == "about:blank";
+}
+
 void UBTabClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   if (browser_id_ != 0) {
     return;  // already serving a browser; ignore any other
@@ -285,5 +296,5 @@ void UBTabClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
   }
   NSLog(@"Usun: renderer ended (status %d, code %d): %@", (int)status, error_code,
         ToNSString(error_string));
-  [tab_ rendererTerminated];
+  [tab_ rendererTerminatedWithStatus:(int)status code:error_code];
 }

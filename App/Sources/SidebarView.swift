@@ -28,9 +28,13 @@ struct SidebarView: View {
     }
 
     /// The shown tab can join Favorites (it is not one yet).
+    /// The shown tab can join Favorites: it isn't one yet and has a page (a blank tab's
+    /// slot opens the New Tab bar instead).
     private var canFavoriteSelected: Bool {
-        guard let id = state.selectedID else { return false }
-        return !state.list.favorites.contains { $0.id == id }
+        guard let selected = state.selected, !selected.url.isEmpty, selected.url != "about:blank" else {
+            return false
+        }
+        return !state.list.favorites.contains { $0.id == selected.id }
     }
 
     private func addFavorite() {
@@ -49,27 +53,26 @@ struct SidebarView: View {
             GeometryReader { viewport in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 2) {
-                        if !state.list.favorites.isEmpty {
-                            FavoritesGrid(
-                                favorites: state.list.favorites,
-                                selectedID: state.selectedID,
-                                model: { state.model($0) },
-                                onSelect: { state.select($0) },
-                                actions: FavoritesGrid.Actions(
-                                    onRemove: { state.removeFromFavorites($0) },
-                                    onClose: { state.closeTab($0) },
-                                    dropDelegate: { id in
-                                        delegate(id.map { .before($0) } ?? .endOf(.favorite))
-                                    }
-                                ),
-                                // The empty slot: the shown tab joins Favorites (or, if it is
-                                // one already, a new tab starts there to be dragged in).
-                                onAdd: addFavorite,
-                                addHelp: canFavoriteSelected
-                                    ? "Add This Tab to Favorites" : "New Tab"
-                            )
-                            .padding(.bottom, 8)
-                        }
+                        // Always shown: with no favorites, a row of empty slots.
+                        FavoritesGrid(
+                            favorites: state.list.favorites,
+                            selectedID: state.selectedID,
+                            model: { state.model($0) },
+                            onSelect: { state.select($0) },
+                            actions: FavoritesGrid.Actions(
+                                onRemove: { state.removeFromFavorites($0) },
+                                onClose: { state.closeTab($0) },
+                                dropDelegate: { id in
+                                    delegate(id.map { .before($0) } ?? .endOf(.favorite))
+                                }
+                            ),
+                            // The empty slot: the shown tab joins Favorites (or, if it is
+                            // one already, a new tab starts there to be dragged in).
+                            onAdd: addFavorite,
+                            addHelp: canFavoriteSelected
+                                ? "Add This Tab to Favorites" : "New Tab"
+                        )
+                        .padding(.bottom, 8)
                         ProfileLabelRow(profile: profile, menu: profileMenu)
                         ForEach(pinnedRows) { row in
                             pinnedRow(row)

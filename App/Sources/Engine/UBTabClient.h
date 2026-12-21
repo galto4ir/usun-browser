@@ -19,7 +19,8 @@ class UBTabClient : public CefClient,
                     public CefLifeSpanHandler,
                     public CefLoadHandler,
                     public CefDisplayHandler,
-                    public CefRequestHandler {
+                    public CefRequestHandler,
+                    public CefFocusHandler {
  public:
   explicit UBTabClient(UBTab* tab) : tab_(tab) {}
   UBTabClient(const UBTabClient&) = delete;
@@ -30,6 +31,7 @@ class UBTabClient : public CefClient,
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override;
 
   // CefContextMenuHandler
@@ -60,6 +62,9 @@ class UBTabClient : public CefClient,
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   bool DoClose(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
+
+  // CefFocusHandler
+  bool OnSetFocus(CefRefPtr<CefBrowser> browser, FocusSource source) override;
 
   // CefDisplayHandler
   void OnAddressChange(CefRefPtr<CefBrowser> browser,

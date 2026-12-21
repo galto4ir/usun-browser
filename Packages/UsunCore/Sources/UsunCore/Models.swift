@@ -23,7 +23,7 @@ public struct ProfileRecord: Equatable, Sendable, Identifiable {
         appearance: ThemeAppearance = ProfileTheme.newProfile.appearance,
         intensity: Double = ProfileTheme.newProfile.intensity,
         grain: Double = ProfileTheme.newProfile.grain,
-        glass: Double = ProfileTheme.standardGlass
+        glass: Double = ProfileTheme.newProfile.glass
     ) {
         self.id = id
         self.name = name
@@ -50,10 +50,11 @@ public struct ProfileRecord: Equatable, Sendable, Identifiable {
     /// Created on first launch. Its id is "personal" so Plan 1's data folder
     /// (`Profiles/personal`, with the user's logins) keeps working.
     public static let firstProfile = ProfileRecord(
-        id: "personal", name: "Personal", icon: "⚡", color: "#00c2ff", position: 0,
-        appearance: ProfileTheme.existingProfile.appearance,
-        intensity: ProfileTheme.existingProfile.intensity,
-        grain: ProfileTheme.existingProfile.grain
+        id: "personal", name: "Personal", icon: "⚡", color: "#6366ff", position: 0,
+        appearance: ProfileTheme.firstProfile.appearance,
+        intensity: ProfileTheme.firstProfile.intensity,
+        grain: ProfileTheme.firstProfile.grain,
+        glass: ProfileTheme.firstProfile.glass
     )
 }
 

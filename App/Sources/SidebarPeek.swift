@@ -44,10 +44,8 @@ struct SidebarPeek: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(palette.addressFill(hovering: false).color))
 
             VStack(spacing: 2) {
-                if !snapshot.favorites.isEmpty {
-                    FavoritesGrid(favorites: snapshot.favorites, selectedID: snapshot.selectedID, icons: snapshot.favicons)
-                        .padding(.bottom, 8)
-                }
+                FavoritesGrid(favorites: snapshot.favorites, selectedID: snapshot.selectedID, icons: snapshot.favicons)
+                    .padding(.bottom, 8)
                 ProfileLabelRow(profile: snapshot.profile)
                 ForEach(PinnedRow.rows(snapshot.pinnedTree, selectedID: selectedRowID)) { pinned in
                     switch pinned {

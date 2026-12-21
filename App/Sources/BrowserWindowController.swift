@@ -22,6 +22,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     var onNewProfile: (() -> Void)?
     var onEditProfile: ((String) -> Void)?
     var onDeleteProfile: ((String) -> Void)?
+    /// The welcome or import card covers this window (AppDelegate sets it): its menu items
+    /// and shortcuts are off, so they can't act on the browser behind the card.
+    var isShowingCard = false
 
     private static let autosaveName = "UsunBrowserWindow"
     private let webContainer = NSView()
@@ -29,7 +32,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let splitContent = SplitContentView()
     /// Above the panes during a sidebar tab drag: dropping on a pane's edge splits there.
     private let dropOverlay = DropOverlayView()
-    private let emptyPanel: NSHostingView<EmptyTabsPanel>
+    /// With no tabs: the start page, whose search and sites open a new tab.
+    private let emptyModel = StartPageModel()
+    private let emptyPanel: NSHostingView<StartPageView>
     private let revealEdge = EdgeHoverView()
     private let resizeHandle = SidebarResizeHandle()
     /// "Create a Profile" in the sidebar.
@@ -38,6 +43,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     let library = LibraryModel()
     /// Creates the profile the sidebar's panel describes (name, icon, colour, theme).
     var onCreateProfile: ((_ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void)?
+    /// Edit Profile's Save: the profile's id and its new name, icon, colour and theme.
+    var onSaveProfile: ((_ id: String, _ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void)?
     private var widthSink: AnyCancellable?
     private var librarySink: AnyCancellable?
     /// The width when a drag at the sidebar's edge began.
@@ -78,9 +85,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         self.session = session
         slide = ProfileSlide(session: session)
         profileMenu = ProfileMenuModel(session: session)
-        emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak session] in
-            session?.current.requestCommandBar(.newTab)
-        })
+        emptyPanel = NSHostingView(rootView: StartPageView(model: emptyModel))
+        emptyModel.onOpen = { [weak session] url in
+            guard let url = URL(string: url) else { return }
+            session?.current.newTab(url: url)
+        }
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
@@ -118,6 +127,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             self?.updatePictureInPicture()
         }
         setUpSidebarResizing()
+        splitContent.startPage = self
+        emptyModel.provider = self
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
             // Shows what the list kept: a layout it refused springs back.
@@ -195,6 +206,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             onNewProfile: { [weak self] in self?.onNewProfile?() },
             creator: profileCreator,
             onCreateProfile: { [weak self] in self?.createProfile() },
+            onDeleteEditedProfile: { [weak self] in
+                guard let self, let id = self.profileCreator.editingID else { return }
+                self.profileCreator.close()
+                self.onDeleteProfile?(id)
+            },
             library: library
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
@@ -217,6 +233,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         revealEdge.isHidden = true
 
         // Each pane is its own opaque card (PaneView); so is the "no tabs" panel.
+        emptyPanel.sizingOptions = []  // the constraints below decide
         emptyPanel.wantsLayer = true
         emptyPanel.layer?.cornerRadius = 8
         emptyPanel.layer?.masksToBounds = true
@@ -327,6 +344,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if commandBar?.model.mode != .pickForPane || state.pendingPane == nil { commandBar?.close() }
         layOutPanes()
         emptyPanel.isHidden = model != nil
+        if model == nil { emptyModel.refresh() }
         // The window title (Window menu, Mission Control) follows the tab's title. Set only
         // when it changes: each set updates the Window menu and accessibility (~1 ms).
         titleSink = nil
@@ -389,11 +407,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// Space, out of the Dock if minimised), its Profile shown and the tab selected.
     func showTab(_ tabID: String, profileID: String) {
         guard let window, let target = session.states[profileID] else { return }
-        if session.current.profileRecord.id != profileID {
-            profileCreator.close()
-            slide.show(profileID)
+        // Under the welcome or import card the tab and Profile stay as they are (the
+        // picture-in-picture window stays open): the window only comes forward.
+        if !isShowingCard {
+            if session.current.profileRecord.id != profileID {
+                profileCreator.close()
+                slide.show(profileID)
+            }
+            target.select(tabID)
         }
-        target.select(tabID)
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -651,11 +673,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         window?.makeKey()
     }
 
+    /// Opens "Edit Profile" in the sidebar: the Create a Profile panel, filled in.
+    func beginEditingProfile(_ record: ProfileRecord) {
+        library.close()
+        profileCreator.open(editing: record, canDelete: session.profiles.profiles.count > 1)
+        if !state.sidebarVisible { state.sidebarVisible = true }
+        window?.makeKey()
+    }
+
     private func createProfile() {
         let creator = profileCreator
         guard !creator.trimmedName.isEmpty else { return }
         creator.close()
-        onCreateProfile?(creator.trimmedName, creator.icon, creator.color, creator.theme)
+        if let id = creator.editingID {
+            onSaveProfile?(id, creator.trimmedName, creator.icon, creator.color, creator.theme)
+        } else {
+            onCreateProfile?(creator.trimmedName, creator.icon, creator.color, creator.theme)
+        }
     }
 
     func switchProfile(to id: String) {
@@ -680,8 +714,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// ⌘T (`.newTab`), ⌘L (`.editCurrent`: the selected tab; with none, like ⌘T), or
     /// ⌘D/⇧⌘D's `.pickForPane` (what the waiting empty pane shows).
     func showCommandBar(_ mode: CommandBarMode) {
-        guard let window, window.attachedSheet == nil, !state.isShuttingDown else {
+        guard let window, window.attachedSheet == nil, !isShowingCard, !state.isShuttingDown else {
             if mode == .pickForPane { state.cancelPendingPane() }
+            return
+        }
+        // ⌘L on a blank tab: its start page's search field takes the keyboard instead.
+        if mode == .editCurrent, let selected = state.selected, splitContent.focusStartPage(selected.id, nudge: true) {
+            commandBar?.close()
             return
         }
         // A pick bar's pane was set just before this call (beginSplit): the old bar closing
@@ -884,7 +923,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// After the bar has let go of the keyboard, hand it to the page.
     private func focusPageSoon() {
-        DispatchQueue.main.async { [weak self] in self?.state.selected?.tab?.focusPage() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let selected = self.state.selected else { return }
+            // A blank tab's keyboard goes to its start page's search field, not the empty page.
+            if self.splitContent.focusStartPage(selected.id) { return }
+            selected.tab?.focusPage()
+        }
     }
 
     // MARK: Menu actions (reached through the responder chain)
@@ -1096,6 +1140,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // Every item that reaches this controller acts on its window.
+        if isShowingCard { return false }
         let tab = state.selected
         switch item.action {
         case #selector(usunGoBack(_:)):
@@ -1239,5 +1285,14 @@ final class HoverTracker: NSObject {
 
     @objc(mouseExited:) func mouseExited(with event: NSEvent) {
         onExit?()
+    }
+}
+
+// MARK: Start page
+
+extension BrowserWindowController: StartPageProvider {
+    func startPageSites() -> [StartPageSite] { state.startPageSites() }
+    func startPageSuggestions(for query: String) -> [HistoryEntry] {
+        (try? state.history?.search(profileID: state.profileRecord.id, query: query, limit: 6)) ?? []
     }
 }

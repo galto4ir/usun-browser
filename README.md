@@ -106,7 +106,10 @@ in the command bar). Pinned tabs stay.
 
 ## Import
 
-File › Import from Another Browser… brings your old browser over. From **Arc**, every Space
+The first time you open Usun Browser, a welcome card over the window offers to bring your
+old browser over: pick the browsers it found (Customize picks single Spaces or profiles),
+watch each Profile come in, and start browsing. Later, File › Import from Another Browser…
+opens the same card. From **Arc**, every Space
 becomes a Profile with its name, icon, theme and colour, plus its favorites, pinned tabs with
 folders, today tabs and site icons. From **Arc, Chrome, Brave and Edge**, each profile's
 bookmarks, history and cookies (so you stay logged in) come too. Saved passwords are not
@@ -114,6 +117,17 @@ imported, only counted. The importer reads copies of the other browser's files a
 changes them, and nothing leaves your Mac. macOS asks once per browser for its "Safe Storage"
 Keychain key, which decrypts the cookies. Quit the browser you are importing first. An import
 always creates new Profiles. Firefox and open tabs from Chrome-family browsers come later.
+
+## Crashes
+
+Nothing is sent automatically. Each crash is written as one line to `crashes.log` in the data
+folder (`~/Library/Application Support/Usun Browser/`). Help › Show Crash Log shows that file
+in the Finder. A crashed page's screen has **Report this crash**, which opens a GitHub issue
+in a new tab. The issue is filled in with the app and macOS versions, the site's host (never
+the full address) and why the page ended. If the whole app crashed, the next launch offers
+the same for it, with where it crashed from macOS's crash report (function names only, no
+file paths). You read and edit the issue before sending it. Pages ended on purpose, from the
+Task Manager or to save memory, are not counted as crashes.
 
 ## Making a release
 

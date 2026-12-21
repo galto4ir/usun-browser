@@ -27,6 +27,7 @@ struct SessionSidebar: View {
     let onNewProfile: () -> Void
     @ObservedObject var creator: ProfileCreator
     let onCreateProfile: () -> Void
+    var onDeleteEditedProfile: () -> Void = {}
     @ObservedObject var library: LibraryModel
     /// The sidebar is hidden (and may slide out over the page): it draws the theme colour
     /// itself, opaque. Set by the window controller; SwiftUI misses the change otherwise,
@@ -113,7 +114,7 @@ struct SessionSidebar: View {
         .allowsHitTesting(!creator.isOpen && !library.isOpen)
         .overlay {
             if creator.isOpen {
-                CreateProfilePanel(creator: creator, onCreate: onCreateProfile)
+                CreateProfilePanel(creator: creator, onCreate: onCreateProfile, onDelete: onDeleteEditedProfile)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             } else if library.isOpen {
                 // The Library fills the sidebar too (as in Arc); the tabs stay built underneath.
