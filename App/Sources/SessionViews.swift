@@ -84,9 +84,8 @@ struct SessionSidebar: View {
             MemoryFooter()
                 .opacity(library.peeking ? 0 : 1)
             }
-            // Hovering the Library button: the newest downloads over the tabs' foot, the
-            // tabs dimmed behind them (as in Arc).
-            .opacity(library.peeking ? 0.25 : 1)
+            // Hovering the Library button: the newest downloads over the tabs' foot, on the
+            // theme colour that fades out at its top edge; the tabs above stay as they are.
             .overlay(alignment: .bottom) {
                 if library.peeking {
                     RecentDownloadsPeek(onOpenLibrary: { library.open(.downloads) })

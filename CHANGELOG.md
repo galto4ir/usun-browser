@@ -9,7 +9,7 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 **Added**
 - Hovering the Library button shows the 4 newest downloads above it, as in Arc: running
   downloads first with their progress, then files with a thumbnail and how long ago they
-  came ("3 days ago", "Yesterday", "Just now"). The tabs dim behind the list. A click opens
+  came ("3 days ago", "Yesterday", "Just now"). A click opens
   the file (a running download opens the Library); files can be dragged out. The list
   stays while the pointer is on it and goes 0.3 s after it leaves.
 - The list has the sidebar's theme colour behind it, so tabs don't show through, fading
