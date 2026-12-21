@@ -16,9 +16,9 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   Customize to pick single Spaces and profiles.
 - Importing shows a row per Profile with its live step, a progress bar and a ✓ with its
   counts; All set shows the new Profiles with their icons and the totals.
-- While the card is up, the window's traffic lights and title strip still work (close,
-  minimize, drag); menu commands for that window are off, and closing the window stops
-  an import in progress.
+- While the card is up, the whole window is dimmed; its title strip still drags it and
+  ⇧⌘W / ⌘M still close or minimize it; other menu commands for that window are off, and
+  closing the window stops an import in progress.
 
 **Changed**
 - File › Import from Another Browser… opens the same card (from Bring your stuff over)

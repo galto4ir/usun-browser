@@ -66,15 +66,12 @@ private final class WelcomeLayout: ObservableObject {
     @Published var cornerRadius: CGFloat = 0
 }
 
-/// The whole window, with its rounded corners, less a hole at its top-left corner.
+/// The whole window, with its rounded corners.
 private struct DimShape: Shape {
-    var hole: CGSize
     var cornerRadius: CGFloat
 
     func path(in rect: CGRect) -> Path {
-        let window = Path(roundedRect: rect, cornerRadius: cornerRadius, style: .continuous)
-        guard hole.width > 0, hole.height > 0 else { return window }
-        return window.subtracting(Path(CGRect(origin: rect.origin, size: hole)))
+        Path(roundedRect: rect, cornerRadius: cornerRadius, style: .continuous)
     }
 }
 
@@ -93,19 +90,16 @@ private struct WindowDragArea: NSViewRepresentable {
     func updateNSView(_ view: DragView, context: Context) {}
 }
 
-/// The dim layer (a blur of the browser behind, darkened) over the whole window but the
-/// traffic lights, the rest of the title strip dragging the window, and the card centred
-/// below the strip.
+/// The dim layer (a blur of the browser behind, darkened) over the whole window, its title
+/// strip dragging the window, and the card centred below the strip.
 private struct WelcomeOverlay: View {
     @ObservedObject var model: ImportFlowModel
     @ObservedObject var layout: WelcomeLayout
 
     var body: some View {
         let strip = layout.strip
-        // Nothing is drawn in the hole, so clicks there reach the traffic lights.
-        // No dim (nor clicks) outside the window's rounded corners either.
-        let dim = DimShape(hole: CGSize(width: strip > 0 ? Theme.trafficLightsWidth : 0, height: strip),
-                           cornerRadius: layout.cornerRadius)
+        // No dim (nor clicks) outside the window's rounded corners.
+        let dim = DimShape(cornerRadius: layout.cornerRadius)
         ZStack(alignment: .topLeading) {
             // Clicks on the dim layer do nothing (the panel takes them; nothing handles them).
             ZStack {
@@ -120,15 +114,14 @@ private struct WelcomeOverlay: View {
             if strip > 0 {
                 WindowDragArea()
                     .frame(maxWidth: .infinity).frame(height: strip)
-                    .padding(.leading, Theme.trafficLightsWidth)
             }
         }
         .ignoresSafeArea()
     }
 }
 
-/// Shows one welcome or import card over a browser window (its traffic lights and window
-/// dragging keep working), sized to it and kept there while the window resizes or goes
+/// Shows one welcome or import card over a browser window (dimming all of it; its title
+/// strip still drags the window), sized to it and kept there while the window resizes or goes
 /// full screen. Closes with its window; closing mid-import stops the import.
 final class WelcomePanelController: NSObject {
     /// The smallest browser window the card fits in, while it is shown.

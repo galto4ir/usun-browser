@@ -6,11 +6,12 @@ import UsunCore
 /// showing one step of an ImportFlowModel. Steps slide sideways; the background stays.
 struct WelcomeCard: View {
     @ObservedObject var model: ImportFlowModel
-    static let width: CGFloat = 440
+    static let width: CGFloat = 480
 
     var body: some View {
+        // The content alone sizes the card; the background (wider than the card, for the
+        // planet's curve) only fills it.
         ZStack {
-            WelcomeCardBackground()
             Group {
                 switch model.step {
                 case .welcome: WelcomeStep(model: model)
@@ -26,6 +27,7 @@ struct WelcomeCard: View {
         }
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
+        .background(WelcomeCardBackground())
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.10)))
         // The big shadows come from a plain shape behind, not from the whole card's contents.
@@ -47,7 +49,7 @@ struct WelcomeCardBackground: View {
         ZStack(alignment: .bottom) {
             RadialGradient(colors: [Color(hex: 0x1D2370), Theme.panel, Color(hex: 0x070B1F)],
                            center: UnitPoint(x: 0.5, y: 1.25), startRadius: 0, endRadius: 520)
-            // Stars are laid out in a fixed 440 × 600 space from the top, so they stay put
+            // Stars are laid out in a fixed card-wide × 600 space from the top, so they stay put
             // while the card's height animates between steps.
             Canvas { context, size in
                 let field = CGSize(width: WelcomeCard.width, height: 600)
@@ -241,6 +243,7 @@ private struct TileView: View {
             VStack(spacing: 6) {
                 BrowserIcon(source: tile.source)
                 Text(tile.title).font(Theme.ui(12.5, .semibold)).foregroundColor(Theme.foreground)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                 Text(tile.detail).font(Theme.ui(10.5)).foregroundColor(Theme.muted)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 12)
