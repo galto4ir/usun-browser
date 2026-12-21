@@ -27,7 +27,49 @@ final class LibraryModel: ObservableObject {
     /// The window's current profile: the Suggest page runs in it.
     var profile: (() -> UBProfileContext?)?
 
+    // MARK: Hover list
+
+    /// The newest downloads shown above the Library button while it is hovered (as in Arc).
+    @Published private(set) var peeking = false
+    private var overButton = false
+    private var overPeek = false
+    private var peekTimer: Timer?
+
+    /// The pointer entered or left the Library button.
+    func hoverButton(_ inside: Bool) {
+        overButton = inside
+        updatePeek(delay: inside ? 0.25 : 0.3)
+    }
+
+    /// The pointer entered or left the hover list (it stays while the pointer is on it).
+    func hoverPeek(_ inside: Bool) {
+        overPeek = inside
+        updatePeek(delay: 0.3)
+    }
+
+    func endPeek() {
+        peekTimer?.invalidate()
+        overButton = false
+        overPeek = false
+        peeking = false
+    }
+
+    private func updatePeek(delay: TimeInterval) {
+        peekTimer?.invalidate()
+        let wanted = (overButton || overPeek) && !isOpen
+        guard wanted != peeking else { return }
+        peekTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let still = (self.overButton || self.overPeek) && !self.isOpen
+                if still { DownloadManager.shared.ensureWatching() }
+                self.peeking = still
+            }
+        }
+    }
+
     func open(_ part: Part? = nil) {
+        endPeek()
         if let part { self.part = part }
         isOpen = true
         DownloadManager.shared.ensureWatching()
@@ -649,6 +691,7 @@ final class ThumbnailCache {
 struct LibraryButton: View {
     let isOpen: Bool
     let action: () -> Void
+    var onHover: (Bool) -> Void = { _ in }
     @ObservedObject var downloads: DownloadManager = .shared
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -694,7 +737,7 @@ struct LibraryButton: View {
         .foregroundColor(lifted ? palette.primaryText.color : palette.secondaryText.color)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.55),
                    value: lifted)
-        .onHover { hovering = $0 }
+        .onHover { hovering = $0; onHover($0) }
         .help(downloads.isDownloading ? "Library: downloading…" : "Library (⇧⌘J)")
     }
 }
@@ -742,5 +785,91 @@ private struct LibraryBoxIcon: View {
             .offset(y: 3.5)
         }
         .frame(width: 18, height: 18)
+    }
+}
+
+// MARK: - Hover list
+
+/// The newest downloads above the Library button while it is hovered (as in Arc): running
+/// downloads with their progress, then the newest files with how long ago they came. A
+/// click opens the file; a file can be dragged out.
+struct RecentDownloadsPeek: View {
+    static let limit = 4
+    let onOpenLibrary: () -> Void
+    @ObservedObject var downloads: DownloadManager = .shared
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        let active = Array(downloads.active.prefix(Self.limit))
+        let files = DownloadsLibrary.recent(downloads.files, limit: Self.limit - active.count)
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(active) { download in
+                PeekRow(icon: { Image(nsImage: NSWorkspace.shared.icon(for: .init(filenameExtension: download.url.pathExtension) ?? .data))
+                        .resizable().frame(width: 34, height: 34) },
+                        name: download.name, detail: download.progressText,
+                        fraction: download.fraction, failed: download.isFailed) { onOpenLibrary() }
+            }
+            ForEach(files) { file in
+                PeekRow(icon: { FileThumbnail(url: file.url, side: 34) },
+                        name: file.name, detail: DownloadsLibrary.ago(file.date, now: Date())) {
+                    DownloadManager.shared.open(file.url)
+                }
+                .onDrag { NSItemProvider(contentsOf: file.url) ?? NSItemProvider() }
+            }
+            if active.isEmpty, files.isEmpty {
+                Text("No downloads yet")
+                    .font(Theme.ui(13)).foregroundColor(palette.secondaryText.color)
+                    .frame(maxWidth: .infinity).padding(.vertical, 16)
+            }
+        }
+        .padding(6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct PeekRow<Icon: View>: View {
+    @ViewBuilder let icon: () -> Icon
+    let name: String
+    let detail: String
+    var fraction: Double? = nil
+    var failed = false
+    var showsBar = false
+    let action: () -> Void
+    @Environment(\.themePalette) private var palette
+    @State private var hovering = false
+
+    init(@ViewBuilder icon: @escaping () -> Icon, name: String, detail: String,
+         fraction: Double? = nil, failed: Bool = false, action: @escaping () -> Void) {
+        self.icon = icon
+        self.name = name
+        self.detail = detail
+        self.fraction = fraction
+        self.failed = failed
+        self.showsBar = fraction != nil || failed || detail.contains("%")
+        self.action = action
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            icon()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(Theme.ui(14, .medium)).lineLimit(1).truncationMode(.middle)
+                    .foregroundColor(palette.primaryText.color)
+                if showsBar { ProgressBar(fraction: fraction, failed: failed).padding(.vertical, 2) }
+                Text(detail)
+                    .font(Theme.ui(12)).monospacedDigit().lineLimit(1)
+                    .foregroundColor(failed ? Theme.red : palette.secondaryText.color)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
+            .fill(hovering ? palette.hover.color : .clear))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(perform: action)
+        .help(name)
     }
 }

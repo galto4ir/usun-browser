@@ -115,6 +115,40 @@ public enum DownloadsLibrary {
 
     /// Files (already sorted newest first) grouped by day: "Today", "Yesterday", "N days ago"
     /// within a week, then one section per month ("November 2026").
+    /// The newest `limit` files (the Library button's hover list, as in Arc).
+    public static func recent(_ files: [File], limit: Int) -> [File] {
+        Array(files.sorted { $0.date > $1.date }.prefix(max(0, limit)))
+    }
+
+    /// "Just now", "5 minutes ago", "3 hours ago", "Yesterday", "2 days ago",
+    /// "1 week ago", "3 weeks ago", then the month ("November 2026").
+    public static func ago(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return "Just now" }
+        if seconds < 3600 {
+            let minutes = Int(seconds / 60)
+            return minutes == 1 ? "1 minute ago" : "\(minutes) minutes ago"
+        }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
+                                           to: calendar.startOfDay(for: now)).day ?? 0
+        if days <= 0 {
+            let hours = Int(seconds / 3600)
+            return hours == 1 ? "1 hour ago" : "\(hours) hours ago"
+        }
+        if days == 1 { return "Yesterday" }
+        if days < 7 { return "\(days) days ago" }
+        if days < 28 {
+            let weeks = days / 7
+            return weeks == 1 ? "1 week ago" : "\(weeks) weeks ago"
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "LLLL yyyy"
+        return formatter.string(from: date)
+    }
+
     public static func sections(_ files: [File], now: Date, calendar: Calendar = .current) -> [Section] {
         var result: [Section] = []
         for file in files {

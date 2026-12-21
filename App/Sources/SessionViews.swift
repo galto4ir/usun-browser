@@ -60,6 +60,7 @@ struct SessionSidebar: View {
     /// neighbour the window doesn't hold yet slides in as a still copy (SidebarPeek).
     private var panel: some View {
         VStack(spacing: 0) {
+            VStack(spacing: 0) {
             GeometryReader { proxy in
                 let width = proxy.size.width
                 ZStack(alignment: .topLeading) {
@@ -79,7 +80,21 @@ struct SessionSidebar: View {
                 if session.current.profileRecord.id != profileID { slide.show(profileID) }
                 session.states[profileID]?.select(tabID)
             }
+            .opacity(library.peeking ? 0 : 1)
             MemoryFooter()
+                .opacity(library.peeking ? 0 : 1)
+            }
+            // Hovering the Library button: the newest downloads over the tabs' foot, the
+            // tabs dimmed behind them (as in Arc).
+            .opacity(library.peeking ? 0.25 : 1)
+            .overlay(alignment: .bottom) {
+                if library.peeking {
+                    RecentDownloadsPeek(onOpenLibrary: { library.open(.downloads) })
+                        .onHover { library.hoverPeek($0) }
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: library.peeking)
 
             ProfileBar(
                 profiles: session.profiles,
@@ -89,7 +104,8 @@ struct SessionSidebar: View {
                 onSelect: { creator.close(); slide.show($0) },
                 onNew: onNewProfile,
                 libraryOpen: library.isOpen,
-                onLibrary: { creator.close(); library.toggle() }
+                onLibrary: { creator.close(); library.endPeek(); library.toggle() },
+                onLibraryHover: { library.hoverButton($0) }
             )
         }
         // Hidden under "Create a Profile" (tabs and footer alike): the panel fills the
@@ -203,6 +219,7 @@ struct ProfileBar: View {
     let onNew: () -> Void
     var libraryOpen = false
     var onLibrary: () -> Void = {}
+    var onLibraryHover: (Bool) -> Void = { _ in }
 
     @State private var hoveringNew = false
     @State private var showingNewMenu = false
@@ -211,7 +228,7 @@ struct ProfileBar: View {
     var body: some View {
         HStack(spacing: 4) {
             // As wide as the "+", so the icons sit in the middle of the sidebar.
-            LibraryButton(isOpen: libraryOpen, action: onLibrary)
+            LibraryButton(isOpen: libraryOpen, action: onLibrary, onHover: onLibraryHover)
             // Centred while they fit; scrolling once there are too many.
             ViewThatFits(in: .horizontal) {
                 profileIcons
