@@ -51,9 +51,11 @@ final class WelcomePanel: NSPanel {
     }
 }
 
-/// The browser window's title strip, as the overlay leaves it: its height (0 in full screen).
+/// The browser window as the overlay follows it: its title strip's height and its corner
+/// radius (both 0 in full screen).
 private final class WelcomeLayout: ObservableObject {
     @Published var strip: CGFloat = 0
+    @Published var cornerRadius: CGFloat = 0
 }
 
 /// The whole window less a hole at its top-left corner (filled even-odd).
@@ -100,6 +102,8 @@ private struct WelcomeOverlay: View {
                 dim.fill(.ultraThinMaterial, style: eoFill)
                 dim.fill(Theme.background.opacity(0.55), style: eoFill)
             }
+            // The window's rounded corners: no dim outside them.
+            .clipShape(RoundedRectangle(cornerRadius: layout.cornerRadius, style: .continuous))
             .contentShape(dim, eoFill: true)
             VStack(spacing: 0) {
                 Color.clear.frame(height: strip).allowsHitTesting(false)
@@ -121,6 +125,13 @@ private struct WelcomeOverlay: View {
 final class WelcomePanelController: NSObject {
     /// The smallest browser window the card fits in, while it is shown.
     static let minimumWindowSize = NSSize(width: 640, height: 600)
+
+    /// A titled window's corner radius (no toolbar). macOS has no public API for it: these
+    /// are the system's usual values (macOS 26 rounds windows more than earlier versions).
+    static var windowCornerRadius: CGFloat {
+        if #available(macOS 26, *) { return 16 }
+        return 10
+    }
 
     let model: ImportFlowModel
     private let panel = WelcomePanel()
@@ -224,9 +235,9 @@ final class WelcomePanelController: NSObject {
     /// Covers the whole parent window; the overlay leaves its title strip (none in full screen).
     private func fit() {
         guard let parent, !isClosed else { return }
-        layout.strip = parent.styleMask.contains(.fullScreen)
-            ? 0
-            : max(parent.frame.height - parent.contentLayoutRect.height, Theme.titlebarRowHeight)
+        let fullScreen = parent.styleMask.contains(.fullScreen)
+        layout.strip = fullScreen ? 0 : max(parent.frame.height - parent.contentLayoutRect.height, Theme.titlebarRowHeight)
+        layout.cornerRadius = fullScreen ? 0 : Self.windowCornerRadius
         panel.setFrame(parent.frame, display: true)
     }
 }
