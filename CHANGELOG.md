@@ -4,6 +4,25 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Library button, wider sidebar, Media grid fix (2026-12-21)
+
+**Changed**
+- The Library button (bottom left) is a box with a photo and a sparkle in it. On hover
+  they pop out of the box with a spring, the sparkle glows Astral Blue and the button
+  gets a soft blue outline. With Reduce Motion on, only the glow and outline change.
+  While a download runs it shows the progress ring with a down arrow.
+- The sidebar is 280 points wide by default (was 240), close to Arc's. A width you dragged
+  yourself is kept.
+
+**Fixed**
+- Media: wide pictures spilled over their neighbours in the grid. Each tile now crops its
+  picture to the square.
+
+**Checked, no change**
+- Graphics memory (Task Manager): it rises to 500–750 MB while pages are scrolled or play
+  video on a 5K display and falls back to about 110 MB when idle; Chromium frees it by
+  itself. Capping Chromium's graphics budget (force-gpu-mem-available-mb) didn't help.
+
 ### Memory Saver: every tab sleeps, sooner; memory pressure (2026-12-21)
 
 **Changed**

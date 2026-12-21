@@ -351,8 +351,11 @@ private struct MediaTile: View {
     @State private var hovering = false
 
     var body: some View {
-        FileThumbnail(url: file.url, side: 140, fill: true)
+        // A square that the picture fills, cut to the square (a wide picture would
+        // otherwise spill over its neighbours).
+        Color.clear
             .aspectRatio(1, contentMode: .fit)
+            .overlay(FileThumbnail(url: file.url, side: 140, fill: true))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(alignment: .bottomTrailing) {
                 if DownloadsLibrary.matches(file.name, kind: .videos) {
@@ -464,13 +467,13 @@ struct LibraryButton: View {
     let action: () -> Void
     @ObservedObject var downloads: DownloadManager = .shared
     @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
+        let lifted = hovering || isOpen
         Button(action: action) {
             ZStack {
-                Image(systemName: "tray.and.arrow.down")
-                    .font(.system(size: 11, weight: .medium))
                 if downloads.isDownloading {
                     Circle().stroke(palette.hairline.color, lineWidth: 2)
                         .frame(width: 21, height: 21)
@@ -480,21 +483,80 @@ struct LibraryButton: View {
                         .rotationEffect(.degrees(-90))
                         .frame(width: 21, height: 21)
                         .animation(.easeOut(duration: 0.25), value: downloads.overallFraction)
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 9, weight: .bold))
+                } else {
+                    LibraryBoxIcon(lifted: lifted && !reduceMotion, glowing: lifted)
                 }
             }
             .frame(width: 24, height: 22)
             .overlay(alignment: .topTrailing) {
                 if downloads.hasUnseenFinished, !downloads.isDownloading {
-                    Circle().fill(Theme.astralBlue).frame(width: 6, height: 6).offset(x: -1, y: 1)
+                    Circle().fill(Theme.astralBlue).frame(width: 6, height: 6)
+                        .shadow(color: Theme.astralBlue.opacity(0.8), radius: 3)
+                        .offset(x: -2, y: 2)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(hovering || isOpen ? palette.hover.color : .clear))
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(lifted ? palette.hover.color : .clear)
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(Theme.astralBlue.opacity(lifted ? 0.35 : 0), lineWidth: 0.5))
+                    .shadow(color: Theme.astralBlue.opacity(lifted ? 0.35 : 0), radius: 6))
+            .scaleEffect(hovering && !reduceMotion ? 1.06 : 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundColor(hovering || isOpen ? palette.primaryText.color : palette.secondaryText.color)
+        .foregroundColor(lifted ? palette.primaryText.color : palette.secondaryText.color)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.55),
+                   value: lifted)
         .onHover { hovering = $0 }
         .help(downloads.isDownloading ? "Library: downloading…" : "Library (⇧⌘J)")
+    }
+}
+
+/// The Library's box: a sparkle and a photo sit in an open box; on hover they pop up out
+/// of it, tilted, with a soft Astral Blue glow behind them.
+private struct LibraryBoxIcon: View {
+    let lifted: Bool
+    let glowing: Bool
+
+    var body: some View {
+        ZStack {
+            // Glow behind the contents.
+            Circle()
+                .fill(RadialGradient(colors: [Theme.astralBlue.opacity(0.55), .clear],
+                                     center: .center, startRadius: 0, endRadius: 9))
+                .frame(width: 18, height: 18)
+                .offset(y: -3)
+                .opacity(glowing ? 1 : 0)
+            // Contents: a photo and a sparkle, half inside the box.
+            RoundedRectangle(cornerRadius: 1.2, style: .continuous)
+                .stroke(lineWidth: 1.2)
+                .frame(width: 6, height: 5)
+                .rotationEffect(.degrees(lifted ? -24 : -10))
+                .offset(x: lifted ? -3.5 : -2, y: lifted ? -6 : -1.5)
+            Image(systemName: "sparkle")
+                .font(.system(size: lifted ? 8 : 6.5, weight: .bold))
+                .rotationEffect(.degrees(lifted ? 20 : 0))
+                .offset(x: lifted ? 3.5 : 2, y: lifted ? -7.5 : -2)
+                .foregroundColor(glowing ? Theme.astralBlue : nil)
+                .shadow(color: Theme.astralBlue.opacity(glowing ? 0.9 : 0), radius: 2.5)
+            // The box, in front of its contents, with its handle slot.
+            ZStack {
+                RoundedRectangle(cornerRadius: 2.2, style: .continuous)
+                    .fill(.foreground)
+                Capsule()
+                    .fill(Color.black)
+                    .frame(width: 4.5, height: 1.4)
+                    .offset(y: -1)
+                    .blendMode(.destinationOut)
+            }
+            .compositingGroup()
+            .frame(width: 12, height: 7.5)
+            .scaleEffect(x: lifted ? 1.05 : 1, y: lifted ? 0.94 : 1, anchor: .bottom)
+            .offset(y: 3.5)
+        }
+        .frame(width: 18, height: 18)
     }
 }
