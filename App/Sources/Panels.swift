@@ -16,26 +16,6 @@ struct UsunButtonStyle: ButtonStyle {
     }
 }
 
-/// Shown when a window has no tabs (like Usun Terminal's empty profile).
-struct EmptyTabsPanel: View {
-    let onNewTab: () -> Void
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Text("No tabs open")
-                .font(Theme.display(15))
-                .foregroundColor(Theme.foreground)
-            Button("New Tab", action: onNewTab)
-                .buttonStyle(UsunButtonStyle())
-            Text("or press ⌘T")
-                .font(Theme.ui(12))
-                .foregroundColor(Theme.muted)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
-    }
-}
-
 /// Shown over a tab whose page crashed (spec §9).
 struct CrashedTabPanel: View {
     let onReload: () -> Void

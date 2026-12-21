@@ -32,7 +32,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let splitContent = SplitContentView()
     /// Above the panes during a sidebar tab drag: dropping on a pane's edge splits there.
     private let dropOverlay = DropOverlayView()
-    private let emptyPanel: NSHostingView<EmptyTabsPanel>
+    /// With no tabs: the start page, whose search and sites open a new tab.
+    private let emptyModel = StartPageModel()
+    private let emptyPanel: NSHostingView<StartPageView>
     private let revealEdge = EdgeHoverView()
     private let resizeHandle = SidebarResizeHandle()
     /// "Create a Profile" in the sidebar.
@@ -83,9 +85,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         self.session = session
         slide = ProfileSlide(session: session)
         profileMenu = ProfileMenuModel(session: session)
-        emptyPanel = NSHostingView(rootView: EmptyTabsPanel { [weak session] in
-            session?.current.requestCommandBar(.newTab)
-        })
+        emptyPanel = NSHostingView(rootView: StartPageView(model: emptyModel))
+        emptyModel.onOpen = { [weak session] url in
+            guard let url = URL(string: url) else { return }
+            session?.current.newTab(url: url)
+        }
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
@@ -124,6 +128,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         setUpSidebarResizing()
         splitContent.startPage = self
+        emptyModel.provider = self
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
             // Shows what the list kept: a layout it refused springs back.
@@ -338,6 +343,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if commandBar?.model.mode != .pickForPane || state.pendingPane == nil { commandBar?.close() }
         layOutPanes()
         emptyPanel.isHidden = model != nil
+        if model == nil { emptyModel.refresh() }
         // The window title (Window menu, Mission Control) follows the tab's title. Set only
         // when it changes: each set updates the Window menu and accessibility (~1 ms).
         titleSink = nil
@@ -916,7 +922,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// After the bar has let go of the keyboard, hand it to the page.
     private func focusPageSoon() {
-        DispatchQueue.main.async { [weak self] in self?.state.selected?.tab?.focusPage() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let selected = self.state.selected else { return }
+            // A blank tab's keyboard goes to its start page's search field, not the empty page.
+            if self.splitContent.focusStartPage(selected.id) { return }
+            selected.tab?.focusPage()
+        }
     }
 
     // MARK: Menu actions (reached through the responder chain)

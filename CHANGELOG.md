@@ -40,6 +40,14 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   instead of a separate sheet. Create a Profile starts in the same violet, full-glass look,
   with an icon no Profile uses yet.
 - The crashed-tab screen has the starfield, a floating cracked planet and a glowing Reload.
+- A window with no tabs shows the start page too (its search and sites open a new tab)
+  instead of "No tabs open".
+- The Library's Suggest bar is a small night sky: a sparkle badge, "Have an idea?" and a
+  gradient arrow that slides on under the pointer.
+
+**Fixed**
+- A blank tab's page no longer takes the keyboard when it loads, so the start page's search
+  keeps it: the sidebar's address, ⌘L and a new tab put the cursor there.
 
 ### Releases on GitHub (2026-12-21)
 
