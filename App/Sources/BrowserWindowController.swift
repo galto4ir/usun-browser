@@ -392,11 +392,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// Space, out of the Dock if minimised), its Profile shown and the tab selected.
     func showTab(_ tabID: String, profileID: String) {
         guard let window, let target = session.states[profileID] else { return }
-        if session.current.profileRecord.id != profileID {
-            profileCreator.close()
-            slide.show(profileID)
+        // Under the welcome or import card the tab and Profile stay as they are (the
+        // picture-in-picture window stays open): the window only comes forward.
+        if !isShowingCard {
+            if session.current.profileRecord.id != profileID {
+                profileCreator.close()
+                slide.show(profileID)
+            }
+            target.select(tabID)
         }
-        target.select(tabID)
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)

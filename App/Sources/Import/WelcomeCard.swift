@@ -418,6 +418,7 @@ private struct ProgressRow: View {
                 ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
                     Text(problem).font(Theme.ui(10.5)).foregroundColor(Theme.red)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
                 if stage.isRunning {
                     GeometryReader { geo in
@@ -481,7 +482,7 @@ private struct DoneStep: View {
                 ScrollView {
                     VStack(spacing: 4) {
                         ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
-                            Text(problem).foregroundColor(Theme.red)
+                            Text(problem).foregroundColor(Theme.red).textSelection(.enabled)
                         }
                     }
                     .font(Theme.ui(11.5))

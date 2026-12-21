@@ -867,7 +867,7 @@ final class SmokeRunner {
     static let importCookieName = "usun_import"
 
     /// import: once the first page has loaded, everything in the fixture folder is
-    /// imported (ImportController, as the sheet does) and checked; then the window
+    /// imported (ImportController, as the import card does) and checked; then the window
     /// switches to the new profile and its favorite must load.
     private func checkImportStep(_ selected: TabViewModel, title: String, onFirstProfile: Bool) {
         switch dockStep {

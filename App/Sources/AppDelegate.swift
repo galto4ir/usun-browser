@@ -194,12 +194,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// The window the user is working in: the key window, or the window a key sheet
-    /// (the profile editor, an alert) or child window (the welcome card) is attached to,
-    /// else the main window, else the first.
+    /// (the profile editor, an alert) or child window (the welcome card) is attached to;
+    /// else (no window, or another kind: the Task Manager) the main window, else the first.
     private var keyController: BrowserWindowController? {
         let key = NSApp.keyWindow
         let window = key?.sheetParent ?? key?.parent ?? key ?? NSApp.mainWindow
-        return (window?.windowController as? BrowserWindowController) ?? windowControllers.first
+        return (window?.windowController as? BrowserWindowController)
+            ?? (NSApp.mainWindow?.windowController as? BrowserWindowController)
+            ?? windowControllers.first
     }
 
     /// ⌥⌘I while a DevTools window is key (no browser window is in the responder chain
@@ -329,6 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// The welcome or import card, while one is open (only one in the app at a time).
+    /// Released only through `onClose`, which clears the window's `isShowingCard`.
     private var importCard: WelcomePanelController?
 
     /// The open card's model (smoke tests drive it).

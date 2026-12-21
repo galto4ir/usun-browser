@@ -6,7 +6,8 @@ import SwiftUI
 ///
 /// While it is key, menu actions nothing in it handles would go on to the browser window
 /// behind (the main window): the window commands go to that window on purpose, and the
-/// Edit commands stop here (the card has no text to edit; the page behind must not get them).
+/// Edit commands stop here (the page behind must not get them). Selected text in the card
+/// (its problem lines) still copies: its view comes first in the responder chain.
 final class WelcomePanel: NSPanel {
     var onCancel: (() -> Void)?
 
@@ -21,6 +22,13 @@ final class WelcomePanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// The covered window stays main while the card has the keyboard, so menu items that
+    /// reach past the card find that window, not another browser window.
+    override func becomeKey() {
+        super.becomeKey()
+        parent?.makeMain()
+    }
 
     /// Esc: Cancel where the card allows it (File › Import, before importing).
     override func cancelOperation(_ sender: Any?) { onCancel?() }
@@ -58,14 +66,15 @@ private final class WelcomeLayout: ObservableObject {
     @Published var cornerRadius: CGFloat = 0
 }
 
-/// The whole window less a hole at its top-left corner (filled even-odd).
+/// The whole window, with its rounded corners, less a hole at its top-left corner.
 private struct DimShape: Shape {
     var hole: CGSize
+    var cornerRadius: CGFloat
 
     func path(in rect: CGRect) -> Path {
-        var path = Path(rect)
-        if hole.width > 0, hole.height > 0 { path.addRect(CGRect(origin: rect.origin, size: hole)) }
-        return path
+        let window = Path(roundedRect: rect, cornerRadius: cornerRadius, style: .continuous)
+        guard hole.width > 0, hole.height > 0 else { return window }
+        return window.subtracting(Path(CGRect(origin: rect.origin, size: hole)))
     }
 }
 
@@ -94,17 +103,16 @@ private struct WelcomeOverlay: View {
     var body: some View {
         let strip = layout.strip
         // Nothing is drawn in the hole, so clicks there reach the traffic lights.
-        let dim = DimShape(hole: CGSize(width: strip > 0 ? Theme.trafficLightsWidth : 0, height: strip))
-        let eoFill = FillStyle(eoFill: true)
+        // No dim (nor clicks) outside the window's rounded corners either.
+        let dim = DimShape(hole: CGSize(width: strip > 0 ? Theme.trafficLightsWidth : 0, height: strip),
+                           cornerRadius: layout.cornerRadius)
         ZStack(alignment: .topLeading) {
             // Clicks on the dim layer do nothing (the panel takes them; nothing handles them).
             ZStack {
-                dim.fill(.ultraThinMaterial, style: eoFill)
-                dim.fill(Theme.background.opacity(0.55), style: eoFill)
+                dim.fill(.ultraThinMaterial)
+                dim.fill(Theme.background.opacity(0.55))
             }
-            // The window's rounded corners: no dim outside them.
-            .clipShape(RoundedRectangle(cornerRadius: layout.cornerRadius, style: .continuous))
-            .contentShape(dim, eoFill: true)
+            .contentShape(dim)
             VStack(spacing: 0) {
                 Color.clear.frame(height: strip).allowsHitTesting(false)
                 WelcomeCard(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -162,6 +170,13 @@ final class WelcomePanelController: NSObject {
         }
         observers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: parent, queue: .main) { [weak self] _ in
             self?.close()
+        })
+        // The covered window never keeps the keyboard (a second launch, picture in picture's
+        // Back to Tab, the Window menu, ⌘`): the card takes it back. Not in a smoke run,
+        // where the card is never key.
+        observers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: parent, queue: .main) { [weak self] _ in
+            guard let self, !self.isClosed, self.panel.isVisible, !SmokeRunner.isConfigured else { return }
+            self.panel.makeKey()
         })
     }
 
