@@ -4,6 +4,26 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### First-launch welcome and import (2026-12-21)
+
+**Added**
+- A welcome card on the very first launch, over the dimmed browser window, in the
+  installer's look (starfield, planet rim glow): Welcome → Bring your stuff over →
+  Importing → All set. Installs from before never see it; quitting midway shows it again
+  next launch until it is finished or skipped (Start fresh).
+- Bring your stuff over shows one tile per browser found (its real icon, "3 Spaces",
+  "2 profiles"), all chosen; chips for Tabs & Spaces, Bookmarks, History and Logins;
+  Customize to pick single Spaces and profiles.
+- Importing shows a row per Profile with its live step, a progress bar and a ✓ with its
+  counts; All set shows the new Profiles with their icons and the totals.
+- While the card is up, the window's traffic lights and title strip still work (close,
+  minimize, drag); menu commands for that window are off, and closing the window stops
+  an import in progress.
+
+**Changed**
+- File › Import from Another Browser… opens the same card (from Bring your stuff over)
+  instead of the old checkbox sheet.
+
 ### Releases on GitHub (2026-12-21)
 
 **Added**

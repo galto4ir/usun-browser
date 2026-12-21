@@ -106,7 +106,10 @@ in the command bar). Pinned tabs stay.
 
 ## Import
 
-File › Import from Another Browser… brings your old browser over. From **Arc**, every Space
+The first time you open Usun Browser, a welcome card over the window offers to bring your
+old browser over: pick the browsers it found (Customize picks single Spaces or profiles),
+watch each Profile come in, and start browsing. Later, File › Import from Another Browser…
+opens the same card. From **Arc**, every Space
 becomes a Profile with its name, icon, theme and colour, plus its favorites, pinned tabs with
 folders, today tabs and site icons. From **Arc, Chrome, Brave and Edge**, each profile's
 bookmarks, history and cookies (so you stay logged in) come too. Saved passwords are not
