@@ -57,6 +57,27 @@ public enum ImportFlow {
         default: return "Import \(count) Profiles"
         }
     }
+
+    /// One row's counts when done: "18 tabs · 412 bookmarks · 3,210 history entries · 29 cookies".
+    public static func countsLine(_ profile: ImportSummary.Profile) -> String {
+        let line = join([
+            counted(profile.tabs, "tab"), counted(profile.bookmarks, "bookmark"),
+            counted(profile.history, "history entry", plural: "history entries"),
+            counted(profile.cookiesImported, "cookie"),
+        ])
+        return line.isEmpty ? "Nothing to bring over" : line
+    }
+
+    /// "1 tab", "12 tabs", "5,210 cookies"; nil for zero.
+    static func counted(_ count: Int, _ noun: String, plural: String? = nil) -> String? {
+        guard count > 0 else { return nil }
+        let number = NumberFormatter.localizedString(from: NSNumber(value: count), number: .decimal)
+        return "\(number) \(count == 1 ? noun : plural ?? noun + "s")"
+    }
+
+    static func join(_ parts: [String?]) -> String {
+        parts.compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 /// Which items are chosen. A tile is chosen while any of its items is.
@@ -90,5 +111,69 @@ public struct ImportSelection: Equatable, Sendable {
 
     public mutating func set(item id: String, on: Bool) {
         if on { chosen.insert(id) } else { chosen.remove(id) }
+    }
+}
+
+/// Where one item of a running import is. Reported by the app's ImportController.
+public enum ImportStage: Equatable, Sendable {
+    case waiting, readingBookmarks, readingHistory, readingCookies, saving, writingCookies, done, failed
+
+    /// How far its progress bar is.
+    public var progress: Double {
+        switch self {
+        case .waiting: return 0
+        case .readingBookmarks: return 0.2
+        case .readingHistory: return 0.4
+        case .readingCookies: return 0.6
+        case .saving: return 0.8
+        case .writingCookies: return 0.9
+        case .done, .failed: return 1
+        }
+    }
+
+    /// Its status line while running ("Reading logins…"); done and failed rows show their
+    /// counts or problems instead.
+    public var status: String {
+        switch self {
+        case .waiting: return "Waiting"
+        case .readingBookmarks: return "Reading bookmarks…"
+        case .readingHistory: return "Reading history…"
+        case .readingCookies: return "Reading logins…"
+        case .saving: return "Saving…"
+        case .writingCookies: return "Bringing logins…"
+        case .done: return "Done"
+        case .failed: return "Not imported"
+        }
+    }
+
+    /// Shows a spinner.
+    public var isRunning: Bool { self != .waiting && self != .done && self != .failed }
+}
+
+/// What the import brought over, added up over the Profiles it created.
+public struct ImportTotals: Equatable, Sendable {
+    public var profiles = 0
+    public var tabs = 0
+    public var bookmarks = 0
+    public var history = 0
+    public var savedPasswords = 0
+
+    public init(summary: ImportSummary) {
+        for profile in summary.profiles {
+            savedPasswords += profile.savedPasswords
+            guard !profile.profileID.isEmpty else { continue }
+            profiles += 1
+            tabs += profile.tabs
+            bookmarks += profile.bookmarks
+            history += profile.history
+        }
+    }
+
+    /// "41 tabs · 1,028 bookmarks · 9,400 history entries", zeros left out; "" when all are zero.
+    public var line: String {
+        ImportFlow.join([
+            ImportFlow.counted(tabs, "tab"), ImportFlow.counted(bookmarks, "bookmark"),
+            ImportFlow.counted(history, "history entry", plural: "history entries"),
+        ])
     }
 }

@@ -76,4 +76,42 @@ final class ImportFlowTests: XCTestCase {
         XCTAssertEqual(ImportFlow.importButtonTitle(count: 5), "Import 5 Profiles")
         XCTAssertEqual(ImportFlow.importButtonTitle(count: 0), "Import")
     }
+
+    func testStagesMoveTheBarForwardAndSayWhatIsHappening() {
+        let stages: [ImportStage] = [.waiting, .readingBookmarks, .readingHistory, .readingCookies, .saving, .writingCookies, .done]
+        let progress = stages.map(\.progress)
+        XCTAssertEqual(progress, progress.sorted(), "never goes back")
+        XCTAssertEqual(ImportStage.waiting.progress, 0)
+        XCTAssertEqual(ImportStage.done.progress, 1)
+        XCTAssertEqual(ImportStage.failed.progress, 1)
+        XCTAssertEqual(ImportStage.readingCookies.status, "Reading logins…")
+        XCTAssertEqual(ImportStage.writingCookies.status, "Bringing logins…")
+        XCTAssertEqual(ImportStage.waiting.status, "Waiting")
+        XCTAssertTrue(ImportStage.saving.isRunning)
+        XCTAssertFalse(ImportStage.waiting.isRunning)
+        XCTAssertFalse(ImportStage.done.isRunning)
+    }
+
+    func testCountsLineOfOneProfileLeavesOutZeros() {
+        let profile = ImportSummary.Profile(profileID: "p", name: "Work", tabs: 18, bookmarks: 412, history: 0,
+                                            cookiesFound: 30, cookiesImported: 29)
+        XCTAssertEqual(ImportFlow.countsLine(profile), "18 tabs · 412 bookmarks · 29 cookies")
+        XCTAssertEqual(ImportFlow.countsLine(ImportSummary.Profile(profileID: "p", name: "E")), "Nothing to bring over")
+        XCTAssertEqual(ImportFlow.countsLine(ImportSummary.Profile(profileID: "p", name: "E", tabs: 1, history: 1)),
+                       "1 tab · 1 history entry")
+    }
+
+    func testTotalsAddUpCreatedProfiles() {
+        let summary = ImportSummary(profiles: [
+            .init(profileID: "a", name: "A", tabs: 2, bookmarks: 3, history: 4, savedPasswords: 1),
+            .init(profileID: "b", name: "B", tabs: 1, savedPasswords: 2),
+            .init(profileID: "", name: "C", tabs: 9, problems: ["failed"]),
+        ])
+        let totals = ImportTotals(summary: summary)
+        XCTAssertEqual(totals.profiles, 2, "a Profile that could not be created doesn't count")
+        XCTAssertEqual(totals.tabs, 3)
+        XCTAssertEqual(totals.savedPasswords, 3)
+        XCTAssertEqual(totals.line, "3 tabs · 3 bookmarks · 4 history entries")
+        XCTAssertEqual(ImportTotals(summary: ImportSummary()).line, "")
+    }
 }
