@@ -55,6 +55,29 @@ final class DownloadsLibraryTests: XCTestCase {
         XCTAssertEqual(DownloadsLibrary.filter(files, kind: .archives, query: "").map(\.name), ["old.zip"])
     }
 
+    func testRecentIsTheNewestFew() {
+        let now = Date()
+        let files = (0..<6).map { file("f\($0)", now - Double($0) * 10) }.shuffled()
+        XCTAssertEqual(DownloadsLibrary.recent(files, limit: 4).map(\.name), ["f0", "f1", "f2", "f3"])
+        XCTAssertEqual(DownloadsLibrary.recent(Array(files.prefix(2)), limit: 4).count, 2)
+    }
+
+    func testAgo() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 12))!
+        let ago = { DownloadsLibrary.ago(now - $0, now: now, calendar: calendar) }
+        XCTAssertEqual(ago(20), "Just now")
+        XCTAssertEqual(ago(60), "1 minute ago")
+        XCTAssertEqual(ago(5 * 60), "5 minutes ago")
+        XCTAssertEqual(ago(3 * 3600), "3 hours ago")
+        XCTAssertEqual(ago(13 * 3600), "Yesterday", "the day before, though under 24 hours")
+        XCTAssertEqual(ago(2 * 86_400), "2 days ago")
+        XCTAssertEqual(ago(7 * 86_400), "1 week ago")
+        XCTAssertEqual(ago(20 * 86_400), "2 weeks ago")
+        XCTAssertEqual(ago(40 * 86_400), "November 2026")
+    }
+
     func testSections() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!

@@ -4,6 +4,15 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Library button: newest downloads on hover (2026-12-21)
+
+**Added**
+- Hovering the Library button shows the 4 newest downloads above it, as in Arc: running
+  downloads first with their progress, then files with a thumbnail and how long ago they
+  came ("3 days ago", "Yesterday", "Just now"). The tabs dim behind the list. A click opens
+  the file (a running download opens the Library); files can be dragged out. The list
+  stays while the pointer is on it and goes 0.3 s after it leaves.
+
 ### Library redesign: Arc layout, wider while open, Suggest page (2026-12-21)
 
 **Changed**
