@@ -37,6 +37,9 @@ struct ImportOptions {
 struct ImportProgressEvent {
     let choiceID: String
     let stage: ImportStage
+    /// The item's summary entry, sent with its final `.done` or `.failed` event (nil when
+    /// it was never saved).
+    var result: ImportSummary.Profile? = nil
 }
 
 extension ImportChoice {
@@ -140,6 +143,9 @@ final class ImportController {
     func runningBrowsers(for choices: [ImportChoice]) -> [String] {
         Self.sources(of: choices).filter(Self.isRunning).map(\.displayName)
     }
+
+    /// A Profile the import created (for its icon), or nil if it is gone.
+    func profile(_ id: String) -> ProfileRecord? { profiles.profile(id) }
 
     /// Whether the browser is running. Always false in a smoke run. Any thread.
     private static func isRunning(_ source: ImportSource) -> Bool {
@@ -446,7 +452,8 @@ final class ImportController {
             var summary = summary
             summary.stopped = true
             for j in index..<summary.profiles.count {
-                progress(ImportProgressEvent(choiceID: ids[j], stage: summary.profiles[j].profileID.isEmpty ? .failed : .done))
+                let entry = summary.profiles[j]
+                progress(ImportProgressEvent(choiceID: ids[j], stage: entry.profileID.isEmpty ? .failed : .done, result: entry))
             }
             for j in summary.profiles.count..<ids.count {
                 progress(ImportProgressEvent(choiceID: ids[j], stage: .failed))
@@ -457,9 +464,9 @@ final class ImportController {
         let list = cookies[index]
         let next: (ImportSummary) -> Void = { summary in
             // This item is finished: done, or failed when no Profile was created.
-            let id = summary.profiles[index].profileID
-            let failed = id.isEmpty || self.profiles.profile(id) == nil
-            progress(ImportProgressEvent(choiceID: ids[index], stage: failed ? .failed : .done))
+            let entry = summary.profiles[index]
+            let failed = entry.profileID.isEmpty || self.profiles.profile(entry.profileID) == nil
+            progress(ImportProgressEvent(choiceID: ids[index], stage: failed ? .failed : .done, result: entry))
             self.writeCookies(from: index + 1, ids: ids, cookies: cookies, summary: summary,
                               progress: progress, completion: completion)
         }

@@ -7,11 +7,16 @@ final class ImportFlowModel: ObservableObject {
     enum Mode { case firstLaunch, menu }
     enum Step: Equatable { case welcome, choose, customize, importing, done }
 
+    /// How long the finished rows (✓ and counts) stay before All set.
+    static let doneDelay: TimeInterval = 1.2
+
     let mode: Mode
     let choices: [ImportChoice]
     let tiles: [ImportTile]
 
     @Published private(set) var step: Step
+    /// The last step change went back (Customize › Back): steps slide in from the leading edge.
+    @Published private(set) var movingBack = false
     @Published var selection: ImportSelection
     @Published var options = ImportOptions()
     /// Chosen browsers that were running when Import was clicked: they must be quit first.
@@ -19,6 +24,8 @@ final class ImportFlowModel: ObservableObject {
     /// The items being imported, in order, and where each one is.
     @Published private(set) var importing: [ImportChoice] = []
     @Published private(set) var stages: [String: ImportStage] = [:]
+    /// Each finished item's summary entry, by item id (sent with its final event).
+    @Published private(set) var results: [String: ImportSummary.Profile] = [:]
     @Published private(set) var summary: ImportSummary?
     @Published private(set) var isStopping = false
 
@@ -43,8 +50,8 @@ final class ImportFlowModel: ObservableObject {
     var offersTabs: Bool { choices.contains { $0.arcSpace != nil } }
 
     var canStart: Bool {
-        selection.count > 0
-            && ((offersTabs && options.tabs) || options.bookmarks || options.history || options.cookies)
+        let tabs = options.tabs && selection.orderedChosen.contains { choice($0)?.arcSpace != nil }
+        return selection.count > 0 && (tabs || options.bookmarks || options.history || options.cookies)
     }
 
     var importTitle: String { running.isEmpty ? ImportFlow.importButtonTitle(count: selection.count) : "Retry" }
@@ -55,11 +62,23 @@ final class ImportFlowModel: ObservableObject {
 
     /// Welcome's button: on to the choices, or straight into the browser when nothing was found.
     func getStarted() {
-        foundNothing ? finish() : (step = .choose)
+        guard step == .welcome else { return }
+        foundNothing ? finish() : go(to: .choose)
     }
 
-    func customize() { if step == .choose { step = .customize } }
-    func back() { if step == .customize { step = .choose } }
+    func customize() { if step == .choose { go(to: .customize) } }
+    func back() { if step == .customize { go(to: .choose, back: true) } }
+
+    /// Changes the step. When the direction changes, the step changes one turn later, so the
+    /// view leaving already has the new direction's transition.
+    private func go(to next: Step, back: Bool = false) {
+        guard movingBack != back else {
+            step = next
+            return
+        }
+        movingBack = back
+        DispatchQueue.main.async { [weak self] in self?.step = next }
+    }
 
     func toggle(tile: ImportTile) {
         selection.toggle(tile: tile)
@@ -73,27 +92,36 @@ final class ImportFlowModel: ObservableObject {
 
     /// Import (and Retry): starts unless a chosen browser is running.
     func start() {
-        guard step == .choose || step == .customize, canStart else { return }
+        guard step == .choose || step == .customize, importing.isEmpty, canStart else { return }
         let chosen = selection.orderedChosen.compactMap(choice)
         running = controller.runningBrowsers(for: chosen)
         guard running.isEmpty else { return }
         importing = chosen
         stages = Dictionary(uniqueKeysWithValues: chosen.map { ($0.id, ImportStage.waiting) })
-        step = .importing
+        go(to: .importing)
         controller.run(
             chosen, options: options,
-            progress: { [weak self] event in self?.stages[event.choiceID] = event.stage },
+            progress: { [weak self] event in
+                guard let self else { return }
+                self.stages[event.choiceID] = event.stage
+                if let result = event.result { self.results[event.choiceID] = result }
+            },
             completion: { [weak self] summary in
                 guard let self else { return }
                 self.summary = summary
-                self.step = .done
+                // The finished rows stay a moment before All set.
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.doneDelay) { [weak self] in
+                    guard let self, self.step == .importing else { return }
+                    self.step = .done
+                }
             }
         )
     }
 
-    /// Stop: the import ends after its current step; what came over stays.
+    /// Stop: the import ends after its current step; what came over stays. Nothing once it
+    /// has finished.
     func stop() {
-        guard step == .importing, !isStopping else { return }
+        guard step == .importing, summary == nil, !isStopping else { return }
         isStopping = true
         controller.stop()
     }
@@ -108,18 +136,29 @@ final class ImportFlowModel: ObservableObject {
 
     // MARK: Rows
 
-    /// The summary entry of an imported item (index-aligned with `importing`).
-    func result(for id: String) -> ImportSummary.Profile? {
-        guard let summary, let index = importing.firstIndex(where: { $0.id == id }),
-              index < summary.profiles.count else { return nil }
-        return summary.profiles[index]
+    /// The summary entry of a finished item.
+    func result(for id: String) -> ImportSummary.Profile? { results[id] }
+
+    /// The Profile an item became, if it was created and still exists.
+    func createdProfile(for id: String) -> ProfileRecord? {
+        guard let profileID = result(for: id)?.profileID, !profileID.isEmpty else { return nil }
+        return controller.profile(profileID)
     }
+
+    /// The import was stopped before this item came over (and nothing went wrong with it).
+    func wasStopped(_ id: String) -> Bool {
+        guard summary?.stopped == true, stages[id] != .done else { return false }
+        return result(for: id)?.problems.isEmpty ?? true
+    }
+
+    /// The item failed for a reason (its row is red).
+    func isFailure(_ id: String) -> Bool { stages[id] == .failed && !wasStopped(id) }
 
     /// A row's status line: its counts when done, else what it is doing.
     func status(for id: String) -> String {
         let stage = stages[id] ?? .waiting
         if stage == .done, let result = result(for: id) { return ImportFlow.countsLine(result) }
-        if stage == .waiting, summary?.stopped == true { return "Not imported (stopped)" }
+        if wasStopped(id) { return "Not imported (stopped)" }
         return stage.status
     }
 }

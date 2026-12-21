@@ -17,8 +17,7 @@ struct WelcomeCard: View {
                 case .choose: ChooseStep(model: model)
                 case .customize: CustomizeStep(model: model)
                 case .importing: ImportingStep(model: model)
-                case .done:
-                    if model.summary == nil { ImportingStep(model: model) } else { DoneStep(model: model) }
+                case .done: DoneStep(model: model)
                 }
             }
             .id(model.step)
@@ -370,7 +369,7 @@ private struct ImportingStep: View {
             HStack {
                 Spacer()
                 Button(model.isStopping ? "Stopping…" : "Stop") { model.stop() }
-                    .buttonStyle(QuietButtonStyle()).disabled(model.isStopping)
+                    .buttonStyle(QuietButtonStyle()).disabled(model.isStopping || model.summary != nil)
             }
             .padding(.top, 16)
             if model.mode == .firstLaunch { HStack { Spacer(); StepDots(index: 1); Spacer() }.padding(.top, 12) }
@@ -390,7 +389,7 @@ private struct ProgressRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(choice.title).font(Theme.ui(12.5)).foregroundColor(Theme.foreground)
                 Text(model.status(for: choice.id)).font(Theme.ui(10.5))
-                    .foregroundColor(stage == .failed ? Theme.red : Theme.muted).lineLimit(1)
+                    .foregroundColor(model.isFailure(choice.id) ? Theme.red : Theme.muted).lineLimit(1)
                 ForEach(problems, id: \.self) { problem in
                     Text(problem).font(Theme.ui(10.5)).foregroundColor(Theme.red)
                         .fixedSize(horizontal: false, vertical: true)
