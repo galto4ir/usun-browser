@@ -33,6 +33,12 @@ default, with no lists downloaded behind your back.
 - A command bar (⌘T / ⌘L) over open and archived tabs, bookmarks and history.
 - Ad and tracker blocking by default.
 
+## Download
+
+Get the latest **Usun-Browser-…-arm64.dmg** from [Releases](https://github.com/galto4ir/usun-browser/releases/latest). It runs on Macs with Apple silicon (M1 or later), macOS 14+.
+
+Open the `.dmg` and drag **Usun Browser** into **Applications**. The app isn't notarized by Apple yet, so the first time macOS won't open it: go to **System Settings → Privacy & Security** and click **Open Anyway**. You only need to do this once.
+
 ## Getting started
 
 **Requirements:** macOS 14+ on Apple Silicon, Xcode 27+. No Homebrew needed.
@@ -108,6 +114,18 @@ imported, only counted. The importer reads copies of the other browser's files a
 changes them, and nothing leaves your Mac. macOS asks once per browser for its "Safe Storage"
 Keychain key, which decrypts the cookies. Quit the browser you are importing first. An import
 always creates new Profiles. Firefox and open tabs from Chrome-family browsers come later.
+
+## Making a release
+
+Releases are built on a Mac, not on GitHub Actions: the bundled Chromium is built from source with H.264/AAC/HEVC video (`scripts/build-cef-codecs.sh`, 3–6 hours), which CI can't do.
+
+1. Set `MARKETING_VERSION` in `project.yml` (for example `0.2.0`).
+2. In `CHANGELOG.md`, rename `## Unreleased` to `## [0.2.0] - <date>` and start a new empty `## Unreleased` above it. That section becomes the release notes.
+3. Commit on `main` and push.
+4. Run `make publish`. It builds the `.dmg`, tags `v0.2.0`, pushes the tag and creates a **draft** GitHub Release with the `.dmg` and `SHA256SUMS.txt`.
+5. Check the draft on GitHub, then press **Publish release**.
+
+`make publish` refuses to run off `main`, with uncommitted or unpushed changes, for a version that is already tagged, or without the codec build of Chromium.
 
 ## How it works
 

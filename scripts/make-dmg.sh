@@ -13,6 +13,8 @@ APP="build/DerivedData/Build/Products/$CONFIG/Usun Browser.app"
 VOLNAME="Usun Browser"
 [ -d "$APP" ] || { echo "No $APP: run 'make release' first" >&2; exit 1; }
 
+codesign --verify --deep --strict "$APP" || { echo "$APP has a broken signature: rebuild it" >&2; exit 1; }
+
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")
 OUT="build/Usun-Browser-$VERSION.dmg"
 WORK="build/dmg"
