@@ -16,4 +16,13 @@ final class SidebarWidthTests: XCTestCase {
         XCTAssertEqual(SidebarWidth.parse("5000"), SidebarWidth.maximum)
         XCTAssertEqual(SidebarWidth.format(320), "320")
     }
+
+    func testLibraryIsAtLeastTheSidebarAndItsSavedWidth() {
+        XCTAssertEqual(SidebarWidth.library(sidebar: 280, saved: 420), 420)
+        XCTAssertEqual(SidebarWidth.library(sidebar: 470, saved: 420), 470, "never narrower than the sidebar")
+        XCTAssertEqual(SidebarWidth.parseLibrary(nil), SidebarWidth.libraryStandard)
+        XCTAssertEqual(SidebarWidth.parseLibrary("100"), SidebarWidth.libraryMinimum)
+        XCTAssertEqual(SidebarWidth.parseLibrary("900"), SidebarWidth.libraryMaximum)
+        XCTAssertEqual(SidebarWidth.clampLibrary(500.4), 500)
+    }
 }

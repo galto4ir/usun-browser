@@ -4,6 +4,27 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Library redesign: Arc layout, wider while open, Suggest page (2026-12-21)
+
+**Changed**
+- The Library is laid out as Arc's: a column of sections on the left (Media, Downloads:
+  a large symbol over the name, a soft highlight when chosen, a light lift on hover) and
+  the section beside it, with a search field and a Filter button ("Filter", or the chosen
+  kind). Media's filter offers Images and Videos.
+- The sidebar widens to 420 points while the Library is open and slides back when it
+  closes. Dragging the edge while it is open sets the Library's own width (kept; 320–640;
+  double-click resets it).
+- Media: 3 square tiles a row; hover lifts the tile and shows the file name.
+- The download progress bar glows Astral Blue.
+
+**Added**
+- 💡 Suggest at the foot of the Library's column (glows, pops up on hover): shows the
+  Usun site's feature-idea form (usun.galto4ir.dev/contact) in the Library, in the current
+  profile. Links to other sites open as tabs. When the page can't be loaded, or answers
+  with an error, a message with Try Again shows instead. The page is made only when shown
+  and closed with the Library.
+- Engine: a tab knows its main frame's load result (HTTP status or network error).
+
 ### Library button, wider sidebar, Media grid fix (2026-12-21)
 
 **Changed**

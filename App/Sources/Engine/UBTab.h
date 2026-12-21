@@ -89,6 +89,9 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// YES while the page's renderer has not handled input for 15 seconds or more (Chromium's
 /// hang monitor), until it does again or ends. The delegate gets tabDidChangeState:.
 @property(nonatomic, readonly) BOOL isUnresponsive;
+/// The main frame's last load: its HTTP status (200, 404…), a negative Chromium net
+/// error (-105 name not resolved…) when it failed, or 0 while loading or before any load.
+@property(nonatomic, readonly) NSInteger mainFrameStatus;
 
 /// Ends the page's renderer process at once, like Force Quit (a frozen page included).
 /// The page shows as crashed (tabRendererDidCrash:) until it is reloaded. Every tab in

@@ -39,6 +39,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// Creates the profile the sidebar's panel describes (name, icon, colour, theme).
     var onCreateProfile: ((_ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void)?
     private var widthSink: AnyCancellable?
+    private var librarySink: AnyCancellable?
     /// The width when a drag at the sidebar's edge began.
     private var widthAtDragStart: CGFloat?
     private let sidebarHover = HoverTracker()
@@ -197,6 +198,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             library: library
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
+        // The Suggest page runs in the profile the window shows; its links open as tabs.
+        library.profile = { [weak self] in self?.state.profile }
+        library.suggest.onOpenTab = { [weak self] url in _ = self?.state.newTab(url: url) }
         // The sidebar draws its own top row beside the traffic lights (as in Arc): no
         // title bar inset, so that row is at the top and takes double-clicks and drags.
         sidebar.safeAreaRegions = []
@@ -428,7 +432,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: Sidebar
 
-    private var shownSidebarWidth: CGFloat { SidebarWidthSetting.shared.width }
+    /// The sidebar's width: the Library's while it is open (wider, as in Arc).
+    private var shownSidebarWidth: CGFloat {
+        let setting = SidebarWidthSetting.shared
+        guard library.isOpen else { return setting.width }
+        return CGFloat(SidebarWidth.library(sidebar: Double(setting.width), saved: Double(setting.libraryWidth)))
+    }
 
     /// Dragging the sidebar's edge (as in Arc); double-click puts back the standard width.
     /// Every window follows the one width.
@@ -437,15 +446,47 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             guard let self else { return }
             let start = self.widthAtDragStart ?? self.shownSidebarWidth
             self.widthAtDragStart = start
-            SidebarWidthSetting.shared.preview(start + delta)
+            // While the Library is open the drag sets the Library's width.
+            if self.library.isOpen {
+                SidebarWidthSetting.shared.previewLibrary(start + delta)
+            } else {
+                SidebarWidthSetting.shared.preview(start + delta)
+            }
         }
         resizeHandle.onEnd = { [weak self] in
-            self?.widthAtDragStart = nil
-            SidebarWidthSetting.shared.save()
+            guard let self else { return }
+            self.widthAtDragStart = nil
+            if self.library.isOpen { SidebarWidthSetting.shared.saveLibrary() } else { SidebarWidthSetting.shared.save() }
         }
-        resizeHandle.onReset = { SidebarWidthSetting.shared.reset() }
-        widthSink = SidebarWidthSetting.shared.$width.dropFirst().sink { [weak self] width in
-            self?.applySidebarWidth(width)
+        resizeHandle.onReset = { [weak self] in
+            if self?.library.isOpen == true { SidebarWidthSetting.shared.resetLibrary() } else { SidebarWidthSetting.shared.reset() }
+        }
+        let setting = SidebarWidthSetting.shared
+        // After each change is published (the sinks see the old values otherwise).
+        widthSink = setting.$width.combineLatest(setting.$libraryWidth).dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.applySidebarWidth(self.shownSidebarWidth)
+            }
+        librarySink = library.$isOpen.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.applySidebarWidth(self.shownSidebarWidth, animated: true)
+            }
+    }
+
+    private func applySidebarWidth(_ width: CGFloat, animated: Bool) {
+        guard animated, let root = window?.contentView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        else { return applySidebarWidth(width) }
+        root.layoutSubtreeIfNeeded()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.28
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.allowsImplicitAnimation = true
+            applySidebarWidth(width)
+            root.layoutSubtreeIfNeeded()
         }
     }
 

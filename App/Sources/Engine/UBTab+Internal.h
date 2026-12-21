@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readwrite) BOOL canGoForward;
 @property(nonatomic, readwrite, nullable) NSImage* favicon;
 @property(nonatomic, readwrite) BOOL isCrashed;
+@property(nonatomic, readwrite) NSInteger mainFrameStatus;
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser;
 - (void)browserClosed;

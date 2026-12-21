@@ -75,6 +75,11 @@ class UBTabClient : public CefClient,
                             bool isLoading,
                             bool canGoBack,
                             bool canGoForward) override;
+  void OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                 int httpStatusCode) override;
+  void OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                   ErrorCode errorCode, const CefString& errorText,
+                   const CefString& failedUrl) override;
 
   // CefRequestHandler
   bool OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,

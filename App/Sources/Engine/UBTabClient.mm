@@ -208,9 +208,36 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   if (!IsOwnBrowser(browser)) {
     return;
   }
+  // A new load begins: forget the last one's result. (Not in OnLoadStart: Chromium's
+  // error page starts loading after OnLoadError and would clear the error.)
+  if (isLoading && !tab_.isLoading) {
+    tab_.mainFrameStatus = 0;
+  }
   tab_.isLoading = isLoading;
   tab_.canGoBack = canGoBack;
   tab_.canGoForward = canGoForward;
+  [tab_ stateChanged];
+}
+
+void UBTabClient::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                            int httpStatusCode) {
+  if (!IsOwnBrowser(browser) || !frame->IsMain()) {
+    return;
+  }
+  // A failed load also ends here (status 0): keep the error OnLoadError set.
+  if (httpStatusCode > 0) {
+    tab_.mainFrameStatus = httpStatusCode;
+  }
+  [tab_ stateChanged];
+}
+
+void UBTabClient::OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                              ErrorCode errorCode, const CefString&, const CefString&) {
+  // ERR_ABORTED: the user or a new navigation stopped it, not a failure.
+  if (!IsOwnBrowser(browser) || !frame->IsMain() || errorCode == ERR_ABORTED) {
+    return;
+  }
+  tab_.mainFrameStatus = errorCode;
   [tab_ stateChanged];
 }
 
