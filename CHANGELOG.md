@@ -29,7 +29,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - The download progress bar glows Astral Blue.
 
 **Added**
-- 💡 Suggest at the foot of the Library's column (glows, pops up on hover): shows the
+- Suggest: a bar fixed under the Downloads and Media lists, a glowing 💡 with "Have an
+  idea for Usun? Suggest a feature →" (lifts and glows more on hover). It shows the
   Usun site's feature-idea form (usun.galto4ir.dev/contact) in the Library, in the current
   profile. Links to other sites open as tabs. When the page can't be loaded, or answers
   with an error, a message with Try Again shows instead. The page is made only when shown
