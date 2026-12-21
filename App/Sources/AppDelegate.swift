@@ -168,7 +168,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         controller.onEditProfile = { [weak self, weak controller] id in
             guard let self, let controller, let record = self.profileManager?.profile(id) else { return }
-            self.presentProfileEditor(editing: record, on: controller)
+            controller.beginEditingProfile(record)
+        }
+        controller.onSaveProfile = { [weak self, weak controller] id, name, icon, color, theme in
+            guard let self, let record = self.profileManager?.profile(id) else { return }
+            self.saveProfile(record, name: name, icon: icon, color: color, theme: theme, in: controller)
         }
         controller.onDeleteProfile = { [weak self, weak controller] id in
             self?.confirmDeleteProfile(id, in: controller)
@@ -315,7 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func usunEditProfile(_ sender: Any?) {
         guard let controller = keyController,
               let record = profileManager?.profile(controller.session.current.profileRecord.id) else { return }
-        presentProfileEditor(editing: record, on: controller)
+        controller.beginEditingProfile(record)
     }
 
     @objc func usunDeleteProfile(_ sender: Any?) {
@@ -417,36 +421,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         default:
             return true
         }
-    }
-
-    /// Shows the New / Edit Profile sheet on the controller's window (`record` nil: new).
-    private func presentProfileEditor(editing record: ProfileRecord?, on controller: BrowserWindowController) {
-        guard let profiles = profileManager, let window = controller.window, window.attachedSheet == nil else { return }
-        let suggestion = ProfilePalette.suggestion(existing: profiles.profiles)
-        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
-        sheet.appearance = NSAppearance(named: .darkAqua)
-        let close: () -> Void = { [weak window, weak sheet] in
-            if let window, let sheet { window.endSheet(sheet) }
-        }
-        let editor = ProfileEditorView(
-            title: record == nil ? "New Profile" : "Edit Profile",
-            canDelete: record != nil && profiles.profiles.count > 1,
-            onSave: { [weak self, weak controller] name, icon, color, theme in
-                close()
-                self?.saveProfile(record, name: name, icon: icon, color: color, theme: theme, in: controller)
-            },
-            onCancel: close,
-            onDelete: { [weak self, weak controller] in
-                close()
-                if let record { self?.confirmDeleteProfile(record.id, in: controller) }
-            },
-            name: record?.name ?? "Profile \(profiles.profiles.count + 1)",
-            icon: record?.icon ?? suggestion.icon,
-            color: record?.color ?? suggestion.color,
-            theme: record?.theme ?? .newProfile
-        )
-        sheet.contentViewController = NSHostingController(rootView: editor)
-        window.beginSheet(sheet)
     }
 
     private func saveProfile(

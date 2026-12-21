@@ -41,6 +41,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     let library = LibraryModel()
     /// Creates the profile the sidebar's panel describes (name, icon, colour, theme).
     var onCreateProfile: ((_ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void)?
+    /// Edit Profile's Save: the profile's id and its new name, icon, colour and theme.
+    var onSaveProfile: ((_ id: String, _ name: String, _ icon: String, _ color: String, _ theme: ProfileTheme) -> Void)?
     private var widthSink: AnyCancellable?
     private var librarySink: AnyCancellable?
     /// The width when a drag at the sidebar's edge began.
@@ -199,6 +201,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             onNewProfile: { [weak self] in self?.onNewProfile?() },
             creator: profileCreator,
             onCreateProfile: { [weak self] in self?.createProfile() },
+            onDeleteEditedProfile: { [weak self] in
+                guard let self, let id = self.profileCreator.editingID else { return }
+                self.profileCreator.close()
+                self.onDeleteProfile?(id)
+            },
             library: library
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
@@ -659,11 +666,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         window?.makeKey()
     }
 
+    /// Opens "Edit Profile" in the sidebar: the Create a Profile panel, filled in.
+    func beginEditingProfile(_ record: ProfileRecord) {
+        library.close()
+        profileCreator.open(editing: record, canDelete: session.profiles.profiles.count > 1)
+        if !state.sidebarVisible { state.sidebarVisible = true }
+        window?.makeKey()
+    }
+
     private func createProfile() {
         let creator = profileCreator
         guard !creator.trimmedName.isEmpty else { return }
         creator.close()
-        onCreateProfile?(creator.trimmedName, creator.icon, creator.color, creator.theme)
+        if let id = creator.editingID {
+            onSaveProfile?(id, creator.trimmedName, creator.icon, creator.color, creator.theme)
+        } else {
+            onCreateProfile?(creator.trimmedName, creator.icon, creator.color, creator.theme)
+        }
     }
 
     func switchProfile(to id: String) {

@@ -35,6 +35,11 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   grain and full glass; new Profiles (Create a Profile, imports without a theme) start with
   full glass. Existing Profiles keep theirs.
 - Library › Suggest loads the contact form's embedded version (`?embed=1`).
+- Edit Profile opens the same in-sidebar panel as Create a Profile (titled Edit Profile,
+  with the Profile's own icon, Save, and Delete Profile… when it isn't the last one)
+  instead of a separate sheet. Create a Profile starts in the same violet, full-glass look,
+  with an icon no Profile uses yet.
+- The crashed-tab screen has the starfield, a floating cracked planet and a glowing Reload.
 
 ### Releases on GitHub (2026-12-21)
 

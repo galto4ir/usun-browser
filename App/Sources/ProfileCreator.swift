@@ -2,30 +2,54 @@ import AppKit
 import SwiftUI
 import UsunCore
 
-/// "Create a Profile", in the sidebar itself (as Arc's "Create a Space"): what is being
-/// chosen, per window. The panel shows while `isOpen`.
+/// "Create a Profile" or "Edit Profile", in the sidebar itself (as Arc's "Create a Space"):
+/// what is being chosen, per window. The panel shows while `isOpen`.
 final class ProfileCreator: ObservableObject {
     @Published private(set) var isOpen = false
+    /// The profile being edited; nil while creating one.
+    @Published private(set) var editingID: String?
+    /// Edit Profile: whether Delete Profile is offered (not for the last profile).
+    @Published private(set) var canDelete = false
+    var isEditing: Bool { editingID != nil }
     @Published var name = ""
     @Published var icon = ProfilePalette.icons[0]
-    @Published var color = ProfilePalette.colors[0]
-    @Published var appearance = ProfileTheme.newProfile.appearance
-    @Published var intensity = ProfileTheme.newProfile.intensity
-    @Published var grain = ProfileTheme.newProfile.grain
-    @Published var glass = ProfileTheme.newProfile.glass
+    @Published var color = ProfileRecord.firstProfile.color
+    @Published var appearance = ProfileTheme.firstProfile.appearance
+    @Published var intensity = ProfileTheme.firstProfile.intensity
+    @Published var grain = ProfileTheme.firstProfile.grain
+    @Published var glass = ProfileTheme.firstProfile.glass
     @Published var showingTheme = false
 
-    /// Starts afresh, with an icon and colour no profile uses yet.
+    /// Starts afresh in the USUN look (Cosmic Violet, dark, a light tint, no grain, full
+    /// glass), with an icon no profile uses yet.
     func open(existing: [ProfileRecord]) {
         let suggestion = ProfilePalette.suggestion(existing: existing)
+        let look = ProfileTheme.firstProfile
         name = ""
         icon = suggestion.icon
-        color = suggestion.color
-        appearance = ProfileTheme.newProfile.appearance
-        intensity = ProfileTheme.newProfile.intensity
-        grain = ProfileTheme.newProfile.grain
-        glass = ProfileTheme.newProfile.glass
+        color = ProfileRecord.firstProfile.color
+        appearance = look.appearance
+        intensity = look.intensity
+        grain = look.grain
+        glass = look.glass
         showingTheme = false
+        editingID = nil
+        canDelete = false
+        isOpen = true
+    }
+
+    /// Edit Profile: the same panel, filled in with `record`.
+    func open(editing record: ProfileRecord, canDelete: Bool) {
+        name = record.name
+        icon = record.icon
+        color = record.color
+        appearance = record.appearance
+        intensity = record.intensity
+        grain = record.grain
+        glass = record.glass
+        showingTheme = false
+        editingID = record.id
+        self.canDelete = canDelete
         isOpen = true
     }
 
@@ -47,6 +71,8 @@ final class ProfileCreator: ObservableObject {
 struct CreateProfilePanel: View {
     @ObservedObject var creator: ProfileCreator
     let onCreate: () -> Void
+    /// Edit Profile's Delete Profile…
+    var onDelete: () -> Void = {}
 
     @FocusState private var nameFocused: Bool
     @State private var choosingIcon = false
@@ -67,7 +93,7 @@ struct CreateProfilePanel: View {
             }
             Spacer(minLength: 12)
             Button(action: create) {
-                Text("Create Profile")
+                Text(creator.isEditing ? "Save" : "Create Profile")
                     .font(Theme.ui(14, .semibold))
                     .foregroundColor(Color.white.opacity(creator.trimmedName.isEmpty ? 0.55 : 1))
                     .frame(maxWidth: .infinity)
@@ -91,6 +117,13 @@ struct CreateProfilePanel: View {
                 .font(Theme.ui(13, .medium))
                 .foregroundColor(palette.secondaryText.color)
                 .padding(.vertical, 10)
+            if creator.isEditing, creator.canDelete {
+                Button("Delete Profile…", action: onDelete)
+                    .buttonStyle(.plain)
+                    .font(Theme.ui(12.5, .medium))
+                    .foregroundColor(Theme.red.opacity(0.9))
+                    .padding(.bottom, 10)
+            }
         }
         .padding(.horizontal, 6)
         .environment(\.themePalette, palette)
@@ -105,19 +138,30 @@ struct CreateProfilePanel: View {
         onCreate()
     }
 
-    /// The USUN mark (the app icon: Mercury and its four-point star), Sora title, Inter line.
+    /// The USUN mark (the app icon: Mercury and its four-point star), or the profile's own
+    /// icon when editing; Sora title, Inter line.
     private var header: some View {
         VStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 72, height: 72)
-                .shadow(color: Theme.astralBlue.opacity(0.35), radius: 14, y: 2)
-            Text("Create a Profile")
+            if creator.isEditing {
+                ProfileIconView(profile: creator.preview, size: 34)
+                    .frame(width: 72, height: 72)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color(profileHex: creator.color).opacity(0.25)))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.18)))
+                    .shadow(color: Color(profileHex: creator.color).opacity(0.45), radius: 14, y: 2)
+            } else {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 72, height: 72)
+                    .shadow(color: Theme.astralBlue.opacity(0.35), radius: 14, y: 2)
+            }
+            Text(creator.isEditing ? "Edit Profile" : "Create a Profile")
                 .font(Theme.display(18))
                 .foregroundColor(palette.primaryText.color)
                 .padding(.top, 4)
-            Text("Separate your tabs for life,\nwork, projects, and more.")
+            Text(creator.isEditing ? "Change its name, icon\nand theme." : "Separate your tabs for life,\nwork, projects, and more.")
                 .font(Theme.ui(13))
                 .multilineTextAlignment(.center)
                 .foregroundColor(palette.primaryText.color.opacity(0.8))
