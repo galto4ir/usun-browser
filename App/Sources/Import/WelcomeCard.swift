@@ -101,7 +101,7 @@ private struct CardSubtitle: View {
 }
 
 /// The glowing pill-shaped primary button.
-private struct GlowButtonStyle: ButtonStyle {
+struct GlowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.ui(17, .semibold))
