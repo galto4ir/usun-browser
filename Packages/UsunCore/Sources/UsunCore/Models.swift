@@ -166,6 +166,9 @@ public enum SettingKey {
     /// The sidebar's width in points (`SidebarWidth`), the same in every window.
     public static let sidebarWidth = "sidebarWidth"
 
+    /// The Library's width in points (`SidebarWidth.parseLibrary`), the same in every window.
+    public static let libraryWidth = "library.width"
+
     /// The web search engine (`SearchEngine` raw value).
     public static let searchEngine = "searchEngine"
 
