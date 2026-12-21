@@ -12,7 +12,7 @@ public enum WelcomeState {
     }
 
     public static func isPending(in store: BrowserStore) -> Bool {
-        ((try? store.setting(pendingKey)) ?? nil) == "1"
+        (try? store.setting(pendingKey)) == "1"
     }
 
     public static func clear(store: BrowserStore) throws {

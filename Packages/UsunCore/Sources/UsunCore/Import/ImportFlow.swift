@@ -110,6 +110,7 @@ public struct ImportSelection: Equatable, Sendable {
     }
 
     public mutating func set(item id: String, on: Bool) {
+        guard tiles.contains(where: { $0.itemIDs.contains(id) }) else { return }
         if on { chosen.insert(id) } else { chosen.remove(id) }
     }
 }
@@ -147,10 +148,16 @@ public enum ImportStage: Equatable, Sendable {
     }
 
     /// Shows a spinner.
-    public var isRunning: Bool { self != .waiting && self != .done && self != .failed }
+    public var isRunning: Bool {
+        switch self {
+        case .waiting, .done, .failed: return false
+        case .readingBookmarks, .readingHistory, .readingCookies, .saving, .writingCookies: return true
+        }
+    }
 }
 
-/// What the import brought over, added up over the Profiles it created.
+/// What the import brought over: Profiles, tabs, bookmarks and history over the Profiles it created;
+/// saved passwords over every item read.
 public struct ImportTotals: Equatable, Sendable {
     public var profiles = 0
     public var tabs = 0

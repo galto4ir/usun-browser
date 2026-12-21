@@ -69,6 +69,8 @@ final class ImportFlowTests: XCTestCase {
         var selection = ImportSelection(tiles: twoTiles)
         selection.set(item: "arc:a", on: false)
         XCTAssertEqual(selection.orderedChosen, ["arc:b", "chrome:Default"])
+        selection.set(item: "nope", on: true)
+        XCTAssertEqual(selection.count, 2, "an id that belongs to no tile is ignored")
     }
 
     func testImportButtonTitle() {
@@ -105,12 +107,12 @@ final class ImportFlowTests: XCTestCase {
         let summary = ImportSummary(profiles: [
             .init(profileID: "a", name: "A", tabs: 2, bookmarks: 3, history: 4, savedPasswords: 1),
             .init(profileID: "b", name: "B", tabs: 1, savedPasswords: 2),
-            .init(profileID: "", name: "C", tabs: 9, problems: ["failed"]),
+            .init(profileID: "", name: "C", tabs: 9, savedPasswords: 4, problems: ["failed"]),
         ])
         let totals = ImportTotals(summary: summary)
         XCTAssertEqual(totals.profiles, 2, "a Profile that could not be created doesn't count")
         XCTAssertEqual(totals.tabs, 3)
-        XCTAssertEqual(totals.savedPasswords, 3)
+        XCTAssertEqual(totals.savedPasswords, 7, "saved passwords count over every item read")
         XCTAssertEqual(totals.line, "3 tabs · 3 bookmarks · 4 history entries")
         XCTAssertEqual(ImportTotals(summary: ImportSummary()).line, "")
     }
