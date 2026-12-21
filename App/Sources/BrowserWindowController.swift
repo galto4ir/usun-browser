@@ -121,6 +121,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             self?.updatePictureInPicture()
         }
         setUpSidebarResizing()
+        splitContent.startPage = self
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
             // Shows what the list kept: a layout it refused springs back.
@@ -1249,4 +1250,11 @@ final class HoverTracker: NSObject {
     @objc(mouseExited:) func mouseExited(with event: NSEvent) {
         onExit?()
     }
+}
+
+// MARK: Start page
+
+extension BrowserWindowController: StartPageProvider {
+    func startPageSites() -> [StartPageSite] { state.startPageSites() }
+    func startPageSearch() { showCommandBar(.editCurrent) }
 }

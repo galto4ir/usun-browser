@@ -116,6 +116,15 @@ final class WindowState: ObservableObject {
         initialSelection = nil
     }
 
+    /// The start page's sites: this Profile's most visited, with their saved icons.
+    func startPageSites(limit: Int = 8) -> [StartPageSite] {
+        let sites = (try? history?.topSites(profileID: profileRecord.id, limit: limit)) ?? []
+        return sites.map { site in
+            StartPageSite(site: site, icon: favicons?.pngData(forURL: site.url, profileID: profileRecord.id)
+                .flatMap(NSImage.init(data:)))
+        }
+    }
+
     // MARK: Opening, selecting, closing
 
     /// Opens a tab (none once the window is shutting down: returns nil).
