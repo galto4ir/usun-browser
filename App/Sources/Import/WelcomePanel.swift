@@ -22,33 +22,80 @@ final class WelcomePanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 
-/// The dim layer (a blur of the browser behind, darkened) with the card centred.
+/// The browser window's title strip, as the overlay leaves it: its height (0 in full screen).
+private final class WelcomeLayout: ObservableObject {
+    @Published var strip: CGFloat = 0
+}
+
+/// The whole window less a hole at its top-left corner (filled even-odd).
+private struct DimShape: Shape {
+    var hole: CGSize
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        if hole.width > 0, hole.height > 0 { path.addRect(CGRect(origin: rect.origin, size: hole)) }
+        return path
+    }
+}
+
+/// Drags its window's parent (the browser window) on mouse-down; a double click does nothing.
+private struct WindowDragArea: NSViewRepresentable {
+    final class DragView: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func mouseDown(with event: NSEvent) {
+            guard event.clickCount == 1 else { return }
+            window?.parent?.performDrag(with: event)
+        }
+    }
+
+    func makeNSView(context: Context) -> DragView { DragView() }
+    func updateNSView(_ view: DragView, context: Context) {}
+}
+
+/// The dim layer (a blur of the browser behind, darkened) over the whole window but the
+/// traffic lights, the rest of the title strip dragging the window, and the card centred
+/// below the strip.
 private struct WelcomeOverlay: View {
     @ObservedObject var model: ImportFlowModel
+    @ObservedObject var layout: WelcomeLayout
 
     var body: some View {
-        ZStack {
+        let strip = layout.strip
+        // Nothing is drawn in the hole, so clicks there reach the traffic lights.
+        let dim = DimShape(hole: CGSize(width: strip > 0 ? Theme.trafficLightsWidth : 0, height: strip))
+        let eoFill = FillStyle(eoFill: true)
+        ZStack(alignment: .topLeading) {
             // Clicks on the dim layer do nothing (the panel takes them; nothing handles them).
             ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                Theme.background.opacity(0.55)
+                dim.fill(.ultraThinMaterial, style: eoFill)
+                dim.fill(Theme.background.opacity(0.55), style: eoFill)
             }
-            .contentShape(Rectangle())
-            WelcomeCard(model: model)
+            .contentShape(dim, eoFill: true)
+            VStack(spacing: 0) {
+                Color.clear.frame(height: strip).allowsHitTesting(false)
+                WelcomeCard(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if strip > 0 {
+                WindowDragArea()
+                    .frame(maxWidth: .infinity).frame(height: strip)
+                    .padding(.leading, Theme.trafficLightsWidth)
+            }
         }
         .ignoresSafeArea()
     }
 }
 
-/// Shows one welcome or import card over a browser window, below its title bar (the traffic
-/// lights and window dragging keep working), sized to it and kept there while the window
-/// resizes. Closes with its window; closing mid-import stops the import.
+/// Shows one welcome or import card over a browser window (its traffic lights and window
+/// dragging keep working), sized to it and kept there while the window resizes or goes
+/// full screen. Closes with its window; closing mid-import stops the import.
 final class WelcomePanelController: NSObject {
     /// The smallest browser window the card fits in, while it is shown.
     static let minimumWindowSize = NSSize(width: 640, height: 600)
 
     let model: ImportFlowModel
     private let panel = WelcomePanel()
+    private let layout = WelcomeLayout()
     private weak var parent: NSWindow?
     private var observers: [NSObjectProtocol] = []
     /// The browser window's own minimum size, given back on close.
@@ -60,7 +107,7 @@ final class WelcomePanelController: NSObject {
         self.model = model
         self.parent = parent
         super.init()
-        let hosting = NSHostingView(rootView: WelcomeOverlay(model: model))
+        let hosting = NSHostingView(rootView: WelcomeOverlay(model: model, layout: layout))
         hosting.sizingOptions = []  // fit() decides the size
         panel.contentView = hosting
         panel.onCancel = { [weak self] in
@@ -69,7 +116,8 @@ final class WelcomePanelController: NSObject {
             self.model.finish()
         }
         let center = NotificationCenter.default
-        for name in [NSWindow.didResizeNotification, NSWindow.didEndLiveResizeNotification] {
+        for name in [NSWindow.didResizeNotification, NSWindow.didEndLiveResizeNotification,
+                     NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
             observers.append(center.addObserver(forName: name, object: parent, queue: .main) { [weak self] _ in self?.fit() })
         }
         observers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: parent, queue: .main) { [weak self] _ in
@@ -80,6 +128,7 @@ final class WelcomePanelController: NSObject {
     deinit {
         // Never closed: take the panel off its window without calling onClose.
         guard !isClosed else { return }
+        if model.isImportRunning { model.stop() }
         observers.forEach(NotificationCenter.default.removeObserver)
         restoreParentMinSize()
         parent?.removeChildWindow(panel)
@@ -102,7 +151,7 @@ final class WelcomePanelController: NSObject {
     /// (after its current step).
     func close() {
         guard !isClosed else { return }
-        if model.step == .importing { model.stop() }
+        if model.isImportRunning { model.stop() }
         isClosed = true
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
@@ -117,6 +166,7 @@ final class WelcomePanelController: NSObject {
     /// Keeps the browser window at least `minimumWindowSize` while the card is shown: raises
     /// its minimum size and grows it if it is smaller (top edge kept, inside the screen).
     private func makeRoom(in parent: NSWindow) {
+        guard parentMinSize == nil else { return }  // already raised (shown before)
         let old = parent.minSize
         parentMinSize = old
         let minimum = Self.minimumWindowSize
@@ -142,13 +192,12 @@ final class WelcomePanelController: NSObject {
         parent?.minSize = old
     }
 
-    /// Covers the parent window below its title bar strip.
+    /// Covers the whole parent window; the overlay leaves its title strip (none in full screen).
     private func fit() {
         guard let parent, !isClosed else { return }
-        let frame = parent.frame
-        var titlebarHeight = frame.height - parent.contentLayoutRect.height
-        if titlebarHeight <= 0 { titlebarHeight = Theme.titlebarRowHeight }
-        panel.setFrame(NSRect(x: frame.minX, y: frame.minY, width: frame.width,
-                              height: max(0, frame.height - titlebarHeight)), display: true)
+        layout.strip = parent.styleMask.contains(.fullScreen)
+            ? 0
+            : max(parent.frame.height - parent.contentLayoutRect.height, Theme.titlebarRowHeight)
+        panel.setFrame(parent.frame, display: true)
     }
 }

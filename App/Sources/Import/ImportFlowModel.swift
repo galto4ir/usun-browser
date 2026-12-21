@@ -7,8 +7,8 @@ final class ImportFlowModel: ObservableObject {
     enum Mode { case firstLaunch, menu }
     enum Step: Equatable { case welcome, choose, customize, importing, done }
 
-    /// How long the finished rows (✓ and counts) stay before All set.
-    static let doneDelay: TimeInterval = 1.2
+    /// How long the finished rows (✓ and counts) stay before All set. None in a smoke run.
+    static var doneDelay: TimeInterval { SmokeRunner.isConfigured ? 0 : 1.2 }
 
     let mode: Mode
     let choices: [ImportChoice]
@@ -33,6 +33,8 @@ final class ImportFlowModel: ObservableObject {
     var onFinish: ((_ firstProfileID: String?) -> Void)?
 
     private let controller: ImportController
+    /// Bumped on every step change; a deferred change applies only if none came after it.
+    private var stepGeneration = 0
 
     init(controller: ImportController, mode: Mode) {
         self.controller = controller
@@ -42,6 +44,9 @@ final class ImportFlowModel: ObservableObject {
         selection = ImportSelection(tiles: tiles)
         step = mode == .firstLaunch ? .welcome : .choose
     }
+
+    /// An import was started and has not finished (also the one turn before its step shows).
+    var isImportRunning: Bool { !importing.isEmpty && summary == nil }
 
     /// Nothing to import was found.
     var foundNothing: Bool { tiles.isEmpty }
@@ -72,12 +77,17 @@ final class ImportFlowModel: ObservableObject {
     /// Changes the step. When the direction changes, the step changes one turn later, so the
     /// view leaving already has the new direction's transition.
     private func go(to next: Step, back: Bool = false) {
+        stepGeneration += 1
         guard movingBack != back else {
             step = next
             return
         }
         movingBack = back
-        DispatchQueue.main.async { [weak self] in self?.step = next }
+        let generation = stepGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.stepGeneration == generation else { return }
+            self.step = next
+        }
     }
 
     func toggle(tile: ImportTile) {
@@ -112,6 +122,7 @@ final class ImportFlowModel: ObservableObject {
                 // The finished rows stay a moment before All set.
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.doneDelay) { [weak self] in
                     guard let self, self.step == .importing else { return }
+                    self.stepGeneration += 1
                     self.step = .done
                 }
             }
@@ -121,7 +132,7 @@ final class ImportFlowModel: ObservableObject {
     /// Stop: the import ends after its current step; what came over stays. Nothing once it
     /// has finished.
     func stop() {
-        guard step == .importing, summary == nil, !isStopping else { return }
+        guard isImportRunning, !isStopping else { return }
         isStopping = true
         controller.stop()
     }

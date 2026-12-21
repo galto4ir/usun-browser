@@ -393,7 +393,7 @@ private struct ImportingStep: View {
             }
             HStack {
                 Spacer()
-                Button(model.isStopping ? "Stopping…" : "Stop") { model.stop() }
+                Button(model.isStopping ? (model.summary != nil ? "Stopped" : "Stopping…") : "Stop") { model.stop() }
                     .buttonStyle(QuietButtonStyle()).disabled(model.isStopping || model.summary != nil)
             }
             .padding(.top, 16)
