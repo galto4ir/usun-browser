@@ -52,6 +52,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   glowing ring as the cursor lands there (not with Reduce Motion).
 - The start page and the crashed-tab screen fit their pane: they no longer grow wider than
   it and push the greeting and search off-centre.
+- Favorites are always shown: with none yet, the sidebar has a row of four empty slots to
+  click (adds the shown tab) or drop a tab on. A blank tab's slot opens the New Tab bar.
 
 ### Releases on GitHub (2026-12-21)
 
