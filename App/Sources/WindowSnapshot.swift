@@ -30,13 +30,13 @@ enum WindowSnapshot {
         }
         // "library" / "media": the Library open on Downloads (with a made-up running download)
         // or on Media.
-        if reveal == "library" || reveal == "media" {
+        if reveal == "library" || reveal == "media" || reveal == "suggest" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 guard let controller = NSApp.windows.first(where: { $0.isVisible })?.windowController
                     as? BrowserWindowController else { return }
                 MainActor.assumeIsolated {
                     if reveal == "library" { DownloadManager.shared.addPreviewDownload() }
-                    controller.library.open(reveal == "media" ? .media : .downloads)
+                    controller.library.open(reveal == "media" ? .media : reveal == "suggest" ? .suggest : .downloads)
                 }
             }
         }

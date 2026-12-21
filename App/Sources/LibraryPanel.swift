@@ -5,115 +5,131 @@ import UsunCore
 /// Whether a window's Library is open, and which part it shows.
 @MainActor
 final class LibraryModel: ObservableObject {
-    enum Part: String, CaseIterable { case media = "Media", downloads = "Downloads" }
+    enum Part: String, CaseIterable {
+        case media = "Media", downloads = "Downloads", suggest = "Suggest"
+
+        var symbol: String {
+            switch self {
+            case .media: "photo.on.rectangle.angled"
+            case .downloads: "arrow.down.circle"
+            case .suggest: "lightbulb"
+            }
+        }
+    }
 
     @Published private(set) var isOpen = false
-    @Published var part: Part = .downloads
+    @Published var part: Part = .downloads {
+        didSet { if part == .suggest { loadSuggestPage() } }
+    }
     @Published var query = ""
     @Published var kind: DownloadsLibrary.Kind = .all
+    let suggest = SuggestPage()
+    /// The window's current profile: the Suggest page runs in it.
+    var profile: (() -> UBProfileContext?)?
 
     func open(_ part: Part? = nil) {
         if let part { self.part = part }
         isOpen = true
         DownloadManager.shared.ensureWatching()
         DownloadManager.shared.markSeen()
+        if self.part == .suggest { loadSuggestPage() }
     }
 
-    func close() { isOpen = false }
+    func close() {
+        isOpen = false
+        suggest.close()
+        if part == .suggest { part = .downloads }
+    }
 
     func toggle() { isOpen ? close() : open() }
+
+    func show(_ part: Part) {
+        if part != self.part { query = ""; kind = .all }
+        self.part = part
+    }
+
+    private func loadSuggestPage() {
+        guard isOpen, let profile = profile?() else { return }
+        suggest.load(profile: profile)
+    }
 }
 
-/// The Library over the whole sidebar (as in Arc): Media (a grid of the downloaded
-/// images and videos) and Downloads (running downloads, then the downloads folder by day).
+/// The Library over the whole sidebar, laid out as Arc's: a column of sections (Media,
+/// Downloads) with Back and Suggest at its foot, and the chosen section beside it. The
+/// sidebar is wider while it is open (`SidebarWidth.library`).
 struct LibraryPanel: View {
     @ObservedObject var model: LibraryModel
     @ObservedObject var downloads: DownloadManager = .shared
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        VStack(spacing: 8) {
-            header
-            if model.part == .downloads { searchRow }
-            if downloads.accessDenied {
-                accessMessage
-            } else {
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 2, pinnedViews: []) {
-                        if model.part == .downloads {
-                            downloadsContent
-                        } else {
-                            mediaContent
-                        }
-                    }
-                    .padding(.bottom, 10)
-                }
-            }
+        HStack(spacing: 0) {
+            rail
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(.horizontal, 6)
-        .padding(.top, 4)
         .onExitCommand { model.close() }
         .onChange(of: downloads.hasUnseenFinished) { _, unseen in
             if unseen { downloads.markSeen() }  // seen as it happens
         }
     }
 
-    // MARK: Header
+    // MARK: Rail
 
-    /// The back arrow, "Library" and the folder button; under them the Media | Downloads
-    /// switch, its halves as wide as the sidebar allows.
-    private var header: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 4) {
-                HoverIconButton(systemName: "chevron.left", help: "Back to tabs (Esc)") { model.close() }
-                Text("Library")
-                    .font(Theme.ui(14, .semibold))
-                    .foregroundColor(palette.primaryText.color)
-                Spacer(minLength: 0)
-                HoverIconButton(systemName: "folder", help: "Open the Downloads folder") {
-                    DownloadManager.shared.open(downloads.folder)
+    private var rail: some View {
+        VStack(spacing: 6) {
+            Spacer(minLength: 0)
+            RailTile(part: .media, selected: model.part == .media) { select(.media) }
+            RailTile(part: .downloads, selected: model.part == .downloads) { select(.downloads) }
+            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                HoverIconButton(systemName: "arrow.left", help: "Back to tabs (Esc)") { model.close() }
+                SuggestButton(selected: model.part == .suggest) { select(.suggest) }
+            }
+            .padding(.bottom, 10)
+        }
+        .frame(width: 96)
+    }
+
+    private func select(_ part: LibraryModel.Part) {
+        withAnimation(Theme.crossFade) { model.show(part) }
+    }
+
+    // MARK: Content
+
+    @ViewBuilder private var content: some View {
+        switch model.part {
+        case .suggest:
+            SuggestPanel(page: model.suggest)
+        case .media, .downloads:
+            VStack(spacing: 6) {
+                searchRow
+                if downloads.accessDenied {
+                    accessMessage
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            if model.part == .downloads { downloadsContent } else { mediaContent }
+                        }
+                        .padding(.bottom, 10)
+                    }
                 }
             }
-            HStack(spacing: 2) {
-                ForEach(LibraryModel.Part.allCases, id: \.self) { part in
-                    partButton(part)
-                }
-            }
-            .padding(2)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.hover.color))
+            .padding(.trailing, 8)
+            .padding(.top, 4)
         }
     }
 
-    private func partButton(_ part: LibraryModel.Part) -> some View {
-        let selected = model.part == part
-        let label = Text(part.rawValue).font(Theme.ui(12, .semibold)).lineLimit(1)
-        return Button { withAnimation(Theme.crossFade) { model.part = part } } label: {
-            // With its icon while there is room for both.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    Image(systemName: part == .media ? "photo.on.rectangle" : "arrow.down.circle")
-                        .font(.system(size: 11, weight: .medium))
-                    label
-                }
-                label
-            }
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity)
-            .frame(height: 24)
-            .foregroundColor(selected ? palette.primaryText.color : palette.secondaryText.color)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(selected ? palette.selection.color : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+    private var filterKinds: [DownloadsLibrary.Kind] {
+        model.part == .media ? [.all, .images, .videos] : DownloadsLibrary.Kind.allCases
     }
 
     private var searchRow: some View {
         HStack(spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium))
+                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium))
                     .foregroundColor(palette.tertiaryText.color)
-                TextField("Search Downloads…", text: $model.query)
+                TextField(model.part == .media ? "Search Media…" : "Search Downloads…", text: $model.query)
                     .textFieldStyle(.plain)
                     .font(Theme.ui(13))
                     .foregroundColor(palette.primaryText.color)
@@ -125,18 +141,25 @@ struct LibraryPanel: View {
                     .foregroundColor(palette.tertiaryText.color)
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.hover.color))
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.hover.color))
             Menu {
                 Picker("Show", selection: $model.kind) {
-                    ForEach(DownloadsLibrary.Kind.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(filterKinds, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.inline)
             } label: {
-                Image(systemName: model.kind == .all
-                      ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                    .font(.system(size: 14, weight: .medium))
+                HStack(spacing: 4) {
+                    Image(systemName: model.kind == .all
+                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        .font(.system(size: 12, weight: .medium))
+                    Text(model.kind == .all ? "Filter" : model.kind.title)
+                        .font(Theme.ui(12, .medium))
+                }
+                .padding(.horizontal, 9)
+                .frame(height: 30)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.hover.color))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -192,27 +215,29 @@ struct LibraryPanel: View {
     // MARK: Media
 
     @ViewBuilder private var mediaContent: some View {
-        let media = downloads.files.filter { !$0.isFolder && DownloadsLibrary.isMedia($0.name) }
+        let media = DownloadsLibrary.filter(downloads.files, kind: model.kind, query: model.query)
+            .filter { !$0.isFolder && DownloadsLibrary.isMedia($0.name) }
         if media.isEmpty {
-            emptyMessage("Images and videos you download show here")
+            emptyMessage(model.query.isEmpty && model.kind == .all
+                         ? "Images and videos you download show here" : "Nothing matches")
         }
         ForEach(DownloadsLibrary.sections(media, now: Date())) { section in
             sectionTitle(section.title)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 72, maximum: 140), spacing: 6)], spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(section.files) { file in
                     MediaTile(file: file)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 2)
         }
     }
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
             .font(Theme.ui(12, .semibold))
-            .foregroundColor(palette.tertiaryText.color)
+            .foregroundColor(palette.secondaryText.color)
             .padding(.horizontal, 8)
-            .padding(.top, 10)
+            .padding(.top, 12)
             .padding(.bottom, 2)
     }
 
@@ -220,8 +245,150 @@ struct LibraryPanel: View {
         Text(text)
             .font(Theme.ui(12))
             .foregroundColor(palette.tertiaryText.color)
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.top, 40)
+    }
+}
+
+// MARK: - Rail
+
+/// A section in the Library's column: a large symbol over its name (as in Arc).
+private struct RailTile: View {
+    let part: LibraryModel.Part
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: part.symbol)
+                    .font(.system(size: 20, weight: .regular))
+                    .frame(height: 24)
+                Text(part.rawValue)
+                    .font(Theme.ui(11, .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(width: 80, height: 68)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selected ? palette.selection.color : hovering ? palette.hover.color : .clear))
+            .scaleEffect(hovering && !selected && !reduceMotion ? 1.03 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(selected || hovering ? palette.primaryText.color : palette.secondaryText.color)
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: hovering)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// 💡 at the foot of the Library's column: opens the Suggest page. It glows Astral Blue
+/// and pops up a little under the pointer.
+private struct SuggestButton: View {
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
+    var body: some View {
+        let lit = hovering || selected
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [Theme.astralBlue.opacity(lit ? 0.55 : 0.28), .clear],
+                                         center: .center, startRadius: 0, endRadius: 13))
+                    .frame(width: 26, height: 26)
+                Image(systemName: lit ? "lightbulb.fill" : "lightbulb")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(lit ? Theme.astralBlue : palette.secondaryText.color)
+                    .shadow(color: Theme.astralBlue.opacity(lit ? 0.9 : 0.4), radius: lit ? 4 : 2)
+                    .offset(y: hovering && !reduceMotion ? -2 : 0)
+                    .rotationEffect(.degrees(hovering && !reduceMotion ? -8 : 0))
+            }
+            .frame(width: 28, height: 28)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(selected ? palette.selection.color : .clear))
+            .scaleEffect(hovering && !reduceMotion ? 1.1 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(.spring(response: 0.3, dampingFraction: 0.55), value: lit)
+        .animation(.spring(response: 0.3, dampingFraction: 0.55), value: hovering)
+        .onHover { hovering = $0 }
+        .help("Suggest a feature")
+    }
+}
+
+// MARK: - Suggest
+
+/// The Suggest page beside the column: its title, then the web page; a message with
+/// Try Again in its place when it can't be loaded.
+private struct SuggestPanel: View {
+    @ObservedObject var page: SuggestPage
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Suggest a feature")
+                .font(Theme.ui(15, .semibold))
+                .foregroundColor(palette.primaryText.color)
+                .padding(.leading, 4)
+                .padding(.top, 8)
+            ZStack(alignment: .top) {
+                if page.failed {
+                    unavailable
+                } else if let tab = page.tab {
+                    SuggestWebView(tab: tab)
+                }
+                if page.loading, !page.failed {
+                    LoadingLine().padding(.horizontal, 10)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.trailing, 8)
+        .padding(.bottom, 8)
+    }
+
+    private var unavailable: some View {
+        VStack(spacing: 10) {
+            Spacer()
+            Image(systemName: "lightbulb.slash")
+                .font(.system(size: 24))
+                .foregroundColor(palette.secondaryText.color)
+            Text("The suggestions page isn't available right now.")
+                .font(Theme.ui(13, .medium))
+                .foregroundColor(palette.primaryText.color)
+                .multilineTextAlignment(.center)
+            Button("Try Again") { page.retry() }
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.hover.color))
+    }
+}
+
+/// A thin Astral Blue line sliding across while the page loads.
+private struct LoadingLine: View {
+    @State private var phase = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            Capsule().fill(Theme.astralBlue)
+                .frame(width: proxy.size.width * 0.35)
+                .shadow(color: Theme.astralBlue.opacity(0.8), radius: 3)
+                .offset(x: phase ? proxy.size.width * 0.65 : 0)
+                .onAppear {
+                    withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { phase = true }
+                }
+        }
+        .frame(height: 2)
     }
 }
 
@@ -290,6 +457,7 @@ private struct ProgressBar: View {
                     Capsule()
                         .fill(failed ? Theme.red : Theme.astralBlue)
                         .frame(width: max(3, proxy.size.width * fraction))
+                        .shadow(color: (failed ? Theme.red : Theme.astralBlue).opacity(0.7), radius: 3)
                         .animation(.easeOut(duration: 0.25), value: fraction)
                 } else {
                     // Unknown size: a sliding segment.
@@ -302,8 +470,7 @@ private struct ProgressBar: View {
                 }
             }
         }
-        .frame(height: 3)
-        .clipShape(Capsule())
+        .frame(height: 4)
     }
 }
 
@@ -364,8 +531,25 @@ private struct MediaTile: View {
                         .padding(5).background(Circle().fill(.black.opacity(0.5))).padding(4)
                 }
             }
+            .overlay(alignment: .bottom) {
+                // The name on a dark fade while hovered.
+                if hovering {
+                    Text(file.name)
+                        .font(Theme.ui(10, .medium)).foregroundColor(.white)
+                        .lineLimit(1).truncationMode(.middle)
+                        .padding(.horizontal, 6).padding(.top, 14).padding(.bottom, 5)
+                        .frame(maxWidth: .infinity)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.65)],
+                                                   startPoint: .top, endPoint: .bottom))
+                        .transition(.opacity)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(Color.white.opacity(hovering ? 0.5 : 0.08), lineWidth: hovering ? 2 : 1))
+            .scaleEffect(hovering ? 1.03 : 1)
+            .shadow(color: .black.opacity(hovering ? 0.35 : 0), radius: 6, y: 3)
+            .animation(.spring(response: 0.28, dampingFraction: 0.7), value: hovering)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .onTapGesture { DownloadManager.shared.open(file.url) }

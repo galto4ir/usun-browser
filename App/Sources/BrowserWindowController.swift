@@ -198,6 +198,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             library: library
         ))
         sidebar.sizingOptions = []  // the width constraint decides (0 when hidden)
+        // The Suggest page runs in the profile the window shows; its links open as tabs.
+        library.profile = { [weak self] in self?.state.profile }
+        library.suggest.onOpenTab = { [weak self] url in _ = self?.state.newTab(url: url) }
         // The sidebar draws its own top row beside the traffic lights (as in Arc): no
         // title bar inset, so that row is at the top and takes double-clicks and drags.
         sidebar.safeAreaRegions = []

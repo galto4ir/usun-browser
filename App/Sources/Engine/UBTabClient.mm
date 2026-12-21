@@ -208,18 +208,15 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   if (!IsOwnBrowser(browser)) {
     return;
   }
+  // A new load begins: forget the last one's result. (Not in OnLoadStart: Chromium's
+  // error page starts loading after OnLoadError and would clear the error.)
+  if (isLoading && !tab_.isLoading) {
+    tab_.mainFrameStatus = 0;
+  }
   tab_.isLoading = isLoading;
   tab_.canGoBack = canGoBack;
   tab_.canGoForward = canGoForward;
   [tab_ stateChanged];
-}
-
-void UBTabClient::OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
-                              TransitionType) {
-  if (!IsOwnBrowser(browser) || !frame->IsMain()) {
-    return;
-  }
-  tab_.mainFrameStatus = 0;
 }
 
 void UBTabClient::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
