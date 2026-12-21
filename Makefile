@@ -3,7 +3,7 @@ APP := build/DerivedData/Build/Products/$(CONFIG)/Usun Browser.app
 XCODEGEN := vendor/tools/xcodegen/bin/xcodegen
 CEF_WRAPPER := vendor/cef/build/libcef_dll_wrapper/libcef_dll_wrapper.a
 
-.PHONY: tools cef project build release run test smoke clean
+.PHONY: tools cef project build release dmg run test smoke clean
 
 tools:
 	scripts/fetch-tools.sh
@@ -35,6 +35,10 @@ build: project $(CEF_WRAPPER)
 # The optimized build (for daily use and benchmarks).
 release:
 	$(MAKE) build CONFIG=Release
+
+# The Release build packed into a drag-to-Applications disk image: build/Usun-Browser-<version>.dmg
+dmg: release
+	USUN_SIGN_IDENTITY="$(USUN_SIGN_IDENTITY)" scripts/make-dmg.sh
 
 # Opens the optimized build: the one to use day to day (Debug's SwiftUI is several times
 # slower). `make run CONFIG=Debug` opens the debug build.
