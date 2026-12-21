@@ -194,6 +194,11 @@ final class SmokeRunner {
                 startedSwitchBench = true
                 startLibraryBench()
             }
+        case .benchResize:
+            if !startedSwitchBench, title == config.expectedTitle {
+                startedSwitchBench = true
+                startResizeBench()
+            }
         case .benchSwipe:
             if !startedSwitchBench, title == config.expectedTitle {
                 startedSwitchBench = true
@@ -1029,6 +1034,98 @@ final class SmokeRunner {
         }) { result in
             self.measureLibraryScroll(remaining: remaining - 1, samples: samples + [result], then: then)
         }
+    }
+
+    /// bench-resize: see SmokeConfig.Scenario.benchResize.
+    private func startResizeBench() {
+        guard let window else { return fail("no window") }
+        // USUN_BENCH_PROFILES=n: n more Profiles of 15 tabs, held by the window (their
+        // sidebars stay built, hidden, beside the shown one).
+        let extra = Int(ProcessInfo.processInfo.environment["USUN_BENCH_PROFILES"] ?? "") ?? 0
+        if extra > 0 {
+            let first = state.profileRecord.id
+            do {
+                for p in 0..<extra {
+                    let profile = try session.profiles.create(
+                        name: "Bench \(p)", icon: "🪐", color: "#6aa8ff",
+                        theme: ProfileTheme(appearance: .dark, intensity: 0.25, grain: 0))
+                    guard session.switchTo(profile.id) else { return fail("could not switch") }
+                    for _ in 0..<15 { state.newTab(url: secondPageURL, select: false) }
+                }
+            } catch {
+                return fail("could not create a profile: \(error)")
+            }
+            guard session.switchTo(first) else { return fail("could not switch back") }
+        }
+        for _ in 0..<30 {
+            guard let tab = state.newTab(url: secondPageURL, select: false) else { return fail("no tab") }
+            state.togglePin(tab.id)
+        }
+        // USUN_BENCH_START=1: resize with the start page shown (a new blank tab), not a page.
+        if ProcessInfo.processInfo.environment["USUN_BENCH_START"] != nil, state.newTab() == nil {
+            return fail("no new tab")
+        }
+        let start = window.frame
+        if start.width < 1200 {
+            window.setFrame(NSRect(x: start.minX, y: start.minY, width: 1200, height: max(start.height, 800)), display: true)
+        }
+        let rounds = Int(ProcessInfo.processInfo.environment["USUN_BENCH_ROUNDS"] ?? "") ?? 3
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            self.resizeRounds("window", rounds, step: { offset in
+                var frame = window.frame
+                frame.size.width = 1200 - offset
+                window.setFrame(frame, display: true)
+            }) {
+                let width = SidebarWidthSetting.shared.width
+                self.resizeRounds("sidebar edge", rounds, step: { offset in
+                    SidebarWidthSetting.shared.preview(width + offset / 3)
+                }) {
+                    SidebarWidthSetting.shared.preview(width)
+                    SidebarWidthSetting.shared.save()
+                    self.finish(ok: true)
+                }
+            }
+        }
+    }
+
+    /// `rounds` drags: 50 steps of 8 pt in, 50 back out, one every 16 ms. Each step's call
+    /// is timed, and the frames meanwhile.
+    private func resizeRounds(_ name: String, _ rounds: Int, step: @escaping (CGFloat) -> Void,
+                              then: @escaping () -> Void) {
+        guard let view = window?.contentView else { return fail("no window") }
+        var calls: [Double] = []
+        var samples: [FrameMonitor.Sample] = []
+        func round(_ left: Int) {
+            guard left > 0 else {
+                calls.sort()
+                NSLog("Usun bench: %@ resize step ×%d: median %.1f ms, p90 %.1f ms, max %.1f ms",
+                      name, calls.count, calls[calls.count / 2] * 1000, calls[calls.count * 9 / 10] * 1000,
+                      (calls.last ?? 0) * 1000)
+                report("\(name) resize", samples)
+                return then()
+            }
+            let monitor = FrameMonitor(view: view)
+            frameMonitor = monitor
+            monitor.start()
+            var index = 0
+            func tick() {
+                index += 1
+                let offset = CGFloat(index <= 50 ? index : 100 - index) * 8
+                let begin = CACurrentMediaTime()
+                step(offset)
+                calls.append(CACurrentMediaTime() - begin)
+                if index < 100 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: tick)
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        samples.append(monitor.stop(callTime: 0))
+                        round(left - 1)
+                    }
+                }
+            }
+            tick()
+        }
+        round(rounds)
     }
 
     private func startSwipeBench() {

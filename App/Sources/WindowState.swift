@@ -38,6 +38,15 @@ final class WindowState: ObservableObject {
     /// A background tab being closed (it was selected first, see closeTab) and the tab
     /// to go back to once it has closed.
     private var closingBackgroundTab: (id: String, returnTo: String)?
+    /// The last close from the sidebar or ⌘W, which ⌘Z undoes (see `undoClose`).
+    private(set) var lastClose: UndoableClose?
+
+    /// A close ⌘Z can take back: a favorite or pinned tab that was unloaded (it loads
+    /// again), or a tab that left the sidebar (it comes back where it was, with its id).
+    enum UndoableClose {
+        case unloaded(id: String)
+        case removed(TabRecord)
+    }
 
     /// A page may ask for at most one new tab in this time (one per user action).
     static let newTabRequestInterval: TimeInterval = 0.5
@@ -225,6 +234,14 @@ final class WindowState: ObservableObject {
     /// Favorites" is what removes it).
     func closeTab(_ id: String) {
         guard let model = models[id] else { return }
+        if model.isLoaded, keepsPlaceWhenClosed(id) {
+            lastClose = .unloaded(id: id)
+        } else if !isFavorite(id), let record = list.tab(id: id) {
+            lastClose = .removed(record)
+        }
+        // Two steps for favorites and pinned tabs, as in Arc: closing a loaded one unloads
+        // it (its process ends, it stays in the sidebar); closing it again, unloaded,
+        // removes a pinned tab. Favorites are only removed from their context menu.
         guard let tab = model.tab, !tab.isClosed else {
             isFavorite(id) ? unload(model) : remove(model)
             return
@@ -234,6 +251,51 @@ final class WindowState: ObservableObject {
             closingBackgroundTab = (id: id, returnTo: previous)
         }
         tab.requestClose()
+    }
+
+    /// Whether ⌘Z would take back a close (`lastClose`, and that tab is still as it left).
+    var canUndoClose: Bool {
+        switch lastClose {
+        case .unloaded(let id): return models[id].map { !$0.isLoaded } ?? false
+        case .removed(let record): return models[record.id] == nil
+        case nil: return false
+        }
+    }
+
+    /// The user did something else (typed): ⌘Z is the page's or the field's again.
+    func forgetUndoClose() {
+        lastClose = nil
+    }
+
+    /// ⌘Z after a close: an unloaded favorite or pinned tab loads and is selected again; a
+    /// removed tab comes back where it was (its section, folder and place), selected.
+    func undoClose() {
+        guard !isShuttingDown, canUndoClose, let close = lastClose else { return }
+        lastClose = nil
+        switch close {
+        case .unloaded(let id):
+            select(id)
+        case .removed(let record):
+            if closedTabs.tabs.last?.id == record.id { _ = closedTabs.pop() }
+            var restored = record
+            restored.splitID = nil
+            restored.lastActive = now()
+            let model = makeModel(restored)
+            register(model)
+            list.add(restored)
+            switch record.section {
+            case .pinned:
+                if !list.moveTab(id: record.id, toFolder: record.folderID, index: record.position) {
+                    list.moveTab(id: record.id, toFolder: nil, index: record.position)
+                }
+            case .today:
+                list.move(id: record.id, to: .today, index: record.position)
+            case .favorite, .archived:
+                break
+            }
+            select(record.id)
+            scheduleSave()
+        }
     }
 
     /// ⌘⇧T
@@ -852,15 +914,21 @@ final class WindowState: ObservableObject {
 
     private func browserDidClose(_ model: TabViewModel) {
         guard !isShuttingDown, !UBEngine.isQuitting else { return }
-        isFavorite(model.id) ? unload(model) : remove(model)
+        keepsPlaceWhenClosed(model.id) ? unload(model) : remove(model)
     }
 
     private func isFavorite(_ id: String) -> Bool {
         list.tab(id: id)?.section == .favorite
     }
 
-    /// A favorite's browser has closed (or it never loaded): it stays in Favorites without
-    /// a browser, and the selection moves on as for a closed tab.
+    /// Favorites and pinned tabs stay in the sidebar, unloaded, when their browser closes.
+    private func keepsPlaceWhenClosed(_ id: String) -> Bool {
+        let section = list.tab(id: id)?.section
+        return section == .favorite || section == .pinned
+    }
+
+    /// A favorite's or pinned tab's browser has closed (or it never loaded): it stays in
+    /// the sidebar without a browser, and the selection moves on as for a closed tab.
     private func unload(_ model: TabViewModel) {
         guard models[model.id] != nil else { return }
         if pendingPane?.besideTabID == model.id { pendingPane = nil }

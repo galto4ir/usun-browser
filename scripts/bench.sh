@@ -55,6 +55,19 @@ bench_library() {
 }
 if [ "${BENCH_ONLY:-}" = library ]; then bench_library; exit 0; fi
 
+# resize: dragging the window's width and the sidebar's edge (BENCH_ONLY=resize runs only this).
+bench_resize() {
+  launch resize bench-resize 0
+  wait "$pid" || true
+  grep -q '"ok":true' "$WORK/resize.json" 2>/dev/null || { echo "resize run failed" >&2; tail -20 "$WORK/resize.log" >&2; exit 1; }
+  grep -o 'Usun bench: .*' "$WORK/resize.log" | sed 's/^Usun bench: /resize: /'
+  USUN_BENCH_START=1 launch resize-start bench-resize 0
+  wait "$pid" || true
+  grep -q '"ok":true' "$WORK/resize-start.json" 2>/dev/null || { echo "resize (start page) run failed" >&2; tail -20 "$WORK/resize-start.log" >&2; exit 1; }
+  grep -o 'Usun bench: .*' "$WORK/resize-start.log" | sed 's/^Usun bench: /resize, start page: /'
+}
+if [ "${BENCH_ONLY:-}" = resize ]; then bench_resize; exit 0; fi
+
 launches=(); walls=()
 for i in 1 2 3 4 5; do
   start=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000')

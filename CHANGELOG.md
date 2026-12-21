@@ -15,6 +15,8 @@ Chromium (CEF 158) and Swift. Apple silicon, macOS 14 or later.
 - **Profiles:** each has its own logins, cookies, history and theme (colour, light or dark,
   glass, grain). Switch with a two-finger swipe on the sidebar, a click or ⌥⌘1–9.
 - **Split view:** up to four tabs side by side (⌘D, ⇧⌘D, or drag a tab onto a page's edge).
+- **Closing tabs:** a pinned tab closes in two steps, as in Arc. "—" unloads it, then "×"
+  removes it from the sidebar. ⌘Z right after a close brings the tab back.
 - **Command bar** (⌘T / ⌘L): open and archived tabs, bookmarks and history in one search.
 - **Start page** for new tabs, with search and the sites you visit most.
 - **History** (⌘Y or `chrome://history`), grouped by day, with search and clearing.
@@ -40,6 +42,37 @@ No accounts, no telemetry, and your data stays on your Mac.
 - Apple silicon only. Chrome extensions aren't supported.
 
 ## Development history (before 0.1.0)
+
+### 2026-12-21 (Tab closing, smooth resizing, steady site icons)
+
+**Added**
+- ⌘Z right after closing a tab takes the close back. A tab that left the sidebar returns
+  to the same place (section, folder and position) and is selected again. An unloaded
+  pinned tab or favorite loads again. Once you press any other key, ⌘Z goes back to the
+  page or text field.
+
+**Changed**
+- Pinned tabs close in two steps, as in Arc. On a loaded pinned tab the row button is
+  "—": it unloads the tab, which ends its process and keeps it in the sidebar. Once the
+  tab is unloaded the button is "×", which removes it from the sidebar. ⌘W works the same
+  way. Today tabs still close in one step.
+- Resizing is smooth. Window resizing and sidebar-edge dragging no longer stutter (new
+  `bench-resize`, `BENCH_ONLY=resize scripts/bench.sh`). Before, about two-thirds of
+  frames during a window resize took over 25 ms; now none do. A sidebar drag with four
+  Profiles went from about 270 slow frames to about 20. Fixes:
+  - The Start page, History page and crash panel are kept, hidden, in every pane. While
+    hidden they no longer follow the pane's size. Before, SwiftUI laid each one out again
+    at every step, and the CPU redrew the Start page's background.
+  - The Start page background is rendered on the GPU (`drawingGroup`).
+  - The sidebar's width is applied in the same pass as the drag step, instead of on the
+    next run-loop turn. That turn laid the window out twice per step.
+  - The Profile bar is no longer rebuilt at each step of a sidebar drag.
+  - Hidden Profiles' sidebars keep their width and place while the edge is dragged, and
+    lay out once when the drag ends.
+- A tab's site icon stays visible while the page loads or reloads. It's no longer
+  swapped for a spinner each time. The spinner appears only for a page that has no icon
+  yet, either live or saved. The reload button still turns into Stop while the page
+  loads.
 
 ### 2026-12-21 (Settings)
 

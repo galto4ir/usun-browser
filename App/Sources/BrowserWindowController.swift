@@ -72,6 +72,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private weak var boundState: WindowState?
     private var swipeMonitor: Any?
     private var clickMonitor: Any?
+    private var undoMonitor: Any?
     private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
     private var trafficLightsVisible = true
@@ -88,7 +89,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         self.session = session
         slide = ProfileSlide(session: session)
         profileMenu = ProfileMenuModel(session: session)
-        emptyPanel = NSHostingView(rootView: StartPageView(model: emptyModel))
+        emptyPanel = OverlayHostingView(rootView: StartPageView(model: emptyModel))
         emptyModel.onOpen = { [weak session] url in
             guard let url = URL(string: url) else { return }
             session?.current.newTab(url: url)
@@ -189,6 +190,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
                   let id = self.splitContent.pane(atWindowPoint: event.locationInWindow),
                   id != SplitLayout.placeholderID, id != self.state.selectedID else { return event }
             self.state.select(id)
+            return event
+        }
+        // ⌘Z right after closing a tab takes the close back (WindowState.undoClose), before
+        // the page or a text field sees it. Any other key hands ⌘Z back to them.
+        undoMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.window === self.window else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let isUndo = flags == .command && event.charactersIgnoringModifiers?.lowercased() == "z"
+            if isUndo, self.state.canUndoClose, !(self.window?.firstResponder is NSTextView) {
+                self.state.undoClose()
+                return nil
+            }
+            if !isUndo { self.state.forgetUndoClose() }
             return event
         }
     }
@@ -472,8 +486,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// The sidebar's width: the Library's while it is open (wider, as in Arc).
     private var shownSidebarWidth: CGFloat {
         let setting = SidebarWidthSetting.shared
-        guard library.isOpen else { return setting.width }
-        return CGFloat(SidebarWidth.library(sidebar: Double(setting.width), saved: Double(setting.libraryWidth)))
+        return shownSidebarWidth(width: setting.width, libraryWidth: setting.libraryWidth)
+    }
+
+    private func shownSidebarWidth(width: CGFloat, libraryWidth: CGFloat) -> CGFloat {
+        guard library.isOpen else { return width }
+        return CGFloat(SidebarWidth.library(sidebar: Double(width), saved: Double(libraryWidth)))
     }
 
     /// Dragging the sidebar's edge (as in Arc); double-click puts back the standard width.
@@ -499,12 +517,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             if self?.library.isOpen == true { SidebarWidthSetting.shared.resetLibrary() } else { SidebarWidthSetting.shared.reset() }
         }
         let setting = SidebarWidthSetting.shared
-        // After each change is published (the sinks see the old values otherwise).
+        // At once, from the published values (the setting still holds the old ones here):
+        // waiting a run-loop turn laid the window out twice at each step of a drag, the
+        // sidebar at the new width and then the page (bench-resize).
         widthSink = setting.$width.combineLatest(setting.$libraryWidth).dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
+            .sink { [weak self] width, libraryWidth in
                 guard let self else { return }
-                self.applySidebarWidth(self.shownSidebarWidth)
+                self.applySidebarWidth(self.shownSidebarWidth(width: width, libraryWidth: libraryWidth))
             }
         // Shown as it opens; hidden once its closing slide has ended (it would take clicks).
         libraryLayerSink = library.$isOpen.removeDuplicates().sink { [weak self] open in
@@ -1312,6 +1331,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if let clickMonitor {
             NSEvent.removeMonitor(clickMonitor)
             self.clickMonitor = nil
+        }
+        if let undoMonitor {
+            NSEvent.removeMonitor(undoMonitor)
+            self.undoMonitor = nil
         }
         // Save first: the browsers closing below must not change the saved tabs.
         session.shutDown()

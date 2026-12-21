@@ -9,6 +9,9 @@ final class SidebarWidthSetting: ObservableObject {
     @Published private(set) var width = CGFloat(SidebarWidth.standard)
     /// The sidebar's width while the Library is open (`SidebarWidth.library`).
     @Published private(set) var libraryWidth = CGFloat(SidebarWidth.libraryStandard)
+    /// The width when the drag of the sidebar's edge began; nil while there is no drag.
+    /// Hidden Profiles' sidebars keep it until the drag ends (see SessionSidebar).
+    @Published private(set) var dragStartWidth: CGFloat?
     private var store: BrowserStore?
 
     /// Reads the saved width (once the store is open).
@@ -20,12 +23,14 @@ final class SidebarWidthSetting: ObservableObject {
 
     /// While dragging: follows the pointer, not saved yet.
     func preview(_ width: CGFloat) {
+        if dragStartWidth == nil { dragStartWidth = self.width }
         let clamped = CGFloat(SidebarWidth.clamp(Double(width)))
         if clamped != self.width { self.width = clamped }
     }
 
     /// The drag ended (or a reset): keeps the width.
     func save() {
+        dragStartWidth = nil
         do {
             try store?.setSetting(SettingKey.sidebarWidth, to: SidebarWidth.format(Double(width)))
         } catch {

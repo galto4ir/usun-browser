@@ -4,7 +4,7 @@ import UsunCore
 
 /// A profile's sidebar, laid out as in Arc: the address pill, the favorites grid, the
 /// small profile label row, Pinned (tabs and folders), a divider, New Tab, then Today.
-struct SidebarView: View {
+struct SidebarView: View, Equatable {
     @ObservedObject var state: WindowState
     /// The shown profile (its current name, icon and theme).
     let profile: ProfileRecord
@@ -18,6 +18,15 @@ struct SidebarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selected: TabViewModel? { state.selected }
+
+    /// The same window state, profile and menu: nothing to draw again. SessionSidebar
+    /// builds every held Profile's sidebar at each step of a resize or swipe; comparing the
+    /// inputs (`.equatable()`) keeps their rows from being computed again each time, which
+    /// made dragging the sidebar's edge stutter with several Profiles (bench-resize). The
+    /// state's own changes still update the view.
+    static func == (lhs: SidebarView, rhs: SidebarView) -> Bool {
+        lhs.state === rhs.state && lhs.profile == rhs.profile && lhs.profileMenu === rhs.profileMenu
+    }
 
     /// New rows slide in from the left and fade in; closed rows fade out while the rows
     /// below move up into their place. With Reduce Motion: fades only.
@@ -425,14 +434,17 @@ struct TabRowView: View {
             Spacer(minLength: 0)
 
             if hovering && !isRenaming {
+                // A loaded pinned tab unloads first ("—", its process ends); unloaded, "×"
+                // removes it from the sidebar. ⌘Z takes either back.
+                let unloads = isPinned && model.isLoaded
                 Button(action: onClose) {
-                    Image(systemName: "xmark")
+                    Image(systemName: unloads ? "minus" : "xmark")
                         .font(.system(size: 10, weight: .semibold))
                         .frame(width: 18, height: 18)
                 }
                 .buttonStyle(.plain)
                 .foregroundColor(palette.secondaryText.color)
-                .help("Close Tab (⌘W)")
+                .help(unloads ? "Unload Tab (⌘W)" : isPinned ? "Remove from Sidebar (⌘W)" : "Close Tab (⌘W)")
             }
         }
         .font(Theme.rowFont)
@@ -495,15 +507,17 @@ struct TabIcon: View {
     @Environment(\.themePalette) private var palette
 
     var body: some View {
+        // A known icon (live, or saved for the site) stays put while the page loads or
+        // reloads; the spinner is only for a page that has no icon yet.
         Group {
-            if model.isLoading {
-                ProgressView().controlSize(.small).scaleEffect(0.6)
-            } else if model.isCrashed {
+            if model.isCrashed {
                 Image(systemName: "exclamationmark.triangle")
             } else if InternalPage(url: model.record.url) == .history {
                 Image(systemName: "clock.arrow.circlepath")
             } else if let favicon = model.favicon {
                 Image(nsImage: favicon).resizable().interpolation(.high)
+            } else if model.isLoading {
+                ProgressView().controlSize(.small).scaleEffect(0.6)
             } else {
                 Image(systemName: "globe")
             }

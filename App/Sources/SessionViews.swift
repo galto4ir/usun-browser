@@ -29,7 +29,6 @@ struct SessionSidebar: View {
     let onCreateProfile: () -> Void
     var onDeleteEditedProfile: () -> Void = {}
     @ObservedObject var library: LibraryModel
-    @ObservedObject private var widthSetting = SidebarWidthSetting.shared
     /// The sidebar is hidden (and may slide out over the page): it draws the theme colour
     /// itself, opaque. Set by the window controller; SwiftUI misses the change otherwise,
     /// the sidebar being off-screen when it happens.
@@ -115,7 +114,7 @@ struct SessionSidebar: View {
         // Profile to the Library's width, laying them all out each frame (bench-library).
         // Under the Library the tabs keep the sidebar's own width: laying out every held
         // Profile's rows at the Library's width (and back) cost the opening's first frames.
-        .frame(width: library.isOpen ? max(0, widthSetting.width - 2 * Theme.contentInset) : nil, alignment: .leading)
+        .modifier(LibraryTabsWidth(libraryOpen: library.isOpen))
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(Theme.spring) { $0.opacity(creator.isOpen || library.isOpen ? 0 : 1) }
         .allowsHitTesting(!creator.isOpen && !library.isOpen)
@@ -146,6 +145,9 @@ struct SessionSidebar: View {
     }
 
     /// The profiles the window holds a state for, in the profiles' order.
+    /// Where hidden sidebars wait: past three of the widest sidebars.
+    static let hiddenOffset = CGFloat(SidebarWidth.maximum) * 3
+
     private var heldStates: [WindowState] {
         session.profiles.profiles.compactMap { session.states[$0.id] }
     }
@@ -167,9 +169,13 @@ struct SessionSidebar: View {
         let offset = liveOffset(state, width: width)
         let profile = session.profiles.displayedProfile(state.profileRecord.id) ?? state.profileRecord
         return SidebarView(state: state, profile: profile, profileMenu: profileMenu)
+            .equatable()
+            .modifier(HiddenSidebarWidth(isHidden: offset == nil))
             .environment(\.themePalette, profile.palette)
-            // Hidden ones wait out of the panel, invisible and out of reach of the pointer.
-            .offset(x: offset ?? width * 3)
+            // Hidden ones wait out of the panel, invisible and out of reach of the pointer, at
+            // a place that doesn't follow the width: moving them at each step of a resize
+            // moved every row's views too (bench-resize).
+            .offset(x: offset ?? Self.hiddenOffset)
             .opacity(offset == nil ? 0 : 1)
             .allowsHitTesting(isCurrent)
             .accessibilityHidden(!isCurrent)
@@ -191,6 +197,32 @@ struct SessionSidebar: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .offset(x: x)
+    }
+}
+
+/// The sidebar's own width, read here and not in SessionSidebar: its body (the Profile bar
+/// with every Profile's button and popovers) would otherwise be computed again at each
+/// step of dragging the sidebar's edge (bench-resize).
+private struct LibraryTabsWidth: ViewModifier {
+    let libraryOpen: Bool
+    @ObservedObject private var widthSetting = SidebarWidthSetting.shared
+
+    func body(content: Content) -> some View {
+        // Under the Library the tabs keep the sidebar's own width (see SessionSidebar.panel).
+        content.frame(width: libraryOpen ? max(0, widthSetting.width - 2 * Theme.contentInset) : nil,
+                      alignment: .leading)
+    }
+}
+
+/// While the sidebar's edge is dragged a hidden Profile's sidebar keeps the width it had
+/// when the drag began, and takes the new one once it ends: fewer views to lay out at each
+/// step (bench-resize). The panel is the sidebar less its insets.
+private struct HiddenSidebarWidth: ViewModifier {
+    let isHidden: Bool
+    @ObservedObject private var widthSetting = SidebarWidthSetting.shared
+
+    func body(content: Content) -> some View {
+        content.frame(width: isHidden ? widthSetting.dragStartWidth.map { max(0, $0 - 2 * Theme.contentInset) } : nil)
     }
 }
 

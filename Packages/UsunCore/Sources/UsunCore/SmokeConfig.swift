@@ -80,6 +80,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// Library over USUN_DOWNLOADS_DIR; times opening and closing the Library, scrolling
         /// its Downloads list and toggling a folder. Logs "Usun bench:" lines.
         case benchLibrary = "bench-library"
+        /// Benchmark of resizing: 30 pinned tabs in the sidebar and smoke.html shown; the
+        /// window's width is dragged in and out, then the sidebar's edge, 8 pt every 16 ms
+        /// as a pointer does. Logs "Usun bench:" lines: each step's call (layout and drawing)
+        /// and the frames.
+        case benchResize = "bench-resize"
         /// Sleeping tabs: media.html (playing sound), tab-two.html, a pinned tab-two.html and
         /// one kept awake open in the background of smoke.html; 16 minutes later tab-two.html
         /// and the pinned one sleep (their pages close, their rows stay), media.html and the

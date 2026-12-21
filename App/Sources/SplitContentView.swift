@@ -24,9 +24,9 @@ final class PaneView: NSView {
         self.tabID = tabID
         startModel.provider = provider
         historyModel.provider = historyProvider
-        start = NSHostingView(rootView: StartPageView(model: startModel))
-        history = NSHostingView(rootView: HistoryPageView(model: historyModel))
-        crash = NSHostingView(rootView: CrashedTabPanel(isShown: false, onReload: {}))
+        start = OverlayHostingView(rootView: StartPageView(model: startModel))
+        history = OverlayHostingView(rootView: HistoryPageView(model: historyModel))
+        crash = OverlayHostingView(rootView: CrashedTabPanel(isShown: false, onReload: {}))
         // The pane sizes them (their content would otherwise set a size of its own and push
         // them off the pane's edges).
         start.sizingOptions = []

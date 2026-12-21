@@ -78,6 +78,9 @@ struct WelcomeCardBackground: View {
                     .offset(y: 420 - min(110, size.height * 0.14))
             }
             .frame(width: size.width, height: size.height)
+            // Drawn by Metal: the planet's wide shadows and the gradients were drawn on the
+            // CPU again at every step of a resize (bench-resize).
+            .drawingGroup()
         }
         .allowsHitTesting(false)
     }
