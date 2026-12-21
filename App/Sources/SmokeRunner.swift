@@ -187,8 +187,14 @@ final class SmokeRunner {
             checkSplitCheckStep(selected, title: title)
         case .importCheck:
             if selected.id == state.list.favorites.first?.id, title == config.expectedTitle { finish(ok: true) }
-        case .welcome, .welcomeCheck, .welcomeFresh:
-            break  // TEMPORARY: handled by Task 10
+        case .welcome, .welcomeFresh:
+            checkWelcomeStep(title: title, onFirstProfile: onFirstProfile)
+        case .welcomeCheck:
+            guard title == Self.firstPageTitle, Date().timeIntervalSince(started) > 2 else { return }
+            let flow = (NSApp.delegate as? AppDelegate)?.currentImportFlow
+            if flow != nil { return fail("the welcome came back after it was finished") }
+            if WelcomeState.isPending(in: session.profiles.store) { return fail("the welcome is still pending") }
+            finish(ok: true)
         }
     }
 
@@ -865,6 +871,46 @@ final class SmokeRunner {
 
     static let importCookieURL = "https://import.usun.test/"
     static let importCookieName = "usun_import"
+
+    /// welcome / welcome-fresh: drives the first-launch card as a user would.
+    private func checkWelcomeStep(title: String, onFirstProfile: Bool) {
+        let flow = (NSApp.delegate as? AppDelegate)?.currentImportFlow
+        let store = session.profiles.store
+        switch dockStep {
+        case 0:
+            guard title == Self.firstPageTitle else { return }
+            guard let flow, flow.step == .welcome else { return fail("no welcome card at first launch") }
+            if config.scenario == .welcomeFresh {
+                guard flow.foundNothing else { return fail("expected no browser to import, found \(flow.tiles.map(\.title))") }
+            } else {
+                guard flow.tiles.map(\.source) == [.arc] else { return fail("expected the Arc tile, found \(flow.tiles.map(\.title))") }
+            }
+            flow.getStarted()
+        case 1:
+            if config.scenario == .welcomeFresh {
+                guard flow == nil else { return fail("Start browsing did not close the card") }
+                guard !WelcomeState.isPending(in: store) else { return fail("the welcome is still pending") }
+                return finish(ok: true)
+            }
+            guard let flow, flow.step == .choose, flow.canStart else { return }
+            flow.start()
+        case 2:
+            guard let flow, flow.step == .done, let summary = flow.summary else { return }
+            guard summary.profiles.count == 1, !(summary.profiles.first?.profileID.isEmpty ?? true) else {
+                return fail("the welcome import made \(summary.profiles.map(\.problems))")
+            }
+            flow.finish()
+        case 3:
+            guard flow == nil else { return fail("Start browsing did not close the card") }
+            guard !WelcomeState.isPending(in: store) else { return fail("the welcome is still pending") }
+            guard !onFirstProfile, state.profileRecord.name == "Smoke Space" else { return }
+            return finish(ok: true)
+        default:
+            return
+        }
+        NSLog("Usun smoke: welcome step \(dockStep) done")
+        dockStep += 1
+    }
 
     /// import: once the first page has loaded, everything in the fixture folder is
     /// imported (ImportController, as the import card does) and checked; then the window
