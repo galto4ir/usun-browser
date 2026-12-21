@@ -11,7 +11,7 @@ final class ProfilePaletteTests: XCTestCase {
         XCTAssertEqual(ProfilePalette.colors, ["#00c2ff", "#6366ff", "#8b5cf6", "#2dd4bf", "#4ade80", "#f5a524", "#fb7185", "#a1a9bc"])
         XCTAssertEqual(ProfilePalette.icons.count, 16)
         XCTAssertEqual(ProfilePalette.icons.first, "⚡")
-        XCTAssertEqual(ProfileRecord.firstProfile.color, "#00c2ff")
+        XCTAssertEqual(ProfileRecord.firstProfile.color, "#6366ff", "Cosmic Violet")
     }
 
     func testSuggestionPicksTheFirstUnusedIconAndColor() {
@@ -19,7 +19,7 @@ final class ProfilePaletteTests: XCTestCase {
         XCTAssertEqual(ProfilePalette.suggestion(existing: []).color, "#00c2ff")
         let next = ProfilePalette.suggestion(existing: [.firstProfile])
         XCTAssertEqual(next.icon, "🪐")
-        XCTAssertEqual(next.color, "#6366ff")
+        XCTAssertEqual(next.color, "#00c2ff")
     }
 
     func testSuggestionComparesColorsIgnoringCase() {

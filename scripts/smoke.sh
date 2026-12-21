@@ -26,7 +26,7 @@
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab;
 #             other profiles' tabs show their profile's emoji, symbol or letter
 #   welcome  first launch: the welcome card shows; with nothing to import Start browsing
-#            closes it; with a fake Arc install it imports through the card; a relaunch
+#            leads to Make it yours, whose colour and icon are saved; with a fake Arc install it imports through the card; a relaunch
 #            shows no card and welcome.pending is gone
 #   blocking  requests to listed hosts (and their subdomains) are cancelled and counted, within
 #             their rule's request types and except @@ hosts; others are not

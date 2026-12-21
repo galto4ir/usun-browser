@@ -5,7 +5,7 @@ import UsunCore
 /// the import is. Main thread.
 final class ImportFlowModel: ObservableObject {
     enum Mode { case firstLaunch, menu }
-    enum Step: Equatable { case welcome, choose, customize, importing, done, hello }
+    enum Step: Equatable { case welcome, choose, customize, importing, done, yours, hello }
 
     /// How long the finished rows (✓ and counts) stay before All set. None in a smoke run.
     static var doneDelay: TimeInterval { SmokeRunner.isConfigured ? 0 : 1.2 }
@@ -33,6 +33,11 @@ final class ImportFlowModel: ObservableObject {
 
     /// Called once, when the card should close; with the first imported Profile's id, if any.
     var onFinish: ((_ firstProfileID: String?) -> Void)?
+    /// Make it yours (a fresh start): the first Profile as it is being chosen; nil skips
+    /// the step. Set by the app at first launch.
+    @Published var yours: ProfileRecord?
+    /// Make it yours' Continue: saves the chosen Profile.
+    var onPersonalize: ((ProfileRecord) -> Void)?
 
     private let controller: ImportController
     /// Bumped on every step change; a deferred change applies only if none came after it.
@@ -70,7 +75,25 @@ final class ImportFlowModel: ObservableObject {
     /// Welcome's button: on to the choices, or straight into the browser when nothing was found.
     func getStarted() {
         guard step == .welcome else { return }
-        foundNothing ? finish() : go(to: .choose)
+        foundNothing ? startFresh() : go(to: .choose)
+    }
+
+    /// Start fresh (or Start browsing with nothing to import): at first launch, first make
+    /// the first Profile yours; otherwise (File › Import's Cancel) close.
+    func startFresh() {
+        guard mode == .firstLaunch, yours != nil, step == .welcome || step == .choose else { return finish() }
+        go(to: .yours)
+    }
+
+    /// Make it yours' Continue: the chosen colour, icon and name, then the hello.
+    func keepYours() {
+        guard step == .yours else { return }
+        if var chosen = yours {
+            let name = chosen.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            chosen.name = name.isEmpty ? "Personal" : name
+            onPersonalize?(chosen)
+        }
+        finish()
     }
 
     func customize() { if step == .choose { go(to: .customize) } }

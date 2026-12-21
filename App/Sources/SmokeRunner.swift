@@ -888,12 +888,23 @@ final class SmokeRunner {
             flow.getStarted()
         case 1:
             if config.scenario == .welcomeFresh {
-                guard flow == nil else { return fail("Start browsing did not close the card") }
-                guard !WelcomeState.isPending(in: store) else { return fail("the welcome is still pending") }
-                return finish(ok: true)
+                // Nothing to import: Make it yours, a violet planet Profile, Continue.
+                guard let flow, flow.step == .yours, flow.yours != nil else { return }
+                flow.yours?.color = "#8b5cf6"
+                flow.yours?.icon = "🪐"
+                flow.keepYours()
+                break
             }
             guard let flow, flow.step == .choose, flow.canStart else { return }
             flow.start()
+        case 2 where config.scenario == .welcomeFresh:
+            guard flow == nil else { return fail("Continue did not close the card") }
+            guard !WelcomeState.isPending(in: store) else { return fail("the welcome is still pending") }
+            let profile = session.profiles.profile(state.profileRecord.id)
+            guard profile?.color == "#8b5cf6", profile?.icon == "🪐" else {
+                return fail("Make it yours was not saved: \(String(describing: profile))")
+            }
+            return finish(ok: true)
         case 2:
             guard let flow, flow.step == .done, let summary = flow.summary else { return }
             guard summary.profiles.count == 1, !(summary.profiles.first?.profileID.isEmpty ?? true) else {

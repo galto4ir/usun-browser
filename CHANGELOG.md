@@ -16,6 +16,14 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   Customize to pick single Spaces and profiles.
 - Importing shows a row per Profile with its live step, a progress bar and a ✓ with its
   counts; All set shows the new Profiles with their icons and the totals.
+- A fresh start (Start fresh, or nothing to import) leads to Make it yours: the first
+  Profile's colour, light or dark, icon and name, with a live preview of the sidebar.
+- On the way out of the first launch, "Hello, World" writes itself on in the brand
+  gradient over the starfield, then the screen fades into the browser.
+- Blank tabs show a start page in the same look: a greeting and the date, a search field
+  you type into (Enter opens the address or searches; the Profile's history comes up
+  underneath, ↑↓ to pick, Esc to clear; ⌘L on a blank tab focuses it) and the Profile's
+  most visited sites as tiles.
 - While the card is up, the whole window is dimmed; its title strip still drags it and
   ⇧⌘W / ⌘M still close or minimize it; other menu commands for that window are off, and
   closing the window stops an import in progress.
@@ -23,6 +31,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 **Changed**
 - File › Import from Another Browser… opens the same card (from Bring your stuff over)
   instead of the old checkbox sheet.
+- A new install's first Profile is Cosmic Violet (#6366ff), dark, lightly tinted, with no
+  grain and full glass; new Profiles (Create a Profile, imports without a theme) start with
+  full glass. Existing Profiles keep theirs.
+- Library › Suggest loads the contact form's embedded version (`?embed=1`).
 
 ### Releases on GitHub (2026-12-21)
 

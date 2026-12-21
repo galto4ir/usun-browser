@@ -131,8 +131,10 @@ public struct ProfileTheme: Equatable, Sendable {
         1 - min(max(glass, 0), 1) * 0.75
     }
 
-    /// For a profile created in the app or by an import without a theme.
-    public static let newProfile = ProfileTheme(appearance: .dark, intensity: 0.5, grain: 0.3)
+    /// For a profile created in the app or by an import without a theme: full glass.
+    public static let newProfile = ProfileTheme(appearance: .dark, intensity: 0.5, grain: 0.3, glass: 1)
+    /// For the first profile of a new install: dark, a light tint, no grain, full glass.
+    public static let firstProfile = ProfileTheme(appearance: .dark, intensity: 0.25, grain: 0, glass: 1)
     /// For the first profile and for profiles that existed before themes (schema v4):
     /// close to the navy look they had.
     public static let existingProfile = ProfileTheme(appearance: .dark, intensity: 0.25, grain: 0.3)

@@ -6,7 +6,7 @@ import SwiftUI
 /// nothing otherwise. Not a tab: the tab list and the tab sleeper never see it.
 @MainActor
 final class SuggestPage: NSObject, ObservableObject, UBTabDelegate {
-    static let url = "https://usun.galto4ir.dev/contact"
+    static let url = "https://usun.galto4ir.dev/contact?embed=1"
 
     @Published private(set) var tab: UBTab?
     @Published private(set) var loading = false

@@ -26,7 +26,7 @@ final class ArcSidebarTests: XCTestCase {
         XCTAssertEqual(work.icon, "💼", file: file, line: line)
         XCTAssertNil(work.iconName, file: file, line: line)
         XCTAssertEqual(work.color, "#00c2ff", "the background colour wins over the palette's", file: file, line: line)
-        XCTAssertEqual(work.theme, ProfileTheme(appearance: .light, intensity: 0.7, grain: 0.2), file: file, line: line)
+        XCTAssertEqual(work.theme, ProfileTheme(appearance: .light, intensity: 0.7, grain: 0.2, glass: 1), file: file, line: line)
         XCTAssertEqual(work.profileDirectory, "Profile 1", file: file, line: line)
         let mail = ImportedTab(url: "https://mail.example.com/", title: "Mail", isPinned: true, arcID: "tab-mail")
         let docs = ImportedTab(
@@ -148,7 +148,7 @@ final class ArcSidebarTests: XCTestCase {
                "modifiers": {"intensityFactor": 3, "noiseFactor": -1}}}}}}}
             """))
         XCTAssertNil(odd.color, "a colour needs all three parts")
-        XCTAssertEqual(odd.theme, ProfileTheme(appearance: .dark, intensity: 1, grain: 0))
+        XCTAssertEqual(odd.theme, ProfileTheme(appearance: .dark, intensity: 1, grain: 0, glass: 1))
 
         let dark = try space(customInfo: theme("""
             {"contentOverBackgroundAppearance": "dark",
@@ -156,7 +156,7 @@ final class ArcSidebarTests: XCTestCase {
                "color": {"red": 0.4, "green": 0.4, "blue": 0.537},
                "modifiers": {"intensityFactor": 0.6, "noiseFactor": 0.4, "overlay": "grain"}}}}}}}
             """))
-        XCTAssertEqual(dark.theme, ProfileTheme(appearance: .dark, intensity: 0.6, grain: 0.4))
+        XCTAssertEqual(dark.theme, ProfileTheme(appearance: .dark, intensity: 0.6, grain: 0.4, glass: 1))
 
         // No windowTheme, or one without a single background: no theme.
         XCTAssertNil(try space(customInfo: "{}").theme)

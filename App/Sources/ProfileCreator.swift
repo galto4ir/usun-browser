@@ -12,7 +12,7 @@ final class ProfileCreator: ObservableObject {
     @Published var appearance = ProfileTheme.newProfile.appearance
     @Published var intensity = ProfileTheme.newProfile.intensity
     @Published var grain = ProfileTheme.newProfile.grain
-    @Published var glass = ProfileTheme.standardGlass
+    @Published var glass = ProfileTheme.newProfile.glass
     @Published var showingTheme = false
 
     /// Starts afresh, with an icon and colour no profile uses yet.
@@ -24,7 +24,7 @@ final class ProfileCreator: ObservableObject {
         appearance = ProfileTheme.newProfile.appearance
         intensity = ProfileTheme.newProfile.intensity
         grain = ProfileTheme.newProfile.grain
-        glass = ProfileTheme.standardGlass
+        glass = ProfileTheme.newProfile.glass
         showingTheme = false
         isOpen = true
     }

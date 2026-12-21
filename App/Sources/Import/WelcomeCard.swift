@@ -19,6 +19,7 @@ struct WelcomeCard: View {
                 case .customize: CustomizeStep(model: model)
                 case .importing: ImportingStep(model: model)
                 case .done: DoneStep(model: model)
+                case .yours: YoursStep(model: model)
                 case .hello: HelloStep()
                 }
             }
@@ -202,6 +203,161 @@ private struct BrowserIcon: View {
     }
 }
 
+// MARK: Make it yours (a fresh start)
+
+/// The first Profile's colour, light or dark, icon and name, with a live sidebar preview.
+private struct YoursStep: View {
+    @ObservedObject var model: ImportFlowModel
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
+        if let profile = model.yours {
+            VStack(spacing: 0) {
+                CardTitle(text: "Make it yours")
+                CardSubtitle(text: "Pick a colour and an icon for your first Profile. You can change them any time.")
+                    .multilineTextAlignment(.center).padding(.top, 6)
+                HStack(alignment: .top, spacing: 28) {
+                    SidebarPreview(profile: profile)
+                    VStack(alignment: .leading, spacing: 18) {
+                        section("Name") {
+                            TextField("", text: binding(\.name), prompt: Text("Personal"))
+                                .textFieldStyle(.plain).font(Theme.ui(16)).foregroundColor(Theme.foreground)
+                                .focused($nameFocused)
+                                .padding(.horizontal, 14).frame(height: 40)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.06)))
+                                .overlay(RoundedRectangle(cornerRadius: 10)
+                                    .strokeBorder(nameFocused ? Theme.astralBlue.opacity(0.6) : Color.white.opacity(0.12)))
+                                .onSubmit { model.keepYours() }
+                        }
+                        section("Colour") {
+                            HStack(spacing: 10) {
+                                ForEach(ProfilePalette.colors, id: \.self) { hex in
+                                    let on = profile.color.lowercased() == hex
+                                    Button { model.yours?.color = hex } label: {
+                                        Circle().fill(Color(profileHex: hex)).frame(width: 26, height: 26)
+                                            .overlay(Circle().stroke(Color.white, lineWidth: on ? 2.5 : 0).padding(-4))
+                                            .shadow(color: Color(profileHex: hex).opacity(on ? 0.6 : 0), radius: 8)
+                                            .contentShape(Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Colour \(hex)")
+                                    .accessibilityAddTraits(on ? .isSelected : [])
+                                }
+                            }
+                            HStack(spacing: 8) {
+                                appearance(.dark, "moon.stars", "Dark", profile)
+                                appearance(.light, "sun.max", "Light", profile)
+                            }
+                            .padding(.top, 4)
+                        }
+                        section("Icon") {
+                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 6), count: 8), spacing: 6) {
+                                ForEach(ProfilePalette.icons, id: \.self) { icon in
+                                    let on = profile.icon == icon
+                                    Button { model.yours?.icon = icon } label: {
+                                        Text(icon).font(.system(size: 19)).frame(width: 36, height: 36)
+                                            .background(RoundedRectangle(cornerRadius: 9)
+                                                .fill(on ? Theme.astralBlue.opacity(0.2) : Color.white.opacity(0.04)))
+                                            .overlay(RoundedRectangle(cornerRadius: 9)
+                                                .strokeBorder(on ? Theme.astralBlue.opacity(0.7) : .clear))
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(on ? .isSelected : [])
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: 330)
+                }
+                .padding(.top, 26)
+                HStack {
+                    Button("Skip") { model.finish() }.buttonStyle(QuietButtonStyle())
+                    Spacer()
+                    Button("Continue") { model.keepYours() }
+                        .buttonStyle(GlowButtonStyle()).keyboardShortcut(.defaultAction)
+                }
+                .padding(.top, 28)
+                StepDots(index: 2).padding(.top, 28)
+            }
+        }
+    }
+
+    private func binding(_ path: WritableKeyPath<ProfileRecord, String>) -> Binding<String> {
+        Binding(get: { model.yours?[keyPath: path] ?? "" }, set: { model.yours?[keyPath: path] = $0 })
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased()).font(Theme.ui(11, .semibold)).foregroundColor(Theme.muted).tracking(0.8)
+            content()
+        }
+    }
+
+    private func appearance(_ value: ThemeAppearance, _ symbol: String, _ title: String, _ profile: ProfileRecord) -> some View {
+        let on = profile.appearance == value
+        return Button { model.yours?.appearance = value } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+                Text(title).font(Theme.ui(13, .medium))
+            }
+            .foregroundColor(on ? Theme.foreground : Theme.muted)
+            .padding(.horizontal, 14).frame(height: 32)
+            .background(Capsule().fill(on ? Color.white.opacity(0.14) : Color.white.opacity(0.04)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0.3 : 0.1)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A small browser sidebar in the Profile's theme, as it will look.
+private struct SidebarPreview: View {
+    let profile: ProfileRecord
+
+    var body: some View {
+        let palette = profile.palette
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                ForEach([Color(hex: 0xFF5F57), Color(hex: 0xFEBC2E), Color(hex: 0x28C840)], id: \.self) {
+                    Circle().fill($0).frame(width: 9, height: 9)
+                }
+            }
+            RoundedRectangle(cornerRadius: 8).fill(palette.primaryText.color.opacity(0.10)).frame(height: 28)
+                .overlay(alignment: .leading) {
+                    Text("Search or enter address").font(Theme.ui(11)).foregroundColor(palette.secondaryText.color)
+                        .padding(.leading, 10)
+                }
+            HStack(spacing: 8) {
+                ProfileIconView(profile: profile, size: 15)
+                Text(profile.name.isEmpty ? "Personal" : profile.name)
+                    .font(Theme.ui(13, .semibold)).foregroundColor(palette.primaryText.color).lineLimit(1)
+            }
+            .padding(.top, 4)
+            ForEach(0..<3) { i in
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 3).fill(palette.primaryText.color.opacity(0.35)).frame(width: 12, height: 12)
+                    RoundedRectangle(cornerRadius: 3).fill(palette.primaryText.color.opacity(0.22))
+                        .frame(width: [96, 70, 84][i], height: 8)
+                }
+                .padding(.horizontal, 8).frame(height: 28, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7).fill(palette.primaryText.color.opacity(i == 0 ? 0.14 : 0)))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(width: 210, height: 300)
+        .background(ThemeFill(palette: palette, opaque: true))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.15)))
+        .shadow(color: Color(profileHex: profile.color).opacity(0.35), radius: 30)
+        .animation(.easeOut(duration: 0.25), value: profile)
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: Hello (the first launch's goodbye)
 
 /// "Hello, World" writing itself on in the signature gradient, a sheen passing over it,
@@ -378,7 +534,7 @@ private struct ChooseFooter: View {
                     .font(Theme.ui(16, .medium)).foregroundColor(Theme.red)
             }
             HStack {
-                Button(model.mode == .menu ? "Cancel" : "Start fresh") { model.finish() }
+                Button(model.mode == .menu ? "Cancel" : "Start fresh") { model.startFresh() }
                     .buttonStyle(QuietButtonStyle())
                     .keyboardShortcut(model.mode == .menu ? .cancelAction : nil)
                 Spacer()

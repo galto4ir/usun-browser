@@ -202,7 +202,8 @@ public enum ArcSidebar {
         return ProfileTheme(
             appearance: (background["contentOverBackgroundAppearance"] as? String) == "light" ? .light : .dark,
             intensity: unit(modifiers?["intensityFactor"], defaults.intensity),
-            grain: unit(modifiers?["noiseFactor"], defaults.grain)
+            grain: unit(modifiers?["noiseFactor"], defaults.grain),
+            glass: defaults.glass
         )
     }
 

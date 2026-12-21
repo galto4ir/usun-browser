@@ -348,6 +348,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let profiles = profileManager, let window = controller.window, window.attachedSheet == nil,
               canImport, !UBEngine.isQuitting else { return }
         let model = ImportFlowModel(controller: ImportController(profiles: profiles), mode: mode)
+        if mode == .firstLaunch {
+            // Make it yours (a fresh start) styles the window's Profile.
+            model.yours = controller.state.profileRecord
+            model.onPersonalize = { [weak self] record in
+                do { try self?.profileManager?.update(record) } catch {
+                    NSLog("Usun: could not save the Profile: %@", "\(error)")
+                }
+            }
+        }
         let card = WelcomePanelController(model: model, parent: window)
         card.onClose = { [weak self, weak card, weak controller] in
             controller?.isShowingCard = false
