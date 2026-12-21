@@ -173,7 +173,8 @@ final class ImportController {
     private var isCancelled = false
 
     /// Imports the chosen items. `progress` gets one event per step and item
-    /// (main thread). Completion on the main thread with the summary
+    /// (main thread). Every item that was read ends with a `.done` or `.failed` event
+    /// before completion; items never read (stopped early) get none. Completion on the main thread with the summary
     /// (cookie counts filled in), one entry per imported choice, in order; never called
     /// after `cancel()`.
     func run(
@@ -224,8 +225,8 @@ final class ImportController {
         }
     }
 
-    /// Saves `readings[index...]` as new Profiles, one per main-queue turn: the progress
-    /// line ("Saving Work…") draws before each, and the window stays responsive between
+    /// Saves `readings[index...]` as new Profiles, one per main-queue turn: the
+    /// `.saving` event draws before each, and the window stays responsive between
     /// them. Ends early once stopped.
     private func save(
         _ readings: [Reading], from index: Int, summary: ImportSummary,
@@ -238,7 +239,7 @@ final class ImportController {
             return completion(summary)
         }
         let reading = readings[index]
-        progress(ImportProgressEvent(choiceID: reading.choiceID, stage: .saving))
+        if !reading.skipped { progress(ImportProgressEvent(choiceID: reading.choiceID, stage: .saving)) }
         DispatchQueue.main.async {
             if self.isStopped {
                 summary.stopped = true
@@ -434,7 +435,8 @@ final class ImportController {
 
     /// Sets the cookies of the profile at `index` in its new Profile, flushes them to
     /// disk, then goes on to the next profile; `completion` after the last one, or once
-    /// stopped (the summary then says so).
+    /// stopped (the summary then says so). Sends each item's `.writingCookies` and its final
+    /// `.done` or `.failed` event.
     private func writeCookies(
         from index: Int, ids: [String], cookies: [[ImportedCookie]], summary: ImportSummary,
         progress: @escaping (ImportProgressEvent) -> Void, completion: @escaping (ImportSummary) -> Void
@@ -443,13 +445,20 @@ final class ImportController {
         if isStopped {
             var summary = summary
             summary.stopped = true
+            for j in index..<summary.profiles.count {
+                progress(ImportProgressEvent(choiceID: ids[j], stage: summary.profiles[j].profileID.isEmpty ? .failed : .done))
+            }
+            for j in summary.profiles.count..<ids.count {
+                progress(ImportProgressEvent(choiceID: ids[j], stage: .failed))
+            }
             return completion(summary)
         }
         let entry = summary.profiles[index]
         let list = cookies[index]
         let next: (ImportSummary) -> Void = { summary in
             // This item is finished: done, or failed when no Profile was created.
-            let failed = summary.profiles[index].profileID.isEmpty
+            let id = summary.profiles[index].profileID
+            let failed = id.isEmpty || self.profiles.profile(id) == nil
             progress(ImportProgressEvent(choiceID: ids[index], stage: failed ? .failed : .done))
             self.writeCookies(from: index + 1, ids: ids, cookies: cookies, summary: summary,
                               progress: progress, completion: completion)
