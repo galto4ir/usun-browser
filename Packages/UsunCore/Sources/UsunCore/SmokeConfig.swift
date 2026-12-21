@@ -76,6 +76,10 @@ public struct SmokeConfig: Sendable, Equatable {
         /// held by the window, the one after only a still copy), a swipe to each, with
         /// pictures of the window along the way (USUN_SNAPSHOT_DIR) and the frames timed.
         case benchSwipe = "bench-swipe"
+        /// Benchmark of the Library and sidebar folders: 30 pinned tabs in 3 folders, the
+        /// Library over USUN_DOWNLOADS_DIR; times opening and closing the Library, scrolling
+        /// its Downloads list and toggling a folder. Logs "Usun bench:" lines.
+        case benchLibrary = "bench-library"
         /// Sleeping tabs: media.html (playing sound), tab-two.html, a pinned tab-two.html and
         /// one kept awake open in the background of smoke.html; 16 minutes later tab-two.html
         /// and the pinned one sleep (their pages close, their rows stay), media.html and the

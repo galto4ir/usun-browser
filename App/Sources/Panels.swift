@@ -42,11 +42,17 @@ private struct ReportCrashLink: View {
 
 /// Shown over a tab whose page crashed (spec §9).
 struct CrashedTabPanel: View {
+    /// false: draws nothing (a pane's panel waiting for a crash).
+    var isShown = true
     let onReload: () -> Void
     /// Opens a pre-filled GitHub issue; nil hides the link (the page was ended on purpose).
     var onReport: (() -> Void)?
 
     var body: some View {
+        if isShown { content }
+    }
+
+    private var content: some View {
         ZStack {
             WelcomeCardBackground()
             VStack(spacing: 0) {

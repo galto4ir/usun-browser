@@ -37,6 +37,24 @@ ms() {
 
 echo "Usun Browser benchmark ($CONFIG, $(sysctl -n machdep.cpu.brand_string))"
 
+# library: opening, closing and scrolling the Library over ~150 made-up downloads, and
+# toggling a sidebar folder (BENCH_ONLY=library runs only this).
+bench_library() {
+  local dl="$WORK/downloads"
+  mkdir -p "$dl"
+  for i in $(seq 1 40); do cp "$ROOT/tests/Fixtures/smoke.html" "$dl/page-$i.html"; done
+  for i in $(seq 1 30); do printf 'Note %s\n' "$i" >"$dl/note-$i.txt"; done
+  for i in $(seq 1 30); do cupsfilter "$dl/note-$i.txt" >"$dl/doc-$i.pdf" 2>/dev/null || cp "$dl/note-$i.txt" "$dl/doc-$i.pdf"; done
+  python3 -I "$ROOT/scripts/make-pngs.py" "$dl" 25
+  for i in $(seq 1 15); do (cd "$dl" && zip -q "archive-$i.zip" "note-$i.txt"); mkdir -p "$dl/folder-$i"; done
+  USUN_DOWNLOADS_DIR="$dl" launch library bench-library 0
+  wait "$pid" || true
+  grep -q '"ok":true' "$WORK/library.json" 2>/dev/null || { echo "library run failed" >&2; tail -20 "$WORK/library.log" >&2; exit 1; }
+  echo "files: $(ls "$dl" | wc -l | tr -d ' ')"
+  grep -o 'Usun bench: .*' "$WORK/library.log" | sed 's/^Usun bench: /library: /'
+}
+if [ "${BENCH_ONLY:-}" = library ]; then bench_library; exit 0; fi
+
 launches=(); walls=()
 for i in 1 2 3 4 5; do
   start=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000')

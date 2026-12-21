@@ -26,7 +26,7 @@ final class PaneView: NSView {
         historyModel.provider = historyProvider
         start = NSHostingView(rootView: StartPageView(model: startModel))
         history = NSHostingView(rootView: HistoryPageView(model: historyModel))
-        crash = NSHostingView(rootView: CrashedTabPanel {})
+        crash = NSHostingView(rootView: CrashedTabPanel(isShown: false, onReload: {}))
         // The pane sizes them (their content would otherwise set a size of its own and push
         // them off the pane's edges).
         start.sizingOptions = []
@@ -78,7 +78,7 @@ final class PaneView: NSView {
         })
         sinks.append(model.$isCrashed.sink { [weak self] crashed in
             guard let self else { return }
-            if crashed { self.updateCrashPanel() }
+            self.updateCrashPanel(crashed: crashed)
             self.crash.isHidden = !crashed
         })
         sinks.append(model.$record.map { $0.url.isEmpty || $0.url == "about:blank" }.removeDuplicates()
@@ -98,7 +98,13 @@ final class PaneView: NSView {
 
     /// The crash screen's Reload, and its Report link when the page really crashed (read
     /// after the crash: `lastCrash` is set before `isCrashed` publishes).
-    private func updateCrashPanel() {
+    /// Built only while the page has crashed: the panel's planet drifts forever, and a hidden
+    /// hosting view still runs its animation (every pane redrew it each frame).
+    private func updateCrashPanel(crashed: Bool) {
+        guard crashed else {
+            if crash.rootView.isShown { crash.rootView = CrashedTabPanel(isShown: false, onReload: {}) }
+            return
+        }
         let report = model?.lastCrash
         crash.rootView = CrashedTabPanel(
             onReload: { [weak self] in self?.model?.tab?.reload() },

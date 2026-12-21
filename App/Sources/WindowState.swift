@@ -387,7 +387,7 @@ final class WindowState: ObservableObject {
     /// A click on a folder row opens or closes it; that is saved.
     func toggleFolder(_ id: String) {
         guard list.folder(id: id) != nil else { return }
-        list.toggleFolder(id: id)
+        Theme.animateFolderToggle { list.toggleFolder(id: id) }
         scheduleSave()
     }
 

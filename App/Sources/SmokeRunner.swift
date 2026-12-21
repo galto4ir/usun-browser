@@ -183,6 +183,11 @@ final class SmokeRunner {
                 startedSwitchBench = true
                 startSwitchBench()
             }
+        case .benchLibrary:
+            if !startedSwitchBench, title == config.expectedTitle {
+                startedSwitchBench = true
+                startLibraryBench()
+            }
         case .benchSwipe:
             if !startedSwitchBench, title == config.expectedTitle {
                 startedSwitchBench = true
@@ -225,7 +230,9 @@ final class SmokeRunner {
             state.fillPendingPane(withURL: secondPageURL)
             return
         }
-        guard startedSplit, title == config.expectedTitle else { return }
+        // Not before the lifecycle is done: its picked tab (also "Usun Tab Two") is still
+        // selected in its split for a moment after it was closed, until its browser goes.
+        guard startedSplit, splitLifecycleDone, title == config.expectedTitle else { return }
         guard let split = state.shownLayout, split.paneCount == 2,
               case .split(.row, _, _) = split else {
             return fail("expected a row of 2 panes, got \(String(describing: state.shownLayout))")
@@ -872,6 +879,112 @@ final class SmokeRunner {
 
     /// Profile 1 with 3 tabs; profile 2 with 3 tabs, shown once (held); profile 3 never
     /// shown (a still copy while swiping). Back on profile 1, swipe to 2, then to 3.
+    /// bench-library: see SmokeConfig.Scenario.benchLibrary.
+    private func startLibraryBench() {
+        guard let controller = window?.windowController as? BrowserWindowController else { return fail("no window") }
+        // USUN_BENCH_PROFILES=n: n more Profiles of 15 tabs, held by the window as after
+        // switching to them (their sidebars stay built, hidden, beside the shown one).
+        let extra = Int(ProcessInfo.processInfo.environment["USUN_BENCH_PROFILES"] ?? "") ?? 0
+        if extra > 0 {
+            let first = state.profileRecord.id
+            do {
+                for p in 0..<extra {
+                    let profile = try session.profiles.create(
+                        name: "Bench \(p)", icon: "🪐", color: "#6aa8ff",
+                        theme: ProfileTheme(appearance: .dark, intensity: 0.25, grain: 0))
+                    guard session.switchTo(profile.id) else { return fail("could not switch") }
+                    for _ in 0..<15 { state.newTab(url: secondPageURL, select: false) }
+                }
+            } catch {
+                return fail("could not create a profile: \(error)")
+            }
+            guard session.switchTo(first) else { return fail("could not switch back") }
+        }
+        var folders: [String] = []
+        for f in 0..<3 {
+            var ids: [String] = []
+            for _ in 0..<10 {
+                guard let tab = state.newTab(url: secondPageURL, select: false) else { return fail("no tab") }
+                state.togglePin(tab.id)
+                ids.append(tab.id)
+            }
+            guard let folder = state.newFolder(moving: ids[0], title: "Folder \(f)") else { return fail("no folder") }
+            for id in ids.dropFirst() { state.moveTab(id, toFolder: folder) }
+            folders.append(folder)
+        }
+        // USUN_BENCH_ONLY=folders or library: only that part, repeated more (for profiling).
+        let only = ProcessInfo.processInfo.environment["USUN_BENCH_ONLY"]
+        let toggles = only == "library" ? 0 : only == "folders" ? 40 : 10
+        let opens = only == "folders" ? 0 : only == "library" ? 15 : 6
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            self.measureFolderToggles(folders[1], remaining: toggles, samples: []) {
+                self.measureLibrary(controller, remaining: opens, opens: [], closes: []) {
+                    if only != nil { return self.finish(ok: true) }
+                    MainActor.assumeIsolated { controller.library.open(.downloads) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {  // thumbnails settle
+                        self.measureLibraryScroll(remaining: 4, samples: []) {
+                            MainActor.assumeIsolated { controller.library.close() }
+                            self.finish(ok: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func measureFolderToggles(_ folder: String, remaining: Int, samples: [FrameMonitor.Sample],
+                                      then: @escaping () -> Void) {
+        guard remaining > 0 else { if !samples.isEmpty { report("folder toggle", samples) }; return then() }
+        sample(0.5, { state.toggleFolder(folder) }) { result in
+            self.measureFolderToggles(folder, remaining: remaining - 1, samples: samples + [result], then: then)
+        }
+    }
+
+    private func measureLibrary(_ controller: BrowserWindowController, remaining: Int,
+                                opens: [FrameMonitor.Sample], closes: [FrameMonitor.Sample],
+                                then: @escaping () -> Void) {
+        guard remaining > 0 else {
+            if !opens.isEmpty {
+                report("library open", opens)
+                report("library close", closes)
+            }
+            return then()
+        }
+        sample(0.7, { MainActor.assumeIsolated { controller.library.open(.downloads) } }) { opened in
+            self.sample(0.7, { MainActor.assumeIsolated { controller.library.close() } }) { closed in
+                self.measureLibrary(controller, remaining: remaining - 1, opens: opens + [opened],
+                                    closes: closes + [closed], then: then)
+            }
+        }
+    }
+
+    /// Scrolls the Library's list down 1600 pt and back up, 40 pt a frame, as a trackpad does.
+    private func measureLibraryScroll(remaining: Int, samples: [FrameMonitor.Sample], then: @escaping () -> Void) {
+        guard remaining > 0 else { report("library scroll", samples); return then() }
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            (view as? NSScrollView).map { [$0] } ?? [] + view.subviews.flatMap(scrollViews)
+        }
+        guard let content = window?.contentView,
+              let list = scrollViews(content)
+                .filter({ !$0.isHiddenOrHasHiddenAncestor && ($0.documentView?.frame.height ?? 0) > 1500 })
+                .max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+        else { return fail("no Library list to scroll") }
+        sample(1.9, {
+            var y: CGFloat = 0
+            var step = 0
+            func tick() {
+                step += 1
+                y = step <= 40 ? y + 40 : max(0, y - 40)
+                list.contentView.scroll(to: NSPoint(x: 0, y: y))
+                list.reflectScrolledClipView(list.contentView)
+                if step < 80 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: tick) }
+            }
+            tick()
+        }) { result in
+            self.measureLibraryScroll(remaining: remaining - 1, samples: samples + [result], then: then)
+        }
+    }
+
     private func startSwipeBench() {
         for _ in 0..<2 { state.newTab(url: secondPageURL) }
         do {
@@ -1698,6 +1811,9 @@ final class FrameMonitor: NSObject {
         link?.invalidate()
         link = nil
         let gaps = zip(times.dropFirst(), times).map { $0 - $1 }
+        if ProcessInfo.processInfo.environment["USUN_BENCH_FRAMES"] != nil {
+            NSLog("Usun bench frames: %@", gaps.map { String(format: "%.0f", $0 * 1000) }.joined(separator: " "))
+        }
         return Sample(callTime: callTime, longestFrame: gaps.max() ?? 0,
                       slowFrames: gaps.filter { $0 > 0.025 }.count)
     }
