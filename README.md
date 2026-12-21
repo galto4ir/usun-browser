@@ -73,7 +73,7 @@ with `security find-identity -v -p codesigning`.
 | | Action | Keys |
 |---|---|---|
 | **Profiles** | New profile | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>N</kbd> |
-| | Edit current profile | <kbd>⌘</kbd><kbd>,</kbd> |
+| | Edit current profile | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>,</kbd> · Settings › Profiles |
 | | Switch profile | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> · <kbd>⌥</kbd><kbd>⌘</kbd><kbd>↑</kbd>/<kbd>↓</kbd> · two-finger swipe on the sidebar · click an icon |
 | **Tabs** | New tab (command bar) | <kbd>⌘</kbd><kbd>T</kbd> |
 | | Close tab | <kbd>⌘</kbd><kbd>W</kbd> · middle-click · × on hover |
@@ -98,7 +98,8 @@ with `security find-identity -v -p codesigning`.
 | | Separate tabs | View › Separate Tabs · right-click the split |
 | **Command bar** | Choose · open · close | <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>Return</kbd> · <kbd>Esc</kbd> |
 | **Import** | Import from another browser | File › Import from Another Browser… |
-| **Windows** | New window | <kbd>⌘</kbd><kbd>N</kbd> |
+| **Windows** | Settings | <kbd>⌘</kbd><kbd>,</kbd> |
+| | New window | <kbd>⌘</kbd><kbd>N</kbd> |
 | | Close window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>W</kbd> |
 | | Show / hide sidebar | <kbd>⌘</kbd><kbd>S</kbd> |
 
@@ -127,7 +128,11 @@ Usun runs Chromium in CEF's lightweight mode, which has Chromium's diagnostic pa
 History page: this Profile's pages by day, newest first, with search, ✕ to forget one, and
 Clear for the last hour, today or all time. Click a page to open it there, ⌘-click to open it
 in a new tab. It is a real tab, so Back and Forward work and it comes back after a restart.
-Usun's settings are in the app menu for now.
+Usun's own settings are in **Settings** (⌘,), not in a page. General has the search engine,
+the downloads folder and import. Privacy has ad and tracker blocking, the sites allowed to
+show ads, and history. Performance has sleeping tabs, the Task Manager and automatic picture
+in picture. Profiles lists every Profile with Edit… and New Profile…. Advanced has where
+DevTools open, the built-in pages above, and the crash log.
 
 ## Crashes
 
@@ -172,7 +177,7 @@ Usun Browser.app (Swift)
   cookies never cross profiles.
 - History (kept for a year), bookmarks and archived tabs are stored per Profile in
   `app.sqlite` and searched with SQLite full-text search; History › Clear History… forgets a
-  profile's history. The search engine (Google, DuckDuckGo or Brave Search) is in the app menu.
+  profile's history. The search engine (Google, DuckDuckGo or Brave Search) is in Settings › General.
 - Ads and trackers are blocked by default, with no lists downloaded behind your back: about
   94,000 hosts from [EasyList and EasyPrivacy](https://easylist.to) ship inside the app
   with their request-type, third-party and exception rules (CC BY-SA 3.0, plus a small MIT

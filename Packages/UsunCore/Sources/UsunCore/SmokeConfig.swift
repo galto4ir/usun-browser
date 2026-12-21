@@ -94,6 +94,10 @@ public struct SmokeConfig: Sendable, Equatable {
         /// again), its search finds tab-two.html, ✕ forgets it, a row opens smoke.html in
         /// the tab and Back returns to the History page; tab-two.html selected: pass.
         case history
+        /// Settings: ⌘, is Settings… and ⇧⌘, Edit Profile…; ⌘, opens the Settings window, its
+        /// Advanced page opens chrome://version in a tab of the browser window, Esc closes
+        /// it; that tab closes and smoke.html is selected again: pass.
+        case settings
         /// Automatic picture-in-picture: pip.html plays a video with sound; leaving its
         /// tab sends the video to a resizable picture-in-picture window listed in the
         /// sidebar, coming back brings it back, the row's close button closes and pauses

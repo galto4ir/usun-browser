@@ -54,7 +54,21 @@ enum WindowSnapshot {
                 MainActor.assumeIsolated { TaskManagerWindowController.shared.show() }
             }
         }
+        // "settings" or "settings-<section>": the Settings window, saved as <path>-settings.png.
+        if let reveal, reveal.hasPrefix("settings") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                let section = SettingsSection(rawValue: String(reveal.dropFirst("settings-".count)))
+                (NSApp.delegate as? AppDelegate)?.showSettings(section ?? .general)
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            if let reveal, reveal.hasPrefix("settings"),
+               let view = SettingsWindowController.shared.window?.contentView,
+               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let url = URL(fileURLWithPath: (path as NSString).deletingPathExtension + "-settings.png")
+                try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            }
             if reveal == "tasks", let view = MainActor.assumeIsolated({ TaskManagerWindowController.shared.window?.contentView }),
                let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: rep)

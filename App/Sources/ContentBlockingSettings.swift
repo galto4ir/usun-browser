@@ -1,9 +1,10 @@
+import Combine
 import Foundation
 import UsunCore
 
 /// Ad and tracker blocking for the whole app: loads the bundled list and the saved
 /// settings at launch and keeps the engine (UBContentBlocking) in step with them.
-final class ContentBlockingSettings {
+final class ContentBlockingSettings: ObservableObject {
     static let shared = ContentBlockingSettings()
 
     private(set) var model = ContentBlocking(settings: { _ in nil })
@@ -30,6 +31,9 @@ final class ContentBlockingSettings {
 
     var isEnabled: Bool { model.isEnabled }
 
+    /// The sites allowed to show ads (Bookmarks › Allow Ads on This Site), sorted.
+    var allowedSites: [String] { model.allowedSites.sorted() }
+
     func setEnabled(_ enabled: Bool) {
         model.isEnabled = enabled
         save()
@@ -43,6 +47,7 @@ final class ContentBlockingSettings {
     }
 
     private func save() {
+        objectWillChange.send()
         apply()
         guard let store else { return }
         do {

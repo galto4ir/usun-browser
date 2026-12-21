@@ -4,6 +4,24 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### 2026-12-21 (Settings)
+
+**Added**
+- A Settings window (Usun Browser › Settings…, ⌘,) in the brand's deep-space look. It
+  has a column of sections:
+  - **General**: search engine, where downloads are saved (Show in Finder), and Import….
+  - **Privacy**: block ads and trackers, with every site allowed to show ads listed and a
+    Block Again button for each. Also Show History and Clear History….
+  - **Performance**: sleep tabs after, the Task Manager, and automatic picture in picture.
+  - **Profiles**: every Profile with its icon and Edit…, plus New Profile….
+  - **Advanced**: where DevTools open, the built-in `chrome://` pages
+    (history, version, gpu, net-internals, chrome-urls) with Open buttons, and the crash log.
+
+**Changed**
+- Edit Profile… moved from ⌘, to ⇧⌘,. ⌘, is Settings, as in every Mac app.
+- The app menu's Search Engine, Block Ads and Trackers, Automatic Picture in Picture and
+  Sleep Tabs After items moved into Settings.
+
 ### 2026-12-21 (Faster Library and folders)
 
 **Changed**

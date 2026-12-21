@@ -49,6 +49,7 @@ final class SmokeRunner {
     private var startedMemoryBench = false
     private var pipSink: AnyCancellable?
     private var startedTaskManager = false
+    private var startedSettings = false
     private var startedHistory = false
     private var checkedHistory = false
     private var endedFrozenTab = false  // ended as expected: tab-two.html loading passes
@@ -134,6 +135,11 @@ final class SmokeRunner {
             count == 3 ? finish(ok: true) : fail("expected 3 blocked requests, counted \(count)")
         case .bench:
             checkBenchStep(selected)
+        case .settings:
+            if !startedSettings, title == Self.firstPageTitle, selected.url.hasSuffix("/smoke.html") {
+                startedSettings = true
+                startSettings()
+            }
         case .taskManager:
             if !startedTaskManager, title == Self.firstPageTitle, selected.url.hasSuffix("/smoke.html") {
                 startedTaskManager = true
@@ -548,6 +554,46 @@ final class SmokeRunner {
     /// is shown again; the clock moves 31 minutes on.
     /// frozen.html in the background; the Task Manager lists it, End Process ends it (not
     /// logged as a crash). Then chrome://crash crashes a page: logged, with a report.
+    /// The Settings scenario (SmokeConfig.Scenario.settings).
+    private func startSettings() {
+        func menuItem(_ action: Selector, in menu: NSMenu? = NSApp.mainMenu) -> NSMenuItem? {
+            for item in menu?.items ?? [] {
+                if item.action == action { return item }
+                if let found = menuItem(action, in: item.submenu) { return found }
+            }
+            return nil
+        }
+        guard let settingsItem = menuItem(#selector(AppDelegate.usunShowSettings(_:))),
+              settingsItem.keyEquivalent == ",", settingsItem.keyEquivalentModifierMask == [.command] else {
+            return fail("Settings… is not on ⌘,")
+        }
+        guard let editItem = menuItem(#selector(AppDelegate.usunEditProfile(_:))),
+              editItem.keyEquivalent == ",", editItem.keyEquivalentModifierMask == [.command, .shift] else {
+            return fail("Edit Profile… is not on ⇧⌘,")
+        }
+        let firstID = state.selectedID
+        let tabCount = state.list.all.count
+        NSApp.sendAction(#selector(AppDelegate.usunShowSettings(_:)), to: nil, from: nil)
+        let settings = SettingsWindowController.shared
+        waitFor("the Settings window", { settings.window?.isKeyWindow == true }, timeout: 5) {
+            settings.model.section = .advanced
+            settings.model.actions.openURL("chrome://version")
+            self.waitFor("chrome://version in a new tab", {
+                self.state.list.all.count == tabCount + 1 && self.state.selected?.url.hasPrefix("chrome://version") == true
+            }, timeout: 10) {
+                guard settings.window?.isVisible == true else { return self.fail("Settings closed by opening a page") }
+                settings.window?.cancelOperation(nil)
+                guard settings.window?.isVisible == false else { return self.fail("Esc left Settings open") }
+                guard let versionTab = self.state.selectedID, let firstID else { return self.fail("no tabs") }
+                self.state.closeTab(versionTab)
+                self.state.select(firstID)
+                self.waitFor("smoke.html selected again", { self.state.list.all.count == tabCount }, timeout: 10) {
+                    self.flushThenFinish()
+                }
+            }
+        }
+    }
+
     private func startTaskManager() {
         let frozenURL = config.url.deletingLastPathComponent().appendingPathComponent("frozen.html")
         guard let frozen = state.newTab(url: frozenURL, select: false) else { return fail("no frozen tab") }
