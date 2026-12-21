@@ -187,6 +187,8 @@ final class SmokeRunner {
             checkSplitCheckStep(selected, title: title)
         case .importCheck:
             if selected.id == state.list.favorites.first?.id, title == config.expectedTitle { finish(ok: true) }
+        case .welcome, .welcomeCheck, .welcomeFresh:
+            break  // TEMPORARY: handled by Task 10
         }
     }
 
@@ -879,7 +881,7 @@ final class SmokeRunner {
             importController = controller
             controller.run(
                 choices, options: ImportOptions(),
-                progress: { NSLog("Usun smoke: import: %@", $0) },
+                progress: { NSLog("Usun smoke: import: %@ %@", $0.choiceID, $0.stage.status) },
                 completion: { [weak self] summary in self?.checkImport(summary) }
             )
         case 1:

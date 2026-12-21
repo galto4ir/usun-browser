@@ -58,9 +58,9 @@ final class ImportSheetModel: ObservableObject {
         progress = "Reading…"
         controller.run(
             chosen, options: options,
-            progress: { [weak self] line in
+            progress: { [weak self] event in
                 guard let self, !self.isStopping else { return }
-                self.progress = line
+                self.progress = "\(self.choices.first { $0.id == event.choiceID }?.title ?? ""): \(event.stage.status)"
             },
             completion: { [weak self] summary in self?.phase = .summary(summary) }
         )
