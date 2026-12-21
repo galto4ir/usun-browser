@@ -21,15 +21,19 @@ struct WelcomeCard: View {
                 }
             }
             .id(model.step)
-            .transition(Theme.reduceMotion ? .opacity : .push(from: .trailing))
+            .transition(Theme.reduceMotion ? .opacity : .push(from: model.movingBack ? .leading : .trailing))
             .padding(24)
         }
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.10)))
-        .shadow(color: .black.opacity(0.55), radius: 40, y: 20)
-        .shadow(color: Theme.cosmicViolet.opacity(0.18), radius: 60)
+        // The big shadows come from a plain shape behind, not from the whole card's contents.
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.panel)
+                .shadow(color: .black.opacity(0.55), radius: 40, y: 20)
+                .shadow(color: Theme.cosmicViolet.opacity(0.18), radius: 60)
+        )
         .animation(Theme.reduceMotion ? nil : Theme.spring, value: model.step)
         .environment(\.colorScheme, .dark)
     }
@@ -43,16 +47,20 @@ struct WelcomeCardBackground: View {
         ZStack(alignment: .bottom) {
             RadialGradient(colors: [Color(hex: 0x1D2370), Theme.panel, Color(hex: 0x070B1F)],
                            center: UnitPoint(x: 0.5, y: 1.25), startRadius: 0, endRadius: 520)
+            // Stars are laid out in a fixed 440 × 600 space from the top, so they stay put
+            // while the card's height animates between steps.
             Canvas { context, size in
+                let field = CGSize(width: WelcomeCard.width, height: 600)
                 var seed: UInt64 = 11
                 func next() -> Double {
                     seed = seed &* 6364136223846793005 &+ 1442695040888963407
                     return Double(seed >> 33) / Double(1 << 31)
                 }
                 for _ in 0..<90 {
-                    let x = next() * size.width, y = next() * size.height * 0.8, z = next()
+                    let x = next() * field.width, y = next() * field.height * 0.8, z = next()
+                    guard y < size.height else { continue }
                     let r = z < 0.95 ? 0.5 + z * 0.6 : 1.4
-                    let alpha = 0.15 + z * 0.6 * (1 - y / size.height)
+                    let alpha = 0.15 + z * 0.6 * (1 - y / field.height)
                     context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)),
                                  with: .color(.white.opacity(alpha)))
                 }
@@ -120,6 +128,8 @@ private struct StepDots: View {
                     .frame(width: i == index ? 16 : 6, height: 6)
             }
         }
+        .accessibilityElement()
+        .accessibilityLabel("Step \(index + 1) of 3")
     }
 }
 
@@ -142,15 +152,28 @@ struct ImportItemIcon: View {
         }
         .foregroundColor(Theme.foreground)
         .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
 /// The browser's own app icon from macOS, or a plain globe when it isn't installed.
 private struct BrowserIcon: View {
     let source: ImportSource
+
+    /// Looked up once per browser (main thread); nil when it isn't installed.
+    private static var cache: [ImportSource: NSImage?] = [:]
+
+    private static func image(for source: ImportSource) -> NSImage? {
+        if let cached = cache[source] { return cached }
+        let image = NSWorkspace.shared.urlForApplication(withBundleIdentifier: source.bundleIdentifier)
+            .map { NSWorkspace.shared.icon(forFile: $0.path) }
+        cache[source] = .some(image)
+        return image
+    }
+
     var body: some View {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: source.bundleIdentifier) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 40, height: 40)
+        if let image = Self.image(for: source) {
+            Image(nsImage: image).resizable().frame(width: 40, height: 40)
         } else {
             Image(systemName: "globe").font(.system(size: 26)).foregroundColor(Theme.muted).frame(width: 40, height: 40)
         }
@@ -190,7 +213,7 @@ private struct ChooseStep: View {
             CardTitle(text: model.mode == .menu ? "Import from Another Browser" : "Bring your stuff over")
             if model.foundNothing {
                 CardSubtitle(text: "No Arc, Chrome, Brave or Edge data was found on this Mac.").padding(.top, 6)
-                HStack { Spacer(); Button("Close") { model.finish() }.buttonStyle(GlowButtonStyle()) }
+                HStack { Spacer(); Button("Close") { model.finish() }.buttonStyle(GlowButtonStyle()).keyboardShortcut(.cancelAction) }
                     .padding(.top, 22)
             } else {
                 CardSubtitle(text: "Found on this Mac. Nothing leaves it.").padding(.top, 4)
@@ -237,6 +260,7 @@ private struct TileView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
         .animation(Theme.crossFade, value: chosen)
     }
 }
@@ -261,6 +285,7 @@ private struct DataChips: View {
                 .overlay(Capsule().strokeBorder(isOn.wrappedValue ? Theme.astralBlue.opacity(0.45) : Color.white.opacity(0.1)))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     }
 }
 
@@ -390,7 +415,7 @@ private struct ProgressRow: View {
                 Text(choice.title).font(Theme.ui(12.5)).foregroundColor(Theme.foreground)
                 Text(model.status(for: choice.id)).font(Theme.ui(10.5))
                     .foregroundColor(model.isFailure(choice.id) ? Theme.red : Theme.muted).lineLimit(1)
-                ForEach(problems, id: \.self) { problem in
+                ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
                     Text(problem).font(Theme.ui(10.5)).foregroundColor(Theme.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -431,14 +456,10 @@ private struct DoneStep: View {
         let problems = summary.profiles.flatMap { profile in profile.problems.map { "\(profile.name): \($0)" } }
         VStack(spacing: 0) {
             CardTitle(text: totals.profiles > 0 ? "You're all set" : "Nothing came over").padding(.top, 6)
-            CardSubtitle(text: totals.profiles == 1
-                ? "1 Profile is in your sidebar."
-                : "\(totals.profiles) Profiles are in your sidebar. Swipe between them.")
-                .padding(.top, 6)
+            CardSubtitle(text: Self.subtitle(profiles: totals.profiles)).padding(.top, 6)
             HStack(spacing: 10) {
                 ForEach(created.prefix(6), id: \.id) { choice in
-                    ImportItemIcon(stored: choice.arcIcon, name: choice.title, size: 40)
-                        .shadow(color: Theme.astralBlue.opacity(0.3), radius: 10)
+                    CreatedProfileIcon(model: model, choice: choice)
                 }
             }
             .padding(.top, 16)
@@ -449,16 +470,63 @@ private struct DoneStep: View {
                     Text("\(totals.savedPasswords) saved password\(totals.savedPasswords == 1 ? " was" : "s were") "
                         + "found and not imported (use your password manager's own import).")
                 }
-                Text("Some sites (Google, banks) may ask you to sign in again.")
-                ForEach(problems, id: \.self) { Text($0).foregroundColor(Theme.red) }
+                if model.options.cookies && totals.profiles > 0 {
+                    Text("Some sites (Google, banks) may ask you to sign in again.")
+                }
             }
             .font(Theme.ui(11.5)).foregroundColor(Theme.muted)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.top, 14)
+            if !problems.isEmpty {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
+                            Text(problem).foregroundColor(Theme.red)
+                        }
+                    }
+                    .font(Theme.ui(11.5))
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                }
+                .frame(maxHeight: 110)
+                .padding(.top, 6)
+            }
             Button("Start browsing") { model.finish() }
                 .buttonStyle(GlowButtonStyle()).keyboardShortcut(.defaultAction).padding(.top, 20)
             if model.mode == .firstLaunch { StepDots(index: 2).padding(.top, 18) }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    static func subtitle(profiles: Int) -> String {
+        switch profiles {
+        case 0: return "No Profiles were added."
+        case 1: return "1 Profile is in your sidebar."
+        default: return "\(profiles) Profiles are in your sidebar. Swipe between them."
+        }
+    }
+}
+
+/// An imported Profile's own icon in a glowing 40 pt tile; the item's icon if the Profile is gone.
+private struct CreatedProfileIcon: View {
+    @ObservedObject var model: ImportFlowModel
+    let choice: ImportChoice
+
+    var body: some View {
+        Group {
+            if let profile = model.createdProfile(for: choice.id) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08))
+                    ProfileIconView(profile: profile, size: 22)
+                        // Light text on the dark card, whatever the Profile's theme.
+                        .environment(\.themePalette, profile.palette.hasLightText ? profile.palette : .fallback)
+                }
+                .frame(width: 40, height: 40)
+                .accessibilityHidden(true)
+            } else {
+                ImportItemIcon(stored: choice.arcIcon, name: choice.title, size: 40)
+            }
+        }
+        .shadow(color: Theme.astralBlue.opacity(0.3), radius: 10)
     }
 }
