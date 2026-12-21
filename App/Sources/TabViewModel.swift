@@ -12,6 +12,9 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     /// The page's live icon, else the one saved for its site (`FaviconCache`), else nil.
     @Published private(set) var favicon: NSImage?
     @Published private(set) var isCrashed = false
+    /// The last crash of this tab's page, to report; nil if it ended on purpose (the Task
+    /// Manager, the system reclaiming memory).
+    private(set) var lastCrash: CrashReport?
     /// The page has not handled input for 15 s or more (see UBTab.isUnresponsive).
     @Published private(set) var isUnresponsive = false
     /// Requests the engine blocked on the current page (the address pill's shield).
@@ -238,6 +241,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     }
 
     func tabRendererDidCrash(_ tab: UBTab) {
+        lastCrash = CrashReporter.shared.pageCrashed(
+            url: tab.url, status: tab.terminationStatus, code: tab.terminationCode)
         isCrashed = true
     }
 

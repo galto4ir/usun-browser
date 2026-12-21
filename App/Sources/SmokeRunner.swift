@@ -530,7 +530,8 @@ final class SmokeRunner {
 
     /// sleep: media.html and tab-two.html open (each shown, so it loads), then smoke.html
     /// is shown again; the clock moves 31 minutes on.
-    /// frozen.html in the background; the Task Manager lists it, End Process ends it.
+    /// frozen.html in the background; the Task Manager lists it, End Process ends it (not
+    /// logged as a crash). Then chrome://crash crashes a page: logged, with a report.
     private func startTaskManager() {
         let frozenURL = config.url.deletingLastPathComponent().appendingPathComponent("frozen.html")
         guard let frozen = state.newTab(url: frozenURL, select: false) else { return fail("no frozen tab") }
@@ -553,12 +554,35 @@ final class SmokeRunner {
                         manager.model.endProcess(row)
                     }
                     self.waitFor("frozen.html to end", { frozen.isCrashed }, timeout: 10) {
-                        self.endedFrozenTab = true
-                        // The browser goes on: a new tab loads.
-                        self.state.newTab(url: self.secondPageURL)
+                        guard frozen.lastCrash == nil else {
+                            return self.fail("End Process was taken for a crash: \(String(describing: frozen.lastCrash))")
+                        }
+                        self.checkPageCrash()
                     }
                 }
             }
+        }
+    }
+
+    private func checkPageCrash() {
+        guard let crashing = state.newTab(url: URL(string: "chrome://crash")!, select: false) else {
+            return fail("no chrome://crash tab")
+        }
+        waitFor("chrome://crash to crash", { crashing.isCrashed }, timeout: 20) {
+            guard let report = crashing.lastCrash, case .page(_, let status, let code) = report.kind else {
+                return self.fail("the page crash made no report (status \(crashing.tab?.terminationStatus ?? -1))")
+            }
+            let log = CrashReporter.shared.logURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            guard log.split(separator: "\n").count == 1, log.contains("page \(status.description) (code \(code))") else {
+                return self.fail("crashes.log is wrong: \(log)")
+            }
+            guard report.issueURL.absoluteString.hasPrefix("https://github.com/galto4ir/usun-browser/issues/new?") else {
+                return self.fail("bad issue link \(report.issueURL)")
+            }
+            NSLog("Usun smoke: page crash logged: %@", log)
+            self.endedFrozenTab = true
+            // The browser goes on: a new tab loads.
+            self.state.newTab(url: self.secondPageURL)
         }
     }
 

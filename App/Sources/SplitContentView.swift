@@ -26,7 +26,6 @@ final class PaneView: NSView {
         start.sizingOptions = []
         crash.sizingOptions = []
         super.init(frame: .zero)
-        crash.rootView = CrashedTabPanel { [weak self] in self?.model?.tab?.reload() }
         wantsLayer = true
         layer?.cornerRadius = 8
         layer?.masksToBounds = true
@@ -59,13 +58,32 @@ final class PaneView: NSView {
             // After the change is published (the tab has updated its state by then).
             DispatchQueue.main.async { self?.layOutTab() }
         })
-        sinks.append(model.$isCrashed.sink { [weak self] crashed in self?.crash.isHidden = !crashed })
+        sinks.append(model.$isCrashed.sink { [weak self] crashed in
+            guard let self else { return }
+            if crashed { self.updateCrashPanel() }
+            self.crash.isHidden = !crashed
+        })
         sinks.append(model.$record.map { $0.url.isEmpty || $0.url == "about:blank" }.removeDuplicates()
             .sink { [weak self] blank in
                 guard let self else { return }
                 if blank { self.startModel.refresh() }
                 self.start.isHidden = !blank
             })
+    }
+
+    /// The crash screen's Reload, and its Report link when the page really crashed (read
+    /// after the crash: `lastCrash` is set before `isCrashed` publishes).
+    private func updateCrashPanel() {
+        let report = model?.lastCrash
+        crash.rootView = CrashedTabPanel(
+            onReload: { [weak self] in self?.model?.tab?.reload() },
+            onReport: report.map { report in
+                { [weak self] in
+                    guard let model = self?.model else { return }
+                    model.onWantsNewTab?(model, report.issueURL, false)
+                }
+            }
+        )
     }
 
     /// Puts the tab's page (and docked DevTools) in the card. The page lives inside

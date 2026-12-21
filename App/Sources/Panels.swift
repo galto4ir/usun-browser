@@ -16,9 +16,35 @@ struct UsunButtonStyle: ButtonStyle {
     }
 }
 
+/// "Report this crash" under the crash screen's Reload: quiet until hovered.
+private struct ReportCrashLink: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "paperplane").font(.system(size: 12, weight: .semibold))
+                Text("Report this crash").font(Theme.ui(13, .medium))
+            }
+            .foregroundColor(hovering ? Theme.astralBlue : Theme.muted)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Capsule().fill(Color.white.opacity(hovering ? 0.08 : 0)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .help("Opens a GitHub issue filled in with the app version and the site's address. "
+            + "You see everything before you send it.")
+    }
+}
+
 /// Shown over a tab whose page crashed (spec §9).
 struct CrashedTabPanel: View {
     let onReload: () -> Void
+    /// Opens a pre-filled GitHub issue; nil hides the link (the page was ended on purpose).
+    var onReport: (() -> Void)?
 
     var body: some View {
         ZStack {
@@ -38,6 +64,10 @@ struct CrashedTabPanel: View {
                     .padding(.top, 30)
                 Text("or press ⌘R").font(Theme.ui(12.5)).foregroundColor(Theme.muted.opacity(0.75))
                     .padding(.top, 12)
+                if let onReport {
+                    ReportCrashLink(action: onReport)
+                        .padding(.top, 26)
+                }
             }
             .padding(.bottom, 70)
         }

@@ -138,6 +138,10 @@ enum MainMenu {
         window.addItem(item("Task Manager", #selector(AppDelegate.usunShowTaskManager(_:)), "\u{1b}", [.shift]))
         NSApp.windowsMenu = window
 
+        let help = submenu(in: main, title: "Help")
+        help.addItem(item("Show Crash Log", #selector(AppDelegate.usunShowCrashLog(_:)), ""))
+        NSApp.helpMenu = help
+
         return main
     }
 

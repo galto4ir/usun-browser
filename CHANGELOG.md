@@ -54,6 +54,11 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   it and push the greeting and search off-centre.
 - Favorites are always shown: with none yet, the sidebar has a row of four empty slots to
   click (adds the shown tab) or drop a tab on. A blank tab's slot opens the New Tab bar.
+- Crash log and reports: every page or app crash is written to `crashes.log` in the data
+  folder (Help › Show Crash Log). The crash screen has **Report this crash**, which opens a
+  GitHub issue filled in with the versions, the site's host and the crash status. After an
+  app crash, the next launch offers to report it with the crashed thread from macOS's crash
+  report. Nothing is sent without the user. Task Manager kills aren't counted.
 
 ### Releases on GitHub (2026-12-21)
 

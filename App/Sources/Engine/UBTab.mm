@@ -785,7 +785,9 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   }
 }
 
-- (void)rendererTerminated {
+- (void)rendererTerminatedWithStatus:(int)status code:(int)code {
+  _terminationStatus = status;
+  _terminationCode = code;
   _rendererPID = 0;
   _unresponsive = nullptr;
   _isUnresponsive = NO;

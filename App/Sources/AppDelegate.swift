@@ -100,6 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Folders of profiles deleted last time (Chromium had them open then).
         profiles.removeDeletedProfileFolders()
         profileManager = profiles
+        // The crash log starts here; a crash last time is offered for a report below.
+        let lastCrash = CrashReporter.shared.start(paths: paths)
+        if let lastCrash { NSLog("Usun: the last run crashed: %@", lastCrash.logLine) }
 
         let smoke = SmokeConfig(environment: ProcessInfo.processInfo.environment)
         let restoring = [.sessionCheck, .profilesCheck, .importCheck, .splitViewCheck].contains(smoke?.scenario)
@@ -112,6 +115,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             presentImportFlow(on: controller, mode: .firstLaunch)
         }
 
+        if let lastCrash, smoke == nil, !controller.isShowingCard {
+            DispatchQueue.main.async { [weak controller] in
+                guard let url = CrashReporter.shared.askToReport(lastCrash) else { return }
+                controller?.state.newTab(url: url)
+            }
+        }
         if let backup = opened.backup {
             showWarning(
                 "Your saved tabs could not be read",
@@ -191,6 +200,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
             }
         }
+    }
+
+    /// Help › Show Crash Log.
+    @objc func usunShowCrashLog(_ sender: Any?) {
+        CrashReporter.shared.revealLog()
     }
 
     @objc func usunShowTaskManager(_ sender: Any?) {

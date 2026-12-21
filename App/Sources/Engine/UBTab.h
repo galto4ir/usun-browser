@@ -80,6 +80,10 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 @property(nonatomic, readonly, nullable) NSImage* favicon;
 /// YES after the renderer crashed, until the next reload or navigation.
 @property(nonatomic, readonly) BOOL isCrashed;
+/// Why the renderer last ended: CEF's cef_termination_status_t (TS_PROCESS_CRASHED is 2)
+/// and its exit code or signal. Valid once `isCrashed` turned YES.
+@property(nonatomic, readonly) int terminationStatus;
+@property(nonatomic, readonly) int terminationCode;
 /// Requests the ad and tracker blocker cancelled on this page, since the address last
 /// changed (a same-page history.pushState also resets it).
 @property(nonatomic, readonly) NSInteger blockedCount;

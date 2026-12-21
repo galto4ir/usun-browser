@@ -296,5 +296,5 @@ void UBTabClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
   }
   NSLog(@"Usun: renderer ended (status %d, code %d): %@", (int)status, error_code,
         ToNSString(error_string));
-  [tab_ rendererTerminated];
+  [tab_ rendererTerminatedWithStatus:(int)status code:error_code];
 }
