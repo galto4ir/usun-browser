@@ -124,11 +124,8 @@ struct LibraryPanel: View {
             RailTile(part: .media, selected: model.part == .media) { select(.media) }
             RailTile(part: .downloads, selected: model.part == .downloads) { select(.downloads) }
             Spacer(minLength: 0)
-            HStack(spacing: 10) {
-                HoverIconButton(systemName: "arrow.left", help: "Back to tabs (Esc)") { model.close() }
-                SuggestButton(selected: model.part == .suggest) { select(.suggest) }
-            }
-            .padding(.bottom, 10)
+            HoverIconButton(systemName: "arrow.left", help: "Back to tabs (Esc)") { model.close() }
+                .padding(.bottom, 10)
         }
         .frame(width: 96)
     }
@@ -156,6 +153,9 @@ struct LibraryPanel: View {
                         .padding(.bottom, 10)
                     }
                 }
+                // Fixed under the list.
+                SuggestBar { select(.suggest) }
+                    .padding(.bottom, 8)
             }
             .padding(.trailing, 8)
             .padding(.top, 4)
@@ -328,39 +328,52 @@ private struct RailTile: View {
     }
 }
 
-/// 💡 at the foot of the Library's column: opens the Suggest page. It glows Astral Blue
-/// and pops up a little under the pointer.
-private struct SuggestButton: View {
-    let selected: Bool
+/// Fixed under the Downloads and Media lists: a glowing 💡 with "Have an idea for Usun?
+/// Suggest a feature →"; opens the Suggest page. Lifts and glows more under the pointer.
+private struct SuggestBar: View {
     let action: () -> Void
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
-        let lit = hovering || selected
         Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(RadialGradient(colors: [Theme.astralBlue.opacity(lit ? 0.55 : 0.28), .clear],
-                                         center: .center, startRadius: 0, endRadius: 13))
-                    .frame(width: 26, height: 26)
-                Image(systemName: lit ? "lightbulb.fill" : "lightbulb")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(lit ? Theme.astralBlue : palette.secondaryText.color)
-                    .shadow(color: Theme.astralBlue.opacity(lit ? 0.9 : 0.4), radius: lit ? 4 : 2)
-                    .offset(y: hovering && !reduceMotion ? -2 : 0)
-                    .rotationEffect(.degrees(hovering && !reduceMotion ? -8 : 0))
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(RadialGradient(colors: [Theme.astralBlue.opacity(hovering ? 0.6 : 0.35), .clear],
+                                             center: .center, startRadius: 0, endRadius: 15))
+                        .frame(width: 30, height: 30)
+                    Image(systemName: hovering ? "lightbulb.fill" : "lightbulb")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(Theme.astralBlue)
+                        .shadow(color: Theme.astralBlue.opacity(hovering ? 0.9 : 0.5), radius: hovering ? 4 : 2)
+                        .rotationEffect(.degrees(hovering && !reduceMotion ? -8 : 0))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Have an idea for Usun?")
+                        .font(Theme.ui(13, .semibold))
+                        .foregroundColor(palette.primaryText.color)
+                    Text("Suggest a feature →")
+                        .font(Theme.ui(12, .medium))
+                        .foregroundColor(Theme.astralBlue)
+                }
+                Spacer(minLength: 0)
             }
-            .frame(width: 28, height: 28)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(selected ? palette.selection.color : .clear))
-            .scaleEffect(hovering && !reduceMotion ? 1.1 : 1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Theme.astralBlue.opacity(hovering ? 0.16 : 0.09))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Theme.astralBlue.opacity(hovering ? 0.55 : 0.3), lineWidth: 1))
+                    .shadow(color: Theme.astralBlue.opacity(hovering ? 0.35 : 0), radius: 8)
+            )
+            .offset(y: hovering && !reduceMotion ? -1.5 : 0)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .animation(.spring(response: 0.3, dampingFraction: 0.55), value: lit)
-        .animation(.spring(response: 0.3, dampingFraction: 0.55), value: hovering)
+        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: hovering)
         .onHover { hovering = $0 }
         .help("Suggest a feature")
     }
