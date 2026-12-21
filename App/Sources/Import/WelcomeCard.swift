@@ -1,0 +1,465 @@
+import AppKit
+import SwiftUI
+import UsunCore
+
+/// The welcome and import card: a starry Deep Space card with a planet rim, 440 pt wide,
+/// showing one step of an ImportFlowModel. Steps slide sideways; the background stays.
+struct WelcomeCard: View {
+    @ObservedObject var model: ImportFlowModel
+    static let width: CGFloat = 440
+
+    var body: some View {
+        ZStack {
+            WelcomeCardBackground()
+            Group {
+                switch model.step {
+                case .welcome: WelcomeStep(model: model)
+                case .choose: ChooseStep(model: model)
+                case .customize: CustomizeStep(model: model)
+                case .importing: ImportingStep(model: model)
+                case .done:
+                    if model.summary == nil { ImportingStep(model: model) } else { DoneStep(model: model) }
+                }
+            }
+            .id(model.step)
+            .transition(Theme.reduceMotion ? .opacity : .push(from: .trailing))
+            .padding(24)
+        }
+        .frame(width: Self.width)
+        .fixedSize(horizontal: false, vertical: true)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.10)))
+        .shadow(color: .black.opacity(0.55), radius: 40, y: 20)
+        .shadow(color: Theme.cosmicViolet.opacity(0.18), radius: 60)
+        .animation(Theme.reduceMotion ? nil : Theme.spring, value: model.step)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+// MARK: Background
+
+/// Deep Space, a seeded starfield, and a planet horizon with a cyan → violet rim glow.
+struct WelcomeCardBackground: View {
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            RadialGradient(colors: [Color(hex: 0x1D2370), Theme.panel, Color(hex: 0x070B1F)],
+                           center: UnitPoint(x: 0.5, y: 1.25), startRadius: 0, endRadius: 520)
+            Canvas { context, size in
+                var seed: UInt64 = 11
+                func next() -> Double {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return Double(seed >> 33) / Double(1 << 31)
+                }
+                for _ in 0..<90 {
+                    let x = next() * size.width, y = next() * size.height * 0.8, z = next()
+                    let r = z < 0.95 ? 0.5 + z * 0.6 : 1.4
+                    let alpha = 0.15 + z * 0.6 * (1 - y / size.height)
+                    context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)),
+                                 with: .color(.white.opacity(alpha)))
+                }
+            }
+            // The planet: a wide ellipse whose top edge is the horizon.
+            Ellipse()
+                .fill(Color(hex: 0x0C1035))
+                .overlay(Ellipse().strokeBorder(
+                    LinearGradient(colors: [.clear, Theme.astralBlue, Theme.cosmicViolet, Theme.nebulaPurple, .clear],
+                                   startPoint: .leading, endPoint: .trailing), lineWidth: 1.5))
+                .shadow(color: Theme.astralBlue.opacity(0.35), radius: 18, y: -6)
+                .shadow(color: Theme.cosmicViolet.opacity(0.25), radius: 40, y: -14)
+                .frame(width: WelcomeCard.width * 1.6, height: 260)
+                .offset(y: 226)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: Shared pieces
+
+private struct CardTitle: View {
+    let text: String
+    var body: some View {
+        Text(text).font(Theme.display(21)).foregroundColor(Theme.foreground)
+    }
+}
+
+private struct CardSubtitle: View {
+    let text: String
+    var body: some View {
+        Text(text).font(Theme.ui(12.5)).foregroundColor(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The glowing pill-shaped primary button.
+private struct GlowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.ui(13, .semibold))
+            .foregroundColor(Theme.foreground)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(Theme.signature))
+            .shadow(color: Theme.cosmicViolet.opacity(0.5), radius: 12)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+private struct QuietButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(Theme.ui(12.5)).foregroundColor(Theme.muted)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// Step dots: Welcome, Bring your stuff over (and Importing), All set.
+private struct StepDots: View {
+    let index: Int
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<3) { i in
+                Capsule().fill(i == index ? Theme.astralBlue : Color.white.opacity(0.2))
+                    .frame(width: i == index ? 16 : 6, height: 6)
+            }
+        }
+    }
+}
+
+/// An Arc Space's emoji or symbol, else the first letter of its name.
+struct ImportItemIcon: View {
+    let stored: String?
+    let name: String
+    var size: CGFloat = 22
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08))
+            switch ProfileIcon(stored: stored ?? "") {
+            case .emoji(let emoji): Text(emoji).font(.system(size: size * 0.6))
+            case .symbol(let symbol): Image(systemName: symbol).font(.system(size: size * 0.5, weight: .medium))
+            case .letter:
+                Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
+                    .font(Theme.ui(size * 0.5, .semibold))
+            }
+        }
+        .foregroundColor(Theme.foreground)
+        .frame(width: size, height: size)
+    }
+}
+
+/// The browser's own app icon from macOS, or a plain globe when it isn't installed.
+private struct BrowserIcon: View {
+    let source: ImportSource
+    var body: some View {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: source.bundleIdentifier) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 40, height: 40)
+        } else {
+            Image(systemName: "globe").font(.system(size: 26)).foregroundColor(Theme.muted).frame(width: 40, height: 40)
+        }
+    }
+}
+
+// MARK: 1 · Welcome
+
+private struct WelcomeStep: View {
+    @ObservedObject var model: ImportFlowModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable().frame(width: 84, height: 84)
+                .shadow(color: Theme.astralBlue.opacity(0.4), radius: 24)
+                .shadow(color: Theme.nebulaPurple.opacity(0.3), radius: 44)
+                .padding(.top, 8).padding(.bottom, 16)
+            CardTitle(text: "Welcome to Usun Browser")
+            CardSubtitle(text: "A calm, private browser with your Profiles in a sidebar.\nNo accounts. No telemetry. Ads blocked.")
+                .multilineTextAlignment(.center).padding(.top, 6)
+            Button(model.foundNothing ? "Start browsing" : "Get started") { model.getStarted() }
+                .buttonStyle(GlowButtonStyle()).keyboardShortcut(.defaultAction).padding(.top, 22)
+            StepDots(index: 0).padding(.top, 20)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: 2 · Bring your stuff over
+
+private struct ChooseStep: View {
+    @ObservedObject var model: ImportFlowModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CardTitle(text: model.mode == .menu ? "Import from Another Browser" : "Bring your stuff over")
+            if model.foundNothing {
+                CardSubtitle(text: "No Arc, Chrome, Brave or Edge data was found on this Mac.").padding(.top, 6)
+                HStack { Spacer(); Button("Close") { model.finish() }.buttonStyle(GlowButtonStyle()) }
+                    .padding(.top, 22)
+            } else {
+                CardSubtitle(text: "Found on this Mac. Nothing leaves it.").padding(.top, 4)
+                HStack(spacing: 10) {
+                    ForEach(model.tiles) { tile in TileView(model: model, tile: tile) }
+                }
+                .padding(.top, 16)
+                DataChips(model: model).padding(.top, 12)
+                Button("Customize ›") { model.customize() }
+                    .buttonStyle(.plain).font(Theme.ui(11.5)).foregroundColor(Theme.astralBlue).padding(.top, 8)
+                ChooseFooter(model: model).padding(.top, 18)
+            }
+            if model.mode == .firstLaunch { HStack { Spacer(); StepDots(index: 1); Spacer() }.padding(.top, 16) }
+        }
+    }
+}
+
+private struct TileView: View {
+    @ObservedObject var model: ImportFlowModel
+    let tile: ImportTile
+
+    var body: some View {
+        let chosen = model.selection.isChosen(tile: tile)
+        Button { model.toggle(tile: tile) } label: {
+            VStack(spacing: 6) {
+                BrowserIcon(source: tile.source)
+                Text(tile.title).font(Theme.ui(12.5, .semibold)).foregroundColor(Theme.foreground)
+                Text(tile.detail).font(Theme.ui(10.5)).foregroundColor(Theme.muted)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(chosen
+                ? AnyShapeStyle(LinearGradient(colors: [Theme.astralBlue.opacity(0.14), Theme.cosmicViolet.opacity(0.10)],
+                                               startPoint: .top, endPoint: .bottom))
+                : AnyShapeStyle(Color.white.opacity(0.04))))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(chosen ? Theme.astralBlue.opacity(0.55) : Color.white.opacity(0.08)))
+            .shadow(color: chosen ? Theme.astralBlue.opacity(0.25) : .clear, radius: 10)
+            .overlay(alignment: .topTrailing) {
+                if chosen {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 14))
+                        .foregroundStyle(Theme.signature).padding(7)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(Theme.crossFade, value: chosen)
+    }
+}
+
+private struct DataChips: View {
+    @ObservedObject var model: ImportFlowModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if model.offersTabs { chip("Tabs & Spaces", $model.options.tabs) }
+            chip("Bookmarks", $model.options.bookmarks)
+            chip("History", $model.options.history)
+            chip("Logins", $model.options.cookies)
+        }
+    }
+
+    private func chip(_ title: String, _ isOn: Binding<Bool>) -> some View {
+        Button { isOn.wrappedValue.toggle() } label: {
+            Text(title).font(Theme.ui(11)).foregroundColor(isOn.wrappedValue ? Theme.foreground : Theme.muted)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Capsule().fill(isOn.wrappedValue ? Theme.astralBlue.opacity(0.15) : Color.white.opacity(0.05)))
+                .overlay(Capsule().strokeBorder(isOn.wrappedValue ? Theme.astralBlue.opacity(0.45) : Color.white.opacity(0.1)))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct ChooseFooter: View {
+    @ObservedObject var model: ImportFlowModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !model.running.isEmpty {
+                Text("Quit \(Self.list(model.running)), then try again.")
+                    .font(Theme.ui(12.5, .medium)).foregroundColor(Theme.red)
+            }
+            HStack {
+                Button(model.mode == .menu ? "Cancel" : "Start fresh") { model.finish() }
+                    .buttonStyle(QuietButtonStyle())
+                    .keyboardShortcut(model.mode == .menu ? .cancelAction : nil)
+                Spacer()
+                Button(model.importTitle) { model.start() }
+                    .buttonStyle(GlowButtonStyle()).keyboardShortcut(.defaultAction)
+                    .disabled(!model.canStart).opacity(model.canStart ? 1 : 0.45)
+            }
+        }
+    }
+
+    /// "Arc", "Arc and Chrome", "Arc, Chrome and Brave".
+    static func list(_ names: [String]) -> String {
+        guard names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    }
+}
+
+// MARK: 2b · Customize
+
+private struct CustomizeStep: View {
+    @ObservedObject var model: ImportFlowModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button("‹ Back") { model.back() }
+                .buttonStyle(.plain).font(Theme.ui(11.5)).foregroundColor(Theme.astralBlue)
+            CardTitle(text: "Choose what comes over").padding(.top, 6)
+            CardSubtitle(text: "Each one becomes a Profile in Usun Browser.").padding(.top, 4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(model.tiles) { tile in
+                        Text(tile.title).font(Theme.ui(12, .semibold)).foregroundColor(Theme.foreground)
+                            .padding(.top, 8).padding(.bottom, 2)
+                        ForEach(tile.itemIDs, id: \.self) { id in
+                            if let choice = model.choice(id) { ItemRow(model: model, choice: choice) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            .frame(maxHeight: 220)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.04)))
+            .padding(.top, 12)
+            DataChips(model: model).padding(.top, 12)
+            ChooseFooter(model: model).padding(.top, 18)
+        }
+    }
+}
+
+private struct ItemRow: View {
+    @ObservedObject var model: ImportFlowModel
+    let choice: ImportChoice
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { model.selection.isChosen(item: choice.id) },
+                             set: { model.set(item: choice.id, on: $0) })) {
+            HStack(spacing: 9) {
+                ImportItemIcon(stored: choice.arcIcon, name: choice.title, size: 20)
+                Text(choice.title).font(Theme.ui(12.5)).foregroundColor(Theme.foreground)
+                Spacer()
+                Text(choice.subtitle).font(Theme.ui(10.5)).foregroundColor(Theme.muted)
+            }
+        }
+        .toggleStyle(.switch).controlSize(.mini).tint(Theme.astralBlue)
+        .padding(.vertical, 3)
+    }
+}
+
+// MARK: 3 · Importing
+
+private struct ImportingStep: View {
+    @ObservedObject var model: ImportFlowModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CardTitle(text: "Bringing it over…")
+            ScrollView {
+                VStack(spacing: 7) {
+                    ForEach(model.importing, id: \.id) { choice in ProgressRow(model: model, choice: choice) }
+                }
+            }
+            .frame(maxHeight: 250).padding(.top, 12)
+            if model.options.cookies {
+                (Text("🔑 macOS asks once per browser for its “Safe Storage” key. Click ")
+                    + Text("Always Allow").bold() + Text(" to bring your logins."))
+                    .font(Theme.ui(11)).foregroundColor(Theme.muted)
+                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Theme.astralBlue.opacity(0.07)))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.astralBlue.opacity(0.25)))
+                    .padding(.top, 12)
+            }
+            HStack {
+                Spacer()
+                Button(model.isStopping ? "Stopping…" : "Stop") { model.stop() }
+                    .buttonStyle(QuietButtonStyle()).disabled(model.isStopping)
+            }
+            .padding(.top, 16)
+            if model.mode == .firstLaunch { HStack { Spacer(); StepDots(index: 1); Spacer() }.padding(.top, 12) }
+        }
+    }
+}
+
+private struct ProgressRow: View {
+    @ObservedObject var model: ImportFlowModel
+    let choice: ImportChoice
+
+    var body: some View {
+        let stage = model.stages[choice.id] ?? .waiting
+        let problems = model.result(for: choice.id)?.problems ?? []
+        HStack(spacing: 10) {
+            ImportItemIcon(stored: choice.arcIcon, name: choice.title)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(choice.title).font(Theme.ui(12.5)).foregroundColor(Theme.foreground)
+                Text(model.status(for: choice.id)).font(Theme.ui(10.5))
+                    .foregroundColor(stage == .failed ? Theme.red : Theme.muted).lineLimit(1)
+                ForEach(problems, id: \.self) { problem in
+                    Text(problem).font(Theme.ui(10.5)).foregroundColor(Theme.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if stage.isRunning {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.08))
+                            Capsule().fill(Theme.signature).frame(width: geo.size.width * stage.progress)
+                                .shadow(color: Theme.astralBlue, radius: 4)
+                        }
+                    }
+                    .frame(height: 3)
+                    .animation(.easeOut(duration: 0.3), value: stage.progress)
+                }
+            }
+            Spacer(minLength: 0)
+            if stage.isRunning {
+                ProgressView().controlSize(.small)
+            } else if stage == .done {
+                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.astralBlue)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
+        .opacity(stage == .waiting && model.summary == nil ? 0.45 : 1)
+    }
+}
+
+// MARK: 4 · All set
+
+private struct DoneStep: View {
+    @ObservedObject var model: ImportFlowModel
+
+    var body: some View {
+        let summary = model.summary ?? ImportSummary()
+        let totals = ImportTotals(summary: summary)
+        let created = model.importing.filter { !(model.result(for: $0.id)?.profileID.isEmpty ?? true) }
+        let problems = summary.profiles.flatMap { profile in profile.problems.map { "\(profile.name): \($0)" } }
+        VStack(spacing: 0) {
+            CardTitle(text: totals.profiles > 0 ? "You're all set" : "Nothing came over").padding(.top, 6)
+            CardSubtitle(text: totals.profiles == 1
+                ? "1 Profile is in your sidebar."
+                : "\(totals.profiles) Profiles are in your sidebar. Swipe between them.")
+                .padding(.top, 6)
+            HStack(spacing: 10) {
+                ForEach(created.prefix(6), id: \.id) { choice in
+                    ImportItemIcon(stored: choice.arcIcon, name: choice.title, size: 40)
+                        .shadow(color: Theme.astralBlue.opacity(0.3), radius: 10)
+                }
+            }
+            .padding(.top, 16)
+            VStack(spacing: 4) {
+                if !totals.line.isEmpty { Text(totals.line).foregroundColor(Theme.foreground.opacity(0.85)) }
+                if summary.stopped { Text("Stopped: the rest was not imported.") }
+                if totals.savedPasswords > 0 {
+                    Text("\(totals.savedPasswords) saved password\(totals.savedPasswords == 1 ? " was" : "s were") "
+                        + "found and not imported (use your password manager's own import).")
+                }
+                Text("Some sites (Google, banks) may ask you to sign in again.")
+                ForEach(problems, id: \.self) { Text($0).foregroundColor(Theme.red) }
+            }
+            .font(Theme.ui(11.5)).foregroundColor(Theme.muted)
+            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 14)
+            Button("Start browsing") { model.finish() }
+                .buttonStyle(GlowButtonStyle()).keyboardShortcut(.defaultAction).padding(.top, 20)
+            if model.mode == .firstLaunch { StepDots(index: 2).padding(.top, 18) }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
