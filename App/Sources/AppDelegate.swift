@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let opened: (store: BrowserStore, backup: URL?)
         let profiles: ProfileManager
+        let isNewInstall = !FileManager.default.fileExists(atPath: paths.database.path)
         do {
             opened = try BrowserStore.open(at: paths.database)
             profiles = try ProfileManager(store: opened.store, paths: paths)
@@ -60,6 +61,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         DevToolsSettings.shared.load(from: opened.store)
+        do {
+            try WelcomeState.launched(store: opened.store, isNewInstall: isNewInstall)
+        } catch {
+            NSLog("Usun: could not save the welcome state: %@", "\(error)")
+        }
         SearchSettings.shared.load(from: opened.store)
         SidebarWidthSetting.shared.load(from: opened.store)
         PictureInPictureSettings.shared.load(from: opened.store)
@@ -99,6 +105,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let restoring = [.sessionCheck, .profilesCheck, .importCheck, .splitViewCheck].contains(smoke?.scenario)
         guard let controller = openMainWindow(startURL: restoring ? nil : smoke?.url) else { return }
         if !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
+
+        // The first-launch welcome (smoke runs only in their welcome scenarios).
+        let welcomeScenarios: [SmokeConfig.Scenario] = [.welcome, .welcomeFresh, .welcomeCheck]
+        if WelcomeState.isPending(in: opened.store), smoke.map({ welcomeScenarios.contains($0.scenario) }) ?? true {
+            presentImportFlow(on: controller, mode: .firstLaunch)
+        }
 
         if let backup = opened.backup {
             showWarning(
@@ -182,9 +194,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// The window the user is working in: the key window, or the window a key sheet
-    /// (the profile editor, an alert) is attached to, else the main window, else the first.
+    /// (the profile editor, an alert) or child window (the welcome card) is attached to,
+    /// else the main window, else the first.
     private var keyController: BrowserWindowController? {
-        let window = NSApp.keyWindow?.sheetParent ?? NSApp.keyWindow ?? NSApp.mainWindow
+        let key = NSApp.keyWindow
+        let window = key?.sheetParent ?? key?.parent ?? key ?? NSApp.mainWindow
         return (window?.windowController as? BrowserWindowController) ?? windowControllers.first
     }
 
@@ -311,40 +325,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// File › Import from Another Browser…
     @objc func usunImport(_ sender: Any?) {
-        if let controller = keyController { presentImport(on: controller) }
+        if let controller = keyController { presentImportFlow(on: controller, mode: .menu) }
     }
 
-    /// The import sheet, while one is open (in any window): only one import at a time.
-    private weak var importSheet: NSWindow?
+    /// The welcome or import card, while one is open (only one in the app at a time).
+    private var importCard: WelcomePanelController?
 
-    /// Whether File › Import can start one: no import sheet is open and none is running.
-    private var canImport: Bool { importSheet?.sheetParent == nil && ImportController.current == nil }
+    /// The open card's model (smoke tests drive it).
+    var currentImportFlow: ImportFlowModel? { importCard?.model }
 
-    /// Shows the import sheet on the controller's window. Done closes it and shows the
-    /// first imported profile, if it still exists.
-    private func presentImport(on controller: BrowserWindowController) {
+    /// Whether File › Import can start one: no card is open and no import runs.
+    private var canImport: Bool { importCard == nil && ImportController.current == nil }
+
+    /// Shows the welcome (first launch) or import (File › Import) card over the controller's
+    /// window. Finishing it closes it, shows the first imported Profile if it still exists,
+    /// and, at first launch, marks the welcome as done. While it is shown, the window's menu
+    /// items are off (`BrowserWindowController.isShowingCard`).
+    private func presentImportFlow(on controller: BrowserWindowController, mode: ImportFlowModel.Mode) {
         guard let profiles = profileManager, let window = controller.window, window.attachedSheet == nil,
               canImport, !UBEngine.isQuitting else { return }
-        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
-        sheet.appearance = NSAppearance(named: .darkAqua)
-        let close: () -> Void = { [weak self, weak window, weak sheet] in
-            self?.importSheet = nil
-            if let window, let sheet { window.endSheet(sheet) }
+        let model = ImportFlowModel(controller: ImportController(profiles: profiles), mode: mode)
+        let card = WelcomePanelController(model: model, parent: window)
+        card.onClose = { [weak self, weak card, weak controller] in
+            controller?.isShowingCard = false
+            if let self, self.importCard === card { self.importCard = nil }
         }
-        let view = ImportSheet(
-            model: ImportSheetModel(controller: ImportController(profiles: profiles)),
-            onCancel: close,
-            onDone: { [weak self, weak controller] firstProfileID in
-                close()
-                // The user may have deleted it meanwhile.
-                guard let firstProfileID, !firstProfileID.isEmpty,
-                      self?.profileManager?.profile(firstProfileID) != nil else { return }
-                controller?.switchProfile(to: firstProfileID)
+        model.onFinish = { [weak self, weak card, weak controller] firstProfileID in
+            if mode == .firstLaunch, let store = self?.profileManager?.store {
+                do { try WelcomeState.clear(store: store) } catch {
+                    NSLog("Usun: could not save the welcome state: %@", "\(error)")
+                }
             }
-        )
-        sheet.contentViewController = NSHostingController(rootView: view)
-        importSheet = sheet
-        window.beginSheet(sheet)
+            card?.close()
+            // The user may have deleted it meanwhile.
+            guard let firstProfileID, self?.profileManager?.profile(firstProfileID) != nil else { return }
+            controller?.switchProfile(to: firstProfileID)
+        }
+        importCard = card
+        controller.isShowingCard = true
+        card.show()
+    }
+
+    /// Whether the key window can take a profile action: no sheet or card covers it.
+    private var keyWindowIsFree: Bool {
+        guard let controller = keyController else { return true }
+        return controller.window?.attachedSheet == nil && !controller.isShowingCard
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -352,9 +377,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(usunImport(_:)):
             return keyController?.window?.attachedSheet == nil && canImport
         case #selector(usunNewProfile(_:)), #selector(usunEditProfile(_:)):
-            return keyController?.window?.attachedSheet == nil
+            return keyWindowIsFree
         case #selector(usunDeleteProfile(_:)):
-            return keyController?.window?.attachedSheet == nil && (profileManager?.profiles.count ?? 0) > 1
+            return keyWindowIsFree && (profileManager?.profiles.count ?? 0) > 1
         case #selector(usunDockDevTools(_:)):
             BrowserWindowController.validateDockItem(item, tab: tabOfKeyDevToolsWindow)
             return true

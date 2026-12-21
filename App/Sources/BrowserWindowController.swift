@@ -22,6 +22,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     var onNewProfile: (() -> Void)?
     var onEditProfile: ((String) -> Void)?
     var onDeleteProfile: ((String) -> Void)?
+    /// The welcome or import card covers this window (AppDelegate sets it): its menu items
+    /// and shortcuts are off, so they can't act on the browser behind the card.
+    var isShowingCard = false
 
     private static let autosaveName = "UsunBrowserWindow"
     private let webContainer = NSView()
@@ -680,7 +683,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// ⌘T (`.newTab`), ⌘L (`.editCurrent`: the selected tab; with none, like ⌘T), or
     /// ⌘D/⇧⌘D's `.pickForPane` (what the waiting empty pane shows).
     func showCommandBar(_ mode: CommandBarMode) {
-        guard let window, window.attachedSheet == nil, !state.isShuttingDown else {
+        guard let window, window.attachedSheet == nil, !isShowingCard, !state.isShuttingDown else {
             if mode == .pickForPane { state.cancelPendingPane() }
             return
         }
@@ -1096,6 +1099,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // Every item that reaches this controller acts on its window.
+        if isShowingCard { return false }
         let tab = state.selected
         switch item.action {
         case #selector(usunGoBack(_:)):

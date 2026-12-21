@@ -3,6 +3,10 @@ import SwiftUI
 
 /// Borderless, transparent window over a browser window's content: the dim layer and the
 /// card. A child window (it moves with the browser window); it can become key.
+///
+/// While it is key, menu actions nothing in it handles would go on to the browser window
+/// behind (the main window): the window commands go to that window on purpose, and the
+/// Edit commands stop here (the card has no text to edit; the page behind must not get them).
 final class WelcomePanel: NSPanel {
     var onCancel: (() -> Void)?
 
@@ -20,6 +24,31 @@ final class WelcomePanel: NSPanel {
 
     /// Esc: Cancel where the card allows it (File › Import, before importing).
     override func cancelOperation(_ sender: Any?) { onCancel?() }
+
+    // Close Window, Minimize and full screen act on the browser window (closing it closes
+    // the card and stops a running import).
+    override func performClose(_ sender: Any?) { parent?.performClose(sender) }
+    override func performMiniaturize(_ sender: Any?) { parent?.performMiniaturize(sender) }
+    override func toggleFullScreen(_ sender: Any?) { parent?.toggleFullScreen(sender) }
+
+    @objc func undo(_ sender: Any?) {}
+    @objc func redo(_ sender: Any?) {}
+    @objc func cut(_ sender: Any?) {}
+    @objc func copy(_ sender: Any?) {}
+    @objc func paste(_ sender: Any?) {}
+    @objc override func selectAll(_ sender: Any?) {}
+
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(performClose(_:)), #selector(performMiniaturize(_:)), #selector(toggleFullScreen(_:)):
+            return parent?.validateMenuItem(item) ?? false
+        case #selector(undo(_:)), #selector(redo(_:)), #selector(cut(_:)), #selector(copy(_:)),
+             #selector(paste(_:)), #selector(selectAll(_:)):
+            return false
+        default:
+            return super.validateMenuItem(item)
+        }
+    }
 }
 
 /// The browser window's title strip, as the overlay leaves it: its height (0 in full screen).
