@@ -370,7 +370,7 @@ private struct GeneralPage: View {
                 }
             }
             SettingsGroup(title: "Other browsers") {
-                SettingsRow(title: "Import", detail: "Tabs, Spaces, bookmarks, history and logins from Arc, Chrome, Safari and more.", divider: false) {
+                SettingsRow(title: "Import", detail: "Bookmarks, history and logins from Arc, Chrome, Brave and Edge, and Arc's Spaces and tabs.", divider: false) {
                     PillButton(title: "Import…", prominent: true, action: actions.importBrowser)
                 }
             }

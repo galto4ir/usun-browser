@@ -19,19 +19,22 @@ same design, the same Profiles idea and the same principles: no accounts, no tel
 no AI unless you turn it on, and your data stays on your Mac. It blocks ads and trackers by
 default, with no lists downloaded behind your back.
 
-> Status: early development (plan 3 of 7: command bar, history and bookmarks). Profiles
-> with their own logins and cookies, switched from the sidebar like Usun Terminal's; Pinned
-> and Today tabs that are saved and restored; a command bar (⌘T / ⌘L) that finds open and
-> archived tabs, bookmarks and history.
+> Status: first public release, 0.1.0 (December 2026). Apple silicon only, not yet notarized.
+> Expect rough edges, and please [report what you find](https://github.com/galto4ir/usun-browser/issues).
 
 ## Features
 
 - **Arc-style sidebar:** address, a favorites grid, Pinned tabs with nested folders, then Today.
-- **Profiles** with their own logins and cookies, switched from the sidebar.
-- **Per-Profile themes:** colour, light or dark, intensity and grain, over a blurred window.
-- **Profile icons:** an emoji, one of 64 symbols, or a letter.
+- **Profiles** with their own logins, cookies, history and theme, switched with a swipe or a click.
+- **Per-Profile themes:** colour, light or dark, intensity and grain, over a glass window.
+- **Split view:** up to four tabs side by side (⌘D).
 - A command bar (⌘T / ⌘L) over open and archived tabs, bookmarks and history.
-- Ad and tracker blocking by default.
+- **History page** (⌘Y), a **Library** for downloads and media (⇧⌘J), and **Settings** (⌘,).
+- **Ad and tracker blocking** by default, from lists that ship inside the app.
+- **Sleeping tabs** free memory after 15 minutes. A Task Manager (⇧Esc) shows what each tab uses.
+- **Automatic picture in picture** when you leave a playing video.
+- **Import** from Arc (its Spaces and tabs), Chrome, Brave and Edge: bookmarks, history and logins.
+- Plays H.264, AAC and HEVC video (Chromium built with proprietary codecs).
 
 ## Download
 

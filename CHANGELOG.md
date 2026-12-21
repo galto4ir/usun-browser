@@ -4,6 +4,43 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.1.0] - 2026-12-21
+
+The first public release of Usun Browser: an Arc-style browser for macOS, built on
+Chromium (CEF 158) and Swift. Apple silicon, macOS 14 or later.
+
+**What's in it**
+- **Sidebar:** the address, a favorites grid, Pinned tabs with nested folders, then Today.
+  Drag to reorder, pin, favorite or file into folders. Cleared tabs stay searchable.
+- **Profiles:** each has its own logins, cookies, history and theme (colour, light or dark,
+  glass, grain). Switch with a two-finger swipe on the sidebar, a click or ⌥⌘1–9.
+- **Split view:** up to four tabs side by side (⌘D, ⇧⌘D, or drag a tab onto a page's edge).
+- **Command bar** (⌘T / ⌘L): open and archived tabs, bookmarks and history in one search.
+- **Start page** for new tabs, with search and the sites you visit most.
+- **History** (⌘Y or `chrome://history`), grouped by day, with search and clearing.
+- **Library** (⇧⌘J) for downloads and media. Downloads save to ~/Downloads without a dialog.
+- **Settings** (⌘,) for the search engine, blocking, sleeping tabs, picture in picture,
+  Profiles and DevTools.
+- **Ad and tracker blocking** on by default, from EasyList and EasyPrivacy shipped in the
+  app. Nothing is downloaded behind your back.
+- **Memory:** tabs sleep after 15 minutes. A memory meter sits in the sidebar, and the Task
+  Manager (⇧Esc) shows each tab.
+- **Automatic picture in picture** when you leave a playing video.
+- **Import** from Arc (its Spaces and tabs), Chrome, Brave and Microsoft Edge: bookmarks,
+  history and logins.
+- **Video:** H.264, AAC and HEVC play (Chromium is built with proprietary codecs).
+- **Crashes** are logged on your Mac. "Report this crash" opens a pre-filled GitHub issue.
+  Nothing is sent on its own.
+
+No accounts, no telemetry, and your data stays on your Mac.
+
+**Known limits**
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only. Chrome extensions aren't supported.
+
+## Development history (before 0.1.0)
+
 ### 2026-12-21 (Settings)
 
 **Added**
