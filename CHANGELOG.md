@@ -12,6 +12,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   came ("3 days ago", "Yesterday", "Just now"). The tabs dim behind the list. A click opens
   the file (a running download opens the Library); files can be dragged out. The list
   stays while the pointer is on it and goes 0.3 s after it leaves.
+- The list has the sidebar's theme colour behind it, so tabs don't show through, fading
+  to transparent over its top 44 points.
 
 ### Library redesign: Arc layout, wider while open, Suggest page (2026-12-21)
 
