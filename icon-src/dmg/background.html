@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- Background of the window shown when the .dmg is opened (640 x 400 points).
+     Finder places the icons (scripts/make-dmg.sh): Usun Browser at (170, 190), Applications
+     at (470, 190), 128 pt. Finder always draws their names in black on a custom background,
+     even in Dark Mode, so the light .chip shapes sit under the names to keep them readable.
+     Run ./render.sh after editing; it writes background.tiff next to this file. -->
+<html><head><meta charset="utf-8"><style>
+@font-face{font-family:Sora;src:url("../../App/Resources/Fonts/Sora[wght].ttf");font-weight:100 900}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:640px;height:400px;overflow:hidden;background:#050816}
+body{position:relative;font-family:Sora,-apple-system,sans-serif;color:#fff}
+.sky{position:absolute;inset:0;background:
+  radial-gradient(110% 80% at 50% 118%, #1a1f6b 0%, #0b1230 40%, #050816 70%);}
+.nebula{position:absolute;inset:0;background:
+  radial-gradient(38% 34% at 14% 22%, rgba(99,102,255,.20), transparent 70%),
+  radial-gradient(34% 30% at 88% 18%, rgba(0,194,255,.14), transparent 70%),
+  radial-gradient(30% 26% at 60% 62%, rgba(139,92,246,.10), transparent 70%);}
+canvas{position:absolute;inset:0;width:640px;height:400px}
+
+/* Mercury: a cratered horizon with cyan and violet rim light. */
+.planet{position:absolute;left:-45%;right:-45%;top:326px;height:1400px;border-radius:50%;overflow:hidden;
+  background:linear-gradient(180deg, #1c2063 0px, #10143e 40px, #080c26 90px, #060a1e 160px);
+}
+/* Atmosphere glow above the horizon (a blurred ellipse; a big box-shadow banded in Chrome). */
+.halo{position:absolute;left:-45%;right:-45%;top:300px;height:1400px;border-radius:50%;filter:blur(22px);
+  background:radial-gradient(50% 50%, transparent 97%, rgba(0,194,255,.0) 97%),
+             linear-gradient(90deg, rgba(0,194,255,.30), rgba(99,102,255,.45) 50%, rgba(139,92,246,.30));}
+.crater{position:absolute;border-radius:50%;
+  background:radial-gradient(60% 60% at 45% 40%, rgba(2,4,16,.55), rgba(30,36,100,.25) 70%, transparent 72%);
+  box-shadow:inset 0 1px 0 rgba(140,170,255,.18)}
+.rim{position:absolute;left:-45%;right:-45%;top:326px;height:1400px;border-radius:50%;
+  background:linear-gradient(90deg,transparent 18%,#00c2ff 40%,#6366ff 55%,#8b5cf6 66%,transparent 84%);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 1.6px),#000 calc(100% - 1px));}
+
+/* Slots under the icons. */
+.glow{position:absolute;width:200px;height:200px;border-radius:50%;top:90px;left:70px;
+  background:radial-gradient(circle, rgba(0,194,255,.22), rgba(99,102,255,.12) 45%, transparent 70%);}
+.ring{position:absolute;top:120px;left:400px;width:140px;height:140px;border-radius:32px;
+  border:1.5px dashed rgba(140,170,255,.30);
+  background:radial-gradient(circle, rgba(139,92,246,.10), transparent 70%)}
+
+.arrow{position:absolute;left:250px;top:176px;width:140px;height:28px}
+
+.title{position:absolute;top:30px;width:100%;text-align:center;font-size:20px;font-weight:600;letter-spacing:.1px;
+  background:linear-gradient(90deg,#bfefff,#ffffff 50%,#d6cbff);-webkit-background-clip:text;color:transparent}
+.sub{position:absolute;top:60px;width:100%;text-align:center;font-size:12.5px;font-weight:400;color:#a1a9bc}
+
+.chip{position:absolute;top:264px;height:20px;border-radius:10px;
+  background:linear-gradient(180deg,#f6f8ff,#e2e8fb);
+  box-shadow:0 0 0 1px rgba(255,255,255,.35),0 0 16px 1px rgba(0,194,255,.38),0 4px 12px rgba(0,0,0,.4)}
+.c1{left:114px;width:112px}.c2{left:418px;width:104px}
+
+.foot{position:absolute;bottom:20px;width:100%;text-align:center;font-size:10.5px;font-weight:500;
+  letter-spacing:2.4px;text-transform:uppercase;color:rgba(190,205,240,.55)}
+</style></head><body>
+<div class="sky"></div><div class="nebula"></div><canvas id="c" width="1280" height="800"></canvas>
+<div class="halo"></div>
+<div class="planet">
+  <div class="crater" style="left:41%;top:14px;width:46px;height:9px"></div>
+  <div class="crater" style="left:47.5%;top:34px;width:70px;height:14px"></div>
+  <div class="crater" style="left:56%;top:10px;width:28px;height:6px"></div>
+  <div class="crater" style="left:36%;top:44px;width:38px;height:8px"></div>
+  <div class="crater" style="left:60%;top:52px;width:54px;height:11px"></div>
+  <div class="crater" style="left:31%;top:20px;width:22px;height:5px"></div>
+  <div class="crater" style="left:64%;top:26px;width:18px;height:4px"></div>
+</div>
+<div class="rim"></div>
+<div class="glow"></div><div class="ring"></div>
+<div class="title">Install Usun Browser</div>
+<div class="sub">Drag the app onto Applications</div>
+<svg class="arrow" viewBox="0 0 140 28"><defs>
+  <linearGradient id="a" gradientUnits="userSpaceOnUse" x1="4" y1="14" x2="130" y2="14">
+    <stop offset="0" stop-color="#00c2ff" stop-opacity=".35"/><stop offset=".55" stop-color="#6366ff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+  <filter id="f"><feGaussianBlur stdDeviation="2.4"/></filter></defs>
+  <g filter="url(#f)" opacity=".9"><path d="M6 14H122" stroke="url(#a)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="1 8"/>
+    <path d="M116 4l14 10-14 10" fill="none" stroke="#8b5cf6" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <path d="M6 14H122" stroke="url(#a)" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="1 8"/>
+  <path d="M116 4l14 10-14 10" fill="none" stroke="#c4b5fd" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<div class="chip c1"></div><div class="chip c2"></div>
+<div class="foot">Explore · Build · Evolve</div>
+<script>
+// Seeded starfield (same result every render), at 2x so it is sharp on Retina.
+const c=document.getElementById('c'),x=c.getContext('2d');let s=11;
+const r=()=>(s=(s*16807)%2147483647)/2147483647;
+for(let i=0;i<320;i++){
+  const px=r()*1280,py=r()*660,z=r(),a=.12+z*.7*(1-py/820);
+  const tint=r()<.2?'150,220,255':r()<.25?'200,185,255':'235,240,255';
+  x.fillStyle=`rgba(${tint},${a})`;x.beginPath();x.arc(px,py,z<.94?.7+z*.9:1.8+z,0,7);x.fill();
+}
+// A few four-point stars, as in the logo.
+function spark(px,py,len,a){
+  const g=x.createRadialGradient(px,py,0,px,py,len*.5);g.addColorStop(0,`rgba(255,255,255,${a*.5})`);g.addColorStop(1,'rgba(255,255,255,0)');
+  x.fillStyle=g;x.beginPath();x.arc(px,py,len*.5,0,7);x.fill();
+  x.fillStyle=`rgba(235,245,255,${a})`;x.beginPath();
+  const w=len*.09;x.moveTo(px,py-len);x.quadraticCurveTo(px+w,py-w,px+len,py);x.quadraticCurveTo(px+w,py+w,px,py+len);
+  x.quadraticCurveTo(px-w,py+w,px-len,py);x.quadraticCurveTo(px-w,py-w,px,py-len);x.fill();
+}
+spark(1130,120,22,.95);spark(150,96,12,.7);spark(980,470,9,.55);spark(330,520,7,.45);spark(700,170,6,.4);
+</script></body></html>

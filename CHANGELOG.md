@@ -4,6 +4,21 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Installer disk image (2026-12-21)
+
+**Added**
+- `make dmg` packs the Release build into `build/Usun-Browser-<version>.dmg`. Opening it
+  shows a designed install window (640 × 400 below the title bar): a starfield with
+  four-point stars, a cratered Mercury horizon with a cyan-to-violet rim of light, the title
+  **Install Usun Browser**, a glowing dotted arrow from the app to Applications, and
+  *Explore · Build · Evolve*. It is sharp on Retina screens, and the disk shows the app icon.
+- Finder always draws icon names in black on a custom background (even in Dark Mode), so
+  each name sits on a light label to stay readable.
+- The design's source is `icon-src/dmg/background.html`; `icon-src/dmg/render.sh` renders it
+  into the committed `background.tiff` with headless Chrome.
+- The app and the image are not notarized yet; the image is signed only when
+  `USUN_SIGN_IDENTITY` is set.
+
 ### Library button: newest downloads on hover (2026-12-21)
 
 **Added**
