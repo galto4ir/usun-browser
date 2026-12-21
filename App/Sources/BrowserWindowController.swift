@@ -692,6 +692,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             if mode == .pickForPane { state.cancelPendingPane() }
             return
         }
+        // ⌘L on a blank tab: its start page's search field takes the keyboard instead.
+        if mode == .editCurrent, let selected = state.selected, splitContent.focusStartPage(selected.id) {
+            commandBar?.close()
+            return
+        }
         // A pick bar's pane was set just before this call (beginSplit): the old bar closing
         // here must not take it away.
         if mode == .pickForPane { commandBar?.onClose = nil }
@@ -1256,5 +1261,7 @@ final class HoverTracker: NSObject {
 
 extension BrowserWindowController: StartPageProvider {
     func startPageSites() -> [StartPageSite] { state.startPageSites() }
-    func startPageSearch() { showCommandBar(.editCurrent) }
+    func startPageSuggestions(for query: String) -> [HistoryEntry] {
+        (try? state.history?.search(profileID: state.profileRecord.id, query: query, limit: 6)) ?? []
+    }
 }

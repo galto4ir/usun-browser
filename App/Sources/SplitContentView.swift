@@ -76,6 +76,14 @@ final class PaneView: NSView {
         didSet { ring.isHidden = !showsFocusRing }
     }
 
+    /// Puts the keyboard in the start page's search field; false when the tab isn't blank.
+    func focusStartPage() -> Bool {
+        guard !start.isHidden, let window else { return false }
+        window.makeFirstResponder(start)
+        startModel.focus()
+        return true
+    }
+
     /// Lets the page go: the next pane that shows the tab adds it to itself.
     func release() {
         sinks = []
@@ -133,6 +141,9 @@ final class SplitContentView: NSView {
     /// again (a title changed) keeps the dragged one; any other layout ends the drag.
     private var dragBase: SplitLayout?
     private var panes: [String: NSView] = [:]
+    /// ⌘L on a blank tab: its start page's search field takes the keyboard (false: not blank).
+    func focusStartPage(_ tabID: String) -> Bool { (panes[tabID] as? PaneView)?.focusStartPage() ?? false }
+
     /// Where the panes and dividers are; nil with nothing shown.
     private(set) var frames: SplitFrames?
 
