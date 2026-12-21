@@ -117,11 +117,11 @@ always creates new Profiles. Firefox and open tabs from Chrome-family browsers c
 
 ## Making a release
 
+Releases are built on a Mac, not on GitHub Actions: the bundled Chromium is built from source with H.264/AAC/HEVC video (`scripts/build-cef-codecs.sh`, 3–6 hours), which CI can't do.
+
 **Quick way:** `scripts/release.sh` (next version) or `scripts/release.sh 0.2.0` does steps 1–4 below for you: it sets the version, turns `## Unreleased` into that version's changelog section, commits, pushes, runs `make publish`, and asks whether to publish the draft. With no version it releases the current one if it was never released, otherwise the next patch version.
 
 By hand:
-
-Releases are built on a Mac, not on GitHub Actions: the bundled Chromium is built from source with H.264/AAC/HEVC video (`scripts/build-cef-codecs.sh`, 3–6 hours), which CI can't do.
 
 1. Set `MARKETING_VERSION` in `project.yml` (for example `0.2.0`).
 2. In `CHANGELOG.md`, rename `## Unreleased` to `## [0.2.0] - <date>` and start a new empty `## Unreleased` above it. That section becomes the release notes.
