@@ -25,14 +25,19 @@ final class StartPageModel: ObservableObject {
     @Published private(set) var suggestions: [HistoryEntry] = []
     /// The highlighted row: 0 is the first (what Enter does with the text), 1… the suggestions.
     @Published var highlighted = 0
-    /// Bumped to put the keyboard in the search field (⌘L on a blank tab).
+    /// Bumped to put the keyboard in the search field (a blank tab shown, ⌘L).
     @Published private(set) var focusRequest = 0
+    /// Bumped when the user called on the field (the sidebar's address, ⌘L): it jiggles.
+    @Published private(set) var nudgeRequest = 0
     weak var provider: StartPageProvider?
     /// Opens an address in the blank tab.
     var onOpen: ((String) -> Void)?
 
     func refresh() { sites = provider?.startPageSites() ?? [] }
-    func focus() { focusRequest += 1 }
+    func focus(nudge: Bool = false) {
+        focusRequest += 1
+        if nudge { nudgeRequest += 1 }
+    }
 
     var resolver: AddressResolver { SearchSettings.shared.resolver }
     var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -158,6 +163,9 @@ private struct StartSearchField: View {
     @ObservedObject var model: StartPageModel
     @FocusState private var focused: Bool
     @State private var hovered = false
+    /// Bumped when the field is called on (the sidebar's address, ⌘L): it jiggles and glows.
+    @State private var nudges = 0
+    @State private var pulse = false
 
     var body: some View {
         let lit = focused || hovered
@@ -187,6 +195,11 @@ private struct StartSearchField: View {
             : AnyShapeStyle(Color.white.opacity(0.14)), lineWidth: 1))
         .shadow(color: Theme.astralBlue.opacity(focused ? 0.3 : hovered ? 0.2 : 0), radius: 22)
         .contentShape(Capsule())
+        // The glow ring that swells and fades when the field is called on.
+        .overlay(Capsule().stroke(Theme.signature, lineWidth: 2)
+            .scaleEffect(pulse ? 1.06 : 1).opacity(pulse ? 0 : (nudges > 0 ? 0.9 : 0))
+            .allowsHitTesting(false))
+        .modifier(Jiggle(shakes: CGFloat(nudges)))
         .onTapGesture { focused = true }
         .onHover { hovered = $0 }
         .animation(.easeOut(duration: 0.15), value: lit)
@@ -195,6 +208,12 @@ private struct StartSearchField: View {
             if focused, model.rowCount > 0 { rows.offset(y: 64) }
         }
         .onChange(of: model.focusRequest) { focused = true }
+        .onChange(of: model.nudgeRequest) {
+            guard !Theme.reduceMotion else { return }
+            pulse = false
+            withAnimation(.linear(duration: 0.45)) { nudges += 1 }
+            withAnimation(.easeOut(duration: 0.7)) { pulse = true }
+        }
     }
 
     private var rows: some View {
@@ -233,5 +252,21 @@ private struct StartSearchField: View {
         }
         .buttonStyle(.plain)
         .onHover { if $0 { model.highlighted = index } }
+    }
+}
+
+/// A quick side-to-side jiggle, once per whole step of `shakes`.
+private struct Jiggle: GeometryEffect {
+    var shakes: CGFloat
+    var animatableData: CGFloat {
+        get { shakes }
+        set { shakes = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        // Three swings that die away within each step.
+        let progress = shakes - shakes.rounded(.down)
+        let offset = sin(progress * .pi * 6) * 7 * (1 - progress)
+        return ProjectionTransform(CGAffineTransform(translationX: offset, y: 0))
     }
 }

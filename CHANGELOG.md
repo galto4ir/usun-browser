@@ -48,6 +48,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 **Fixed**
 - A blank tab's page no longer takes the keyboard when it loads, so the start page's search
   keeps it: the sidebar's address, ⌘L and a new tab put the cursor there.
+- Clicking the sidebar's address on a blank tab jiggles the start page's search bar with a
+  glowing ring as the cursor lands there (not with Reduce Motion).
+- The start page and the crashed-tab screen fit their pane: they no longer grow wider than
+  it and push the greeting and search off-centre.
 
 ### Releases on GitHub (2026-12-21)
 

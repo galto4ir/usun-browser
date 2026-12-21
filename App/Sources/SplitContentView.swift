@@ -21,6 +21,10 @@ final class PaneView: NSView {
         startModel.provider = provider
         start = NSHostingView(rootView: StartPageView(model: startModel))
         crash = NSHostingView(rootView: CrashedTabPanel {})
+        // The pane sizes them (their content would otherwise set a size of its own and push
+        // them off the pane's edges).
+        start.sizingOptions = []
+        crash.sizingOptions = []
         super.init(frame: .zero)
         crash.rootView = CrashedTabPanel { [weak self] in self?.model?.tab?.reload() }
         wantsLayer = true
@@ -77,10 +81,10 @@ final class PaneView: NSView {
     }
 
     /// Puts the keyboard in the start page's search field; false when the tab isn't blank.
-    func focusStartPage() -> Bool {
+    func focusStartPage(nudge: Bool = false) -> Bool {
         guard !start.isHidden, let window else { return false }
         window.makeFirstResponder(start)
-        startModel.focus()
+        startModel.focus(nudge: nudge)
         return true
     }
 
@@ -142,7 +146,9 @@ final class SplitContentView: NSView {
     private var dragBase: SplitLayout?
     private var panes: [String: NSView] = [:]
     /// ⌘L on a blank tab: its start page's search field takes the keyboard (false: not blank).
-    func focusStartPage(_ tabID: String) -> Bool { (panes[tabID] as? PaneView)?.focusStartPage() ?? false }
+    func focusStartPage(_ tabID: String, nudge: Bool = false) -> Bool {
+        (panes[tabID] as? PaneView)?.focusStartPage(nudge: nudge) ?? false
+    }
 
     /// Where the panes and dividers are; nil with nothing shown.
     private(set) var frames: SplitFrames?

@@ -233,6 +233,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         revealEdge.isHidden = true
 
         // Each pane is its own opaque card (PaneView); so is the "no tabs" panel.
+        emptyPanel.sizingOptions = []  // the constraints below decide
         emptyPanel.wantsLayer = true
         emptyPanel.layer?.cornerRadius = 8
         emptyPanel.layer?.masksToBounds = true
@@ -718,7 +719,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return
         }
         // ⌘L on a blank tab: its start page's search field takes the keyboard instead.
-        if mode == .editCurrent, let selected = state.selected, splitContent.focusStartPage(selected.id) {
+        if mode == .editCurrent, let selected = state.selected, splitContent.focusStartPage(selected.id, nudge: true) {
             commandBar?.close()
             return
         }
