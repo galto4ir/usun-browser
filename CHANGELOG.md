@@ -4,6 +4,23 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### Releases on GitHub (2026-12-21)
+
+**Added**
+- `make publish` builds the `.dmg` on this Mac and creates a draft GitHub Release: it tags
+  `v<version>` (from `MARKETING_VERSION`), uploads `Usun-Browser-<version>-arm64.dmg` with
+  `SHA256SUMS.txt`, and takes the notes from the version's `## [x.y.z]` section of this file
+  plus install steps. It refuses to run off a clean, pushed `main`, for a version already
+  tagged, or without the codec build of Chromium. Steps are in the README ("Making a release").
+- The README has a Download section.
+- The app now carries its own license (`LICENSE.txt`) and CEF's BSD license
+  (`CEF LICENSE.txt`) in its Resources, beside Chromium's credits.
+
+**Fixed**
+- An incremental build could leave the app's signature not covering the files the CEF
+  bundling step copied in ("a sealed resource is missing or invalid"); that step now re-signs
+  the app last. `make dmg` refuses an app whose signature doesn't verify.
+
 ### Installer disk image (2026-12-21)
 
 **Added**

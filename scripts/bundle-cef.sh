@@ -55,5 +55,14 @@ for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
 done
 # Chromium's third-party license notices, linked from the About window.
 cp "${SRCROOT}/vendor/cef/CREDITS.html" "$APP/Contents/Resources/Chromium Credits.html"
+# The app's own license and CEF's (BSD) travel with the binary, as both licenses require.
+cp "${SRCROOT}/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
+cp "${SRCROOT}/vendor/cef/LICENSE.txt" "$APP/Contents/Resources/CEF LICENSE.txt"
+
+# Seal what this script added. Xcode's own CodeSign step runs after this phase, but an
+# incremental build skips it when only this script's output changed, which leaves the
+# app's seal missing the copied files.
+codesign --force --sign "$SIGN" --timestamp=none \
+  --preserve-metadata=identifier,entitlements,requirements,flags,runtime "$APP"
 
 echo "Bundled CEF framework and 5 helpers into $APP"
