@@ -27,4 +27,53 @@ final class ImportFlowTests: XCTestCase {
     func testNoItemsMeansNoTiles() {
         XCTAssertEqual(ImportFlow.tiles(from: []), [])
     }
+
+    private var twoTiles: [ImportTile] {
+        ImportFlow.tiles(from: [
+            item("arc:a", .arc, space: true), item("arc:b", .arc, space: true), item("chrome:Default", .chrome),
+        ])
+    }
+
+    func testEverythingStartsChosen() {
+        let selection = ImportSelection(tiles: twoTiles)
+        XCTAssertEqual(selection.count, 3)
+        XCTAssertTrue(selection.isChosen(tile: twoTiles[0]))
+        XCTAssertTrue(selection.isChosen(item: "chrome:Default"))
+    }
+
+    func testTogglingATileSetsAllItsItems() {
+        var selection = ImportSelection(tiles: twoTiles)
+        selection.toggle(tile: twoTiles[0])
+        XCTAssertFalse(selection.isChosen(tile: twoTiles[0]))
+        XCTAssertEqual(selection.chosen, ["chrome:Default"])
+        selection.toggle(tile: twoTiles[0])
+        XCTAssertEqual(selection.count, 3)
+    }
+
+    func testATileIsChosenWhileAnyOfItsItemsIs() {
+        var selection = ImportSelection(tiles: twoTiles)
+        selection.set(item: "arc:a", on: false)
+        XCTAssertTrue(selection.isChosen(tile: twoTiles[0]), "arc:b is still on")
+        selection.set(item: "arc:b", on: false)
+        XCTAssertFalse(selection.isChosen(tile: twoTiles[0]))
+        // A partly-on tile counts as chosen, so clicking it turns all its items off.
+        selection.set(item: "arc:a", on: true)
+        selection.toggle(tile: twoTiles[0])
+        XCTAssertFalse(selection.isChosen(tile: twoTiles[0]), "a chosen tile toggles off")
+        // An unchosen tile turns all its items on.
+        selection.toggle(tile: twoTiles[0])
+        XCTAssertTrue(selection.isChosen(item: "arc:a") && selection.isChosen(item: "arc:b"))
+    }
+
+    func testChosenIDsKeepTheFoundOrder() {
+        var selection = ImportSelection(tiles: twoTiles)
+        selection.set(item: "arc:a", on: false)
+        XCTAssertEqual(selection.orderedChosen, ["arc:b", "chrome:Default"])
+    }
+
+    func testImportButtonTitle() {
+        XCTAssertEqual(ImportFlow.importButtonTitle(count: 1), "Import 1 Profile")
+        XCTAssertEqual(ImportFlow.importButtonTitle(count: 5), "Import 5 Profiles")
+        XCTAssertEqual(ImportFlow.importButtonTitle(count: 0), "Import")
+    }
 }

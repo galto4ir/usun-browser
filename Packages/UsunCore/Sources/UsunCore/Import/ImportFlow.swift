@@ -48,4 +48,47 @@ public enum ImportFlow {
             return ImportTile(source: source, itemIDs: own.map(\.id), detail: "\(own.count) \(noun)")
         }
     }
+
+    /// "Import 1 Profile", "Import 5 Profiles"; "Import" when nothing is chosen.
+    public static func importButtonTitle(count: Int) -> String {
+        switch count {
+        case 0: return "Import"
+        case 1: return "Import 1 Profile"
+        default: return "Import \(count) Profiles"
+        }
+    }
+}
+
+/// Which items are chosen. A tile is chosen while any of its items is.
+public struct ImportSelection: Equatable, Sendable {
+    public let tiles: [ImportTile]
+    public private(set) var chosen: Set<String>
+
+    /// Everything starts chosen.
+    public init(tiles: [ImportTile]) {
+        self.tiles = tiles
+        chosen = Set(tiles.flatMap(\.itemIDs))
+    }
+
+    public var count: Int { chosen.count }
+
+    /// The chosen ids in the order the items were found.
+    public var orderedChosen: [String] { tiles.flatMap(\.itemIDs).filter(chosen.contains) }
+
+    public func isChosen(tile: ImportTile) -> Bool { tile.itemIDs.contains(where: chosen.contains) }
+
+    public func isChosen(item id: String) -> Bool { chosen.contains(id) }
+
+    /// A chosen tile turns all its items off; an unchosen one turns them all on.
+    public mutating func toggle(tile: ImportTile) {
+        if isChosen(tile: tile) {
+            chosen.subtract(tile.itemIDs)
+        } else {
+            chosen.formUnion(tile.itemIDs)
+        }
+    }
+
+    public mutating func set(item id: String, on: Bool) {
+        if on { chosen.insert(id) } else { chosen.remove(id) }
+    }
 }
