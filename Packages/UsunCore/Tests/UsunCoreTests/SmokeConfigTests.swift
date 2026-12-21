@@ -126,4 +126,14 @@ final class SmokeConfigTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).hold, 0)
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: full)).hold, 0)
     }
+
+    func testParsesWelcomeScenarios() throws {
+        var env = full
+        env["USUN_SMOKE_SCENARIO"] = "welcome"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .welcome)
+        env["USUN_SMOKE_SCENARIO"] = "welcome-check"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .welcomeCheck)
+        env["USUN_SMOKE_SCENARIO"] = "welcome-fresh"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .welcomeFresh)
+    }
 }
