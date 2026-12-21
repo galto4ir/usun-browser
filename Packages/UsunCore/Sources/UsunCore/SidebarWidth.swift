@@ -3,7 +3,7 @@ import Foundation
 /// The sidebar's width in points, which the user drags (as in Arc): kept between
 /// `minimum` and `maximum`, in whole points, saved as a setting (SettingKey.sidebarWidth).
 public enum SidebarWidth {
-    public static let standard: Double = 240
+    public static let standard: Double = 280
     public static let minimum: Double = 200
     public static let maximum: Double = 480
 
