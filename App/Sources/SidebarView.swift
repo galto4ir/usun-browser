@@ -500,6 +500,8 @@ struct TabIcon: View {
                 ProgressView().controlSize(.small).scaleEffect(0.6)
             } else if model.isCrashed {
                 Image(systemName: "exclamationmark.triangle")
+            } else if InternalPage(url: model.record.url) == .history {
+                Image(systemName: "clock.arrow.circlepath")
             } else if let favicon = model.favicon {
                 Image(nsImage: favicon).resizable().interpolation(.high)
             } else {

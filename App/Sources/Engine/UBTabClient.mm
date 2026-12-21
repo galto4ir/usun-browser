@@ -143,15 +143,16 @@ bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
   return true;
 }
 
-// A blank tab loading takes no keyboard: its start page's search field has it (a click
-// on the page or focusPage still focuses it).
+// A blank tab, or the empty about:blank#history under the History page, takes no keyboard
+// when it loads: the search field Usun draws over it has it (a click or focusPage still
+// focuses it).
 bool UBTabClient::OnSetFocus(CefRefPtr<CefBrowser> browser, FocusSource source) {
   if (source != FOCUS_SOURCE_NAVIGATION) {
     return false;
   }
   CefRefPtr<CefFrame> frame = browser->GetMainFrame();
   const std::string url = frame ? frame->GetURL().ToString() : std::string();
-  return url.empty() || url == "about:blank";
+  return url.empty() || url.rfind("about:blank", 0) == 0;
 }
 
 void UBTabClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {

@@ -128,6 +128,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         setUpSidebarResizing()
         splitContent.startPage = self
+        splitContent.historyProvider = self
         emptyModel.provider = self
         splitContent.onResize = { [weak self] layout in
             guard let self else { return }
@@ -897,7 +898,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case CommandBarCommandID.toggleSidebar:
             state.sidebarVisible.toggle()
         case CommandBarCommandID.copyURL:
-            guard let url = state.selected?.url else { return }
+            guard let shown = state.selected?.url else { return }
+            let url = InternalPage(url: shown)?.url ?? shown
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(url, forType: .string)
         case CommandBarCommandID.archiveTab:
@@ -925,8 +927,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func focusPageSoon() {
         DispatchQueue.main.async { [weak self] in
             guard let self, let selected = self.state.selected else { return }
-            // A blank tab's keyboard goes to its start page's search field, not the empty page.
-            if self.splitContent.focusStartPage(selected.id) { return }
+            // A blank tab's keyboard goes to its start page's search field, not the empty
+            // page; a History tab's to its search.
+            if self.splitContent.focusOverlay(selected.id) { return }
             selected.tab?.focusPage()
         }
     }
@@ -1033,6 +1036,22 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         confirmClearHistory()
     }
 
+    /// The History page over a tab (smoke tests).
+    func historyPage(for tabID: String) -> HistoryPageModel? { splitContent.historyPage(tabID) }
+
+    /// History › Show Full History (⌘Y): this Profile's History tab, opened if needed.
+    @objc func usunShowHistory(_ sender: Any?) {
+        guard !isShowingCard else { return }
+        if let open = state.list.all.first(where: { InternalPage(url: $0.url) == .history }) {
+            state.select(open.id)
+        } else if let url = URL(string: InternalPage.history.url) {
+            state.newTab(url: url)
+        }
+        // Once its pane shows the page: the keyboard to its search.
+        guard let id = state.selectedID else { return }
+        DispatchQueue.main.async { [weak self] in _ = self?.splitContent.focusOverlay(id) }
+    }
+
     func confirmClearHistory() {
         guard let window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
@@ -1044,8 +1063,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         clear.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         let state = self.state
-        alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn { state.clearHistory() }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            state.clearHistory()
+            self?.splitContent.reloadHistoryPages()
         }
     }
 
@@ -1289,6 +1310,37 @@ final class HoverTracker: NSObject {
 }
 
 // MARK: Start page
+
+extension BrowserWindowController: HistoryPageProvider {
+    func historyEntries(before: HistoryEntry?, limit: Int) -> [HistoryEntry] {
+        (try? state.history?.entries(profileID: state.profileRecord.id, before: before, limit: limit)) ?? []
+    }
+
+    func historySearch(_ query: String, limit: Int) -> [HistoryEntry] {
+        (try? state.history?.search(profileID: state.profileRecord.id, query: query, limit: limit)) ?? []
+    }
+
+    func historyIcon(forURL url: String) -> NSImage? {
+        state.savedIcon(forURL: url)
+    }
+
+    func deleteHistory(ids: [Int64]) {
+        do {
+            try state.history?.delete(profileID: state.profileRecord.id, ids: ids)
+        } catch {
+            NSLog("Usun: could not delete history: %@", "\(error)")
+        }
+    }
+
+    func clearHistory(since date: Date?) {
+        guard let date else { return confirmClearHistory() }
+        do {
+            try state.history?.delete(profileID: state.profileRecord.id, since: date)
+        } catch {
+            NSLog("Usun: could not clear history: %@", "\(error)")
+        }
+    }
+}
 
 extension BrowserWindowController: StartPageProvider {
     func startPageSites() -> [StartPageSite] { state.startPageSites() }

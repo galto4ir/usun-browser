@@ -144,6 +144,7 @@ public struct CommandBarRanker: Sendable {
 
     /// A URL as people read it: without "https://", "http://", "www." and a final "/".
     public static func displayURL(_ url: String) -> String {
+        if let page = InternalPage(url: url) { return page.url }
         var text = url
         for prefix in ["https://", "http://"] where text.lowercased().hasPrefix(prefix) {
             text = String(text.dropFirst(prefix.count))

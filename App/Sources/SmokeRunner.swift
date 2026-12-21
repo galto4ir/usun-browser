@@ -49,6 +49,8 @@ final class SmokeRunner {
     private var startedMemoryBench = false
     private var pipSink: AnyCancellable?
     private var startedTaskManager = false
+    private var startedHistory = false
+    private var checkedHistory = false
     private var endedFrozenTab = false  // ended as expected: tab-two.html loading passes
     private var frameMonitor: FrameMonitor?
     private var startedProfileMenu = false
@@ -138,6 +140,13 @@ final class SmokeRunner {
                 startTaskManager()
             } else if endedFrozenTab, title == config.expectedTitle, selected.url.hasSuffix("/" + Self.secondPageName) {
                 MainActor.assumeIsolated { TaskManagerWindowController.shared.window?.close() }
+                finish(ok: true)
+            }
+        case .history:
+            if !startedHistory, title == Self.firstPageTitle, selected.url.hasSuffix("/smoke.html") {
+                startedHistory = true
+                startHistory()
+            } else if checkedHistory, title == config.expectedTitle, selected.url.hasSuffix("/" + Self.secondPageName) {
                 finish(ok: true)
             }
         case .sleep:
@@ -560,6 +569,70 @@ final class SmokeRunner {
                         self.checkPageCrash()
                     }
                 }
+            }
+        }
+    }
+
+    /// history: see SmokeConfig.Scenario.history.
+    private func startHistory() {
+        guard let controller = window?.windowController as? BrowserWindowController,
+              let history = state.history else { return fail("no window or history") }
+        let profileID = state.profileRecord.id
+        guard let two = state.newTab(url: secondPageURL, select: false) else { return fail("no tab-two tab") }
+        waitFor("tab-two.html to load", { two.tab?.title == self.config.expectedTitle }, timeout: 20) {
+            controller.usunShowHistory(nil)
+            guard let historyTab = self.state.selected, InternalPage(url: historyTab.record.url) == .history,
+                  historyTab.displayTitle == "History" else {
+                return self.fail("⌘Y did not open a History tab: \(self.state.selected?.record.url ?? "none")")
+            }
+            let tabCount = self.state.list.all.count
+            controller.usunShowHistory(nil)
+            guard self.state.list.all.count == tabCount, self.state.selectedID == historyTab.id else {
+                return self.fail("a second ⌘Y opened another History tab")
+            }
+            self.waitFor("the History page to list both pages", {
+                let urls = controller.historyPage(for: historyTab.id)?.days.flatMap(\.entries).map(\.url) ?? []
+                return urls.contains { $0.hasSuffix("/smoke.html") } && urls.contains { $0.hasSuffix("/" + Self.secondPageName) }
+            }, timeout: 10) {
+              // Give the engine's page time to load and (wrongly) take the keyboard.
+              DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                guard let page = controller.historyPage(for: historyTab.id) else { return self.fail("no History page") }
+                // Its empty engine page took no keyboard: the search field has it.
+                guard let responder = self.window?.firstResponder as? NSView,
+                      String(describing: type(of: responder)).contains("HistoryPageView")
+                        || responder.isDescendant(of: self.window?.contentView ?? responder)
+                        && !String(describing: type(of: responder)).contains("RenderWidgetHostView") else {
+                    return self.fail("the History page lost the keyboard to \(String(describing: self.window?.firstResponder))")
+                }
+                guard (try? history.entry(profileID: profileID, url: InternalPage.history.url)) == nil else {
+                    return self.fail("chrome://history went into the history")
+                }
+                page.query = "two"
+                let found = page.days.flatMap(\.entries)
+                guard found.count == 1, let entry = found.first, entry.url.hasSuffix("/" + Self.secondPageName) else {
+                    return self.fail("searching found \(found.map(\.url))")
+                }
+                page.delete(entry)
+                guard (try? history.entry(profileID: profileID, url: entry.url)) == nil else {
+                    return self.fail("✕ did not forget tab-two.html")
+                }
+                page.query = ""
+                guard let smoke = page.days.flatMap(\.entries).first(where: { $0.url.hasSuffix("/smoke.html") }) else {
+                    return self.fail("smoke.html left the History page")
+                }
+                page.open(smoke, newTab: false)
+                self.waitFor("the History tab to open smoke.html", {
+                    historyTab.tab?.title == Self.firstPageTitle && controller.historyPage(for: historyTab.id) == nil
+                }, timeout: 20) {
+                    historyTab.tab?.goBack()
+                    self.waitFor("Back to the History page", {
+                        controller.historyPage(for: historyTab.id) != nil
+                    }, timeout: 20) {
+                        self.checkedHistory = true
+                        self.state.select(two.id)
+                    }
+                }
+              }
             }
         }
     }

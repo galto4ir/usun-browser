@@ -85,6 +85,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// smoke.html; it shows in the Task Manager with its memory, End Process ends it
         /// (the tab shows as crashed) and the browser goes on: tab-two.html loads: pass.
         case taskManager = "task-manager"
+        /// History page: smoke.html, then tab-two.html in the background; ⌘Y opens a
+        /// chrome://history tab drawn by Usun with both pages (a second ⌘Y selects it
+        /// again), its search finds tab-two.html, ✕ forgets it, a row opens smoke.html in
+        /// the tab and Back returns to the History page; tab-two.html selected: pass.
+        case history
         /// Automatic picture-in-picture: pip.html plays a video with sound; leaving its
         /// tab sends the video to a resizable picture-in-picture window listed in the
         /// sidebar, coming back brings it back, the row's close button closes and pauses

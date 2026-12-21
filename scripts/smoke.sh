@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|pip
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|pip
 # runs one (devtools also runs devtools-dock).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -296,6 +296,9 @@ if want codecs; then
 fi
 if want task-manager; then
   run_app task-manager smoke.html task-manager "Usun Tab Two" "$WORK/task-manager" tab-two.html
+fi
+if want history; then
+  run_app history smoke.html history "Usun Tab Two" "$WORK/history" tab-two.html
 fi
 if want split-view; then
   run_app split-view-write smoke.html split-view-write "Usun Tab Two" "$WORK/split" tab-two.html

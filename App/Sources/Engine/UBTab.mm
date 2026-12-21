@@ -117,10 +117,22 @@ constexpr char kClosePictureInPictureScript[] =
 
 @synthesize url = _url;
 
+// Usun's own pages (InternalPage in UsunCore) have chrome:// addresses the engine has no
+// page for, and it refuses them without a back/forward entry. They load as an empty
+// about:blank page with the page's name as its fragment, which Usun draws over.
+static NSString* EngineURL(NSString* url) {
+  NSString* lower = url.lowercaseString;
+  if ([lower isEqualToString:@"chrome://history"] || [lower isEqualToString:@"chrome://history/"]) {
+    return @"about:blank#history";
+  }
+  return url;
+}
+
 - (instancetype)initWithURL:(NSString*)url profile:(UBProfileContext*)profile {
   if (!(self = [super init])) {
     return nil;
   }
+  url = EngineURL(url);
   _view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 800, 600)];
   _view.autoresizesSubviews = YES;
   _url = [url copy];
@@ -147,6 +159,7 @@ constexpr char kClosePictureInPictureScript[] =
 }
 
 - (void)loadURL:(NSString*)url {
+  url = EngineURL(url);
   if (_browser) {
     [self clearCrashed];
     _browser->GetMainFrame()->LoadURL(url.UTF8String);

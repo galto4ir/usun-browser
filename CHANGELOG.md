@@ -4,6 +4,17 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+### 2026-12-21 (History)
+
+**Added**
+- History page (⌘Y, History › Show Full History, or type `chrome://history`): this
+  Profile's pages grouped by day (Today, Yesterday, then dates), newest first, loading more
+  as you scroll. It has search, ✕ on hover to forget a page, Clear (Last Hour, Today, All
+  Time…), a right-click menu, and click to open (⌘-click for a new tab). It is a real tab
+  with a clock icon, so Back, Forward and restore work. A second ⌘Y selects the open one.
+- The address bar opens `chrome://` pages (`chrome://version`, `chrome://gpu`, …) instead
+  of searching for them.
+
 ### First-launch welcome and import (2026-12-21)
 
 **Added**

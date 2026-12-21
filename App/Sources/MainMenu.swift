@@ -97,6 +97,8 @@ enum MainMenu {
         view.addItem(developerItem)
 
         let history = submenu(in: main, title: "History")
+        history.addItem(item("Show Full History", #selector(BrowserWindowController.usunShowHistory(_:)), "y"))
+        history.addItem(.separator())
         history.addItem(item("Clear History…", #selector(BrowserWindowController.usunClearHistory(_:)), ""))
 
         let bookmarks = submenu(in: main, title: "Bookmarks")

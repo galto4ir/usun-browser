@@ -91,6 +91,7 @@ with `security find-identity -v -p codesigning`.
 | | Inspect (DevTools, toggles) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>I</kbd> · right-click › Inspect |
 | | DevTools: docked ↔ separate window | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>D</kbd> · View › Developer › Dock to Right / Bottom / Left · DevTools' own ⋮ › Dock side |
 | | View source (new tab) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>U</kbd> |
+| **History** | Show full history (`chrome://history`) | <kbd>⌘</kbd><kbd>Y</kbd> · History › Show Full History |
 | **Split view** | Split right / down | <kbd>⌘</kbd><kbd>D</kbd> / <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> · drag a sidebar tab onto a pane's edge |
 | | Focus previous / next pane | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>←</kbd> / <kbd>→</kbd> · click a pane |
 | | Resize · equalize | Drag a divider · double-click it |
@@ -117,6 +118,16 @@ imported, only counted. The importer reads copies of the other browser's files a
 changes them, and nothing leaves your Mac. macOS asks once per browser for its "Safe Storage"
 Keychain key, which decrypts the cookies. Quit the browser you are importing first. An import
 always creates new Profiles. Firefox and open tabs from Chrome-family browsers come later.
+
+## Built-in pages
+
+Usun runs Chromium in CEF's lightweight mode, which has Chromium's diagnostic pages
+(`chrome://version`, `chrome://gpu`, `chrome://net-internals`, `chrome://chrome-urls`,
+`chrome://crash`) but not Chrome's own screens. `chrome://history` (⌘Y) is Usun's own
+History page: this Profile's pages by day, newest first, with search, ✕ to forget one, and
+Clear for the last hour, today or all time. Click a page to open it there, ⌘-click to open it
+in a new tab. It is a real tab, so Back and Forward work and it comes back after a restart.
+Usun's settings are in the app menu for now.
 
 ## Crashes
 
