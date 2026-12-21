@@ -12,6 +12,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   `SHA256SUMS.txt`, and takes the notes from the version's `## [x.y.z]` section of this file
   plus install steps. It refuses to run off a clean, pushed `main`, for a version already
   tagged, or without the codec build of Chromium. Steps are in the README ("Making a release").
+- `scripts/release.sh [version]` does a whole release in one go: sets the version, turns
+  `## Unreleased` into that version's section, commits, pushes `main`, runs `make publish`
+  and asks whether to publish the draft. Without a version it takes the current one if it
+  was never released, otherwise the next patch version.
 - The README has a Download section.
 - The app now carries its own license (`LICENSE.txt`) and CEF's BSD license
   (`CEF LICENSE.txt`) in its Resources, beside Chromium's credits.
