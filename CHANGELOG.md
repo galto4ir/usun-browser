@@ -4,6 +4,29 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.3.2] - 2026-12-22
+
+Full-page screenshots that show the whole page.
+
+**Fixed**
+- Full Page left empty areas on sites that fade sections in, or load pictures, as you scroll.
+  Usun now scrolls through the page first and waits for them, then takes the picture and goes
+  back to where you were. It takes a few seconds longer.
+
+**Better**
+- The full-page preview has a blue border, and the page behind it is almost hidden, so you see
+  clearly what you are about to copy or save.
+
+**Known limits**
+- Sites that hide sections again after you scroll past them can still have empty areas. Endless
+  feeds are captured as far as they load in about 20 seconds, and extremely long pages are cut
+  off.
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only.
+
+## Development notes for 0.3.2
+
 **Fixed**
 - Full-page screenshots had empty areas on sites that fade parts in, or load pictures, as you
   scroll. Usun now scrolls through the page first, unseen, and waits for images and animations.
