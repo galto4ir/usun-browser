@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,8 @@
 #import "UBProfileContext+Internal.h"
 #import "UBStrings.h"
 #import "UBTab+Internal.h"
+#include "include/views/cef_browser_view.h"
+#include "include/views/cef_window.h"
 #include "include/cef_client.h"
 #include "include/cef_devtools_message_observer.h"
 #include "include/cef_parser.h"
@@ -35,21 +38,105 @@ std::vector<std::pair<CefRefPtr<CefBrowser>, CefRefPtr<UBExtensionWindowClient>>
 /// Requested, not created yet.
 int g_windows_pending = 0;
 
-bool HostIs(const std::string& host, const std::string& domain) {
-  return host == domain || (host.size() > domain.size() &&
-                            host.compare(host.size() - domain.size() - 1, std::string::npos, "." + domain) == 0);
+/// Browsers of windows Chrome opened by itself.
+std::vector<CefRefPtr<CefBrowser>> g_strays;
+void (^g_on_stray_page)(NSString* url, NSString* cachePath);
+
+/// Pages Usun shows in its tabs: websites, and pages of extensions.
+bool IsTabPage(const CefString& url, bool extensions) {
+  const std::string address = url.ToString();
+  return address.starts_with("https://") || address.starts_with("http://") ||
+         (extensions && address.starts_with("chrome-extension://"));
 }
 
-/// The Web Store, signing in to it, and the browser's own pages stay in Chrome's window.
-bool StaysInWindow(const CefString& url) {
-  CefURLParts parts;
-  if (!CefParseURL(url, parts)) return true;
-  const std::string scheme = CefString(&parts.scheme).ToString();
-  if (scheme != "http" && scheme != "https") return true;
-  const std::string host = CefString(&parts.host).ToString();
-  return host == "chromewebstore.google.com" || host == "chrome.google.com" || HostIs(host, "accounts.google.com") ||
-         host == "accounts.youtube.com" || host == "consent.google.com";
+void CloseSoon(CefRefPtr<CefBrowser> browser) {
+  dispatch_async(dispatch_get_main_queue(), ^{ browser->GetHost()->CloseBrowser(true); });
 }
+
+/// Takes Chrome's windows off the screen as soon as they are put there, for as long as there
+/// are any. The browser is reported before its window exists, and Chrome fades it in, so
+/// this looks at every stage of the run loop.
+void KeepStraysHidden() {
+  static CFRunLoopObserverRef observer = nullptr;
+  if (observer) return;
+  observer = CFRunLoopObserverCreateWithHandler(nullptr, kCFRunLoopAllActivities, true, 0, ^(CFRunLoopObserverRef, CFRunLoopActivity) {
+    if (g_strays.empty()) {
+      CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+      CFRelease(observer);
+      observer = nullptr;
+      return;
+    }
+    for (NSWindow* window in NSApp.windows) {
+      if (window.visible && [window.className isEqualToString:@"BrowserNativeWidgetWindow"]) {
+        window.alphaValue = 0;
+        [window orderOut:nil];
+      }
+    }
+  });
+  CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+}
+
+/// Extensions open pages (a welcome page after installing) with chrome.tabs.create. Without a
+/// Chrome window Chromium makes one: it stays invisible, its pages open as Usun tabs, and it
+/// closes. Without this client such a window would also keep the app from quitting.
+class UBStrayWindowClient : public CefClient,
+                            public CefLifeSpanHandler,
+                            public CefDisplayHandler,
+                            public CefRequestHandler {
+ public:
+  UBStrayWindowClient() = default;
+  UBStrayWindowClient(const UBStrayWindowClient&) = delete;
+  UBStrayWindowClient& operator=(const UBStrayWindowClient&) = delete;
+
+  CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+
+  void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
+    g_strays.push_back(browser);
+    KeepStraysHidden();
+    // The empty new tab Chrome puts first, or a page that never came. An extension's page
+    // needs that window to open in, so it stays a moment.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3000 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      for (const auto& open : g_strays) {
+        if (!open->IsSame(browser)) continue;
+        browser->GetHost()->CloseBrowser(true);
+        return;
+      }
+    });
+  }
+
+  void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+    moved_.erase(browser->GetIdentifier());
+    std::erase_if(g_strays, [&](const auto& open) { return open->IsSame(browser); });
+    [UBEngine extensionWindowDidClose];
+  }
+
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request,
+                      bool user_gesture, bool is_redirect) override {
+    return frame->IsMain() && Move(browser, request->GetURL());
+  }
+
+  void OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString& url) override {
+    if (frame->IsMain()) Move(browser, url);
+  }
+
+ private:
+  bool Move(CefRefPtr<CefBrowser> browser, const CefString& url) {
+    if (!IsTabPage(url, true)) return false;
+    if (!moved_.insert(browser->GetIdentifier()).second) return true;
+    NSString* page = ToNSString(url);
+    NSString* path = ToNSString(browser->GetHost()->GetRequestContext()->GetCachePath());
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (g_on_stray_page && !UBEngine.isQuitting) g_on_stray_page(page, path);
+    });
+    CloseSoon(browser);
+    return true;
+  }
+
+  std::set<int> moved_;
+  IMPLEMENT_REFCOUNTING(UBStrayWindowClient);
+};
 
 class UBExtensionWindowClient : public CefClient,
                                 public CefLifeSpanHandler,
@@ -68,13 +155,6 @@ class UBExtensionWindowClient : public CefClient,
     if (!counted_) {
       counted_ = true;
       --g_windows_pending;
-      // Chromium ignores CefWindowInfo.bounds here and takes a size of its own.
-      dispatch_async(dispatch_get_main_queue(), ^{
-        NSWindow* window = ((__bridge NSView*)browser->GetHost()->GetWindowHandle()).window;
-        const NSRect screen = (window.screen ?: NSScreen.mainScreen).visibleFrame;
-        const CGFloat width = MIN(1100, NSWidth(screen) - 80), height = MIN(820, NSHeight(screen) - 80);
-        [window setFrame:NSMakeRect(NSMidX(screen) - width / 2, NSMidY(screen) - height / 2, width, height) display:YES];
-      });
     }
     g_windows.emplace_back(browser, this);
     if (UBEngine.isQuitting) CloseSoon(browser);
@@ -92,14 +172,14 @@ class UBExtensionWindowClient : public CefClient,
                      const CefPopupFeatures& popupFeatures, CefWindowInfo& windowInfo,
                      CefRefPtr<CefClient>& client, CefBrowserSettings& settings,
                      CefRefPtr<CefDictionaryValue>& extra_info, bool* no_javascript_access) override {
-    if (StaysInWindow(target_url)) return false;
+    if (!IsTabPage(target_url, true)) return false;
     if (user_gesture) OpenInUsun(target_url);
     return true;
   }
 
   bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request,
                       bool user_gesture, bool is_redirect) override {
-    if (!frame->IsMain() || StaysInWindow(request->GetURL())) return false;
+    if (!frame->IsMain() || !IsTabPage(request->GetURL(), false)) return false;
     OpenInUsun(request->GetURL());
     // A new Chrome tab made only for this page (an extension's welcome page).
     if (!browser->CanGoBack() && !titles_.contains(browser->GetIdentifier())) CloseSoon(browser);
@@ -116,10 +196,6 @@ class UBExtensionWindowClient : public CefClient,
   }
 
  private:
-  static void CloseSoon(CefRefPtr<CefBrowser> browser) {
-    dispatch_async(dispatch_get_main_queue(), ^{ browser->GetHost()->CloseBrowser(true); });
-  }
-
   void OpenInUsun(const CefString& url) {
     NSString* target = ToNSString(url);
     void (^open)(NSString*) = open_url_;
@@ -132,21 +208,65 @@ class UBExtensionWindowClient : public CefClient,
   IMPLEMENT_REFCOUNTING(UBExtensionWindowClient);
 };
 
+/// The window around it: only a title bar, none of Chrome's tabs or address bar.
+class UBExtensionWindowDelegate : public CefWindowDelegate {
+ public:
+  explicit UBExtensionWindowDelegate(CefRefPtr<CefBrowserView> view) : view_(view) {}
+  UBExtensionWindowDelegate(const UBExtensionWindowDelegate&) = delete;
+  UBExtensionWindowDelegate& operator=(const UBExtensionWindowDelegate&) = delete;
+
+  void OnWindowCreated(CefRefPtr<CefWindow> window) override {
+    window->SetTitle("Extensions");
+    window->AddChildView(view_);
+    window->CenterWindow(CefSize(1000, 760));
+    window->Show();
+    view_->RequestFocus();
+  }
+  void OnWindowDestroyed(CefRefPtr<CefWindow> window) override { view_ = nullptr; }
+  bool CanClose(CefRefPtr<CefWindow> window) override {
+    CefRefPtr<CefBrowser> browser = view_ ? view_->GetBrowser() : nullptr;
+    return !browser || browser->GetHost()->TryCloseBrowser();
+  }
+  CefRect GetInitialBounds(CefRefPtr<CefWindow> window) override { return CefRect(0, 0, 1000, 760); }
+  CefSize GetMinimumSize(CefRefPtr<CefView> view) override { return CefSize(480, 360); }
+  cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+
+ private:
+  CefRefPtr<CefBrowserView> view_;
+  IMPLEMENT_REFCOUNTING(UBExtensionWindowDelegate);
+};
+
+class UBExtensionViewDelegate : public CefBrowserViewDelegate {
+ public:
+  UBExtensionViewDelegate() = default;
+  UBExtensionViewDelegate(const UBExtensionViewDelegate&) = delete;
+  UBExtensionViewDelegate& operator=(const UBExtensionViewDelegate&) = delete;
+  ChromeToolbarType GetChromeToolbarType(CefRefPtr<CefBrowserView> view) override { return CEF_CTT_NONE; }
+  cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_CHROME; }
+
+ private:
+  IMPLEMENT_REFCOUNTING(UBExtensionViewDelegate);
+};
+
 }  // namespace
+
+CefRefPtr<CefClient> UBNewStrayWindowClient() { return new UBStrayWindowClient(); }
 
 @implementation UBExtensionWindow
 
 + (void)showURL:(NSString*)url profile:(UBProfileContext*)profile openURL:(void (^)(NSString* url))openURL {
   if (UBEngine.isQuitting) return;
-  CefWindowInfo info;
-  info.runtime_style = CEF_RUNTIME_STYLE_CHROME;
   CefBrowserSettings settings;
   ++g_windows_pending;
-  if (!CefBrowserHost::CreateBrowser(info, new UBExtensionWindowClient(openURL), url.UTF8String, settings, nullptr,
-                                     [profile requestContext])) {
+  CefRefPtr<CefBrowserView> view =
+      CefBrowserView::CreateBrowserView(new UBExtensionWindowClient(openURL), url.UTF8String, settings, nullptr,
+                                        [profile requestContext], new UBExtensionViewDelegate());
+  if (!view) {
     --g_windows_pending;
     NSLog(@"Usun: could not open the extensions window");
+    return;
   }
+  CefWindow::CreateTopLevelWindow(new UBExtensionWindowDelegate(view));
 }
 
 + (NSArray<NSString*>*)openTitles {
@@ -160,14 +280,32 @@ class UBExtensionWindowClient : public CefClient,
 + (void)closeAll {
   const auto open = g_windows;  // closing changes the list
   for (const auto& entry : open) entry.first->GetHost()->CloseBrowser(true);
+  const auto strays = g_strays;
+  for (const auto& browser : strays) browser->GetHost()->CloseBrowser(true);
 }
 
 + (BOOL)isAnyOpen {
-  return g_windows_pending > 0 || !g_windows.empty();
+  return g_windows_pending > 0 || !g_windows.empty() || !g_strays.empty();
 }
 
 + (void)releaseEngineObjects {
   g_windows.clear();
+  g_strays.clear();
+}
+
++ (void)smokeOpenStray:(NSString*)url profile:(UBProfileContext*)profile {
+  CefWindowInfo info;
+  info.runtime_style = CEF_RUNTIME_STYLE_CHROME;
+  CefBrowserHost::CreateBrowser(info, new UBStrayWindowClient(), url.UTF8String, CefBrowserSettings(), nullptr,
+                                [profile requestContext]);
+}
+
++ (void (^)(NSString*, NSString*))onStrayPage {
+  return g_on_stray_page;
+}
+
++ (void)setOnStrayPage:(void (^)(NSString*, NSString*))onStrayPage {
+  g_on_stray_page = [onStrayPage copy];
 }
 
 @end

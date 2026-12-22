@@ -81,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         SiteNotifications.shared.open = { [weak self] in self?.openNotifyingTab($0, profileID: $1, origin: $2) }
         SiteNotifications.shared.start()
         ExtensionController.shared.openURL = { [weak self] in self?.openTab($0, profileID: $1) }
+        UBExtensionWindow.onStrayPage = { url, cachePath in
+            ExtensionController.shared.openURL(url, URL(fileURLWithPath: cachePath).lastPathComponent)
+        }
         startWatchingMemoryPressure()
         MainActor.assumeIsolated {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
@@ -221,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Usun Browser › Extensions: the Web Store, or chrome://extensions, for the shown profile.
     @objc func usunShowExtensionStore(_ sender: Any?) {
         guard let state = keyController?.session.current else { return }
-        ExtensionController.shared.showStore(state.profile, profileID: state.profileRecord.id)
+        ExtensionController.shared.showStore(profileID: state.profileRecord.id)
     }
 
     @objc func usunManageExtensions(_ sender: Any?) {

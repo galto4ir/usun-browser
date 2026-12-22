@@ -10,13 +10,18 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) NSData* extensionSettings;
 @end
 
-/// Chrome's own window for the parts of extensions that only work there: the Web Store
-/// (its "Add to Chrome", with Chrome's question) and chrome://extensions. Any other website
-/// it would open goes to `openURL` instead.
+/// chrome://extensions, which stays blank in a tab: a plain window without Chrome's tabs and
+/// address bar. Any website it would open goes to `openURL` instead. (The Web Store works in
+/// a tab.)
 @interface UBExtensionWindow : NSObject
 + (void)showURL:(NSString*)url
         profile:(UBProfileContext*)profile
         openURL:(void (^)(NSString* url))openURL;
+/// A page of a window Chrome opened by itself (an extension's welcome page), to show in a
+/// tab of the profile stored at `cachePath`.
+@property(class, nonatomic, copy, nullable) void (^onStrayPage)(NSString* url, NSString* cachePath);
+/// Smoke tests: opens a window as Chrome does after an install.
++ (void)smokeOpenStray:(NSString*)url profile:(UBProfileContext*)profile;
 /// How many of its pages are open (smoke tests), and their titles.
 @property(class, nonatomic, readonly) NSArray<NSString*>* openTitles;
 /// Closes them all (quitting); whether one is open or opening; drops what is left before

@@ -13,6 +13,9 @@
 #include "include/cef_version.h"
 #include "include/wrapper/cef_library_loader.h"
 
+/// In UBExtensions.mm.
+CefRefPtr<CefClient> UBNewStrayWindowClient();
+
 namespace {
 
 std::unique_ptr<CefScopedLibraryLoader> g_library_loader;
@@ -81,6 +84,9 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     }
     command_line->AppendSwitchWithValue("disable-features", features);
   }
+
+  /// For windows Chrome opens by itself.
+  CefRefPtr<CefClient> GetDefaultClient() override { return UBNewStrayWindowClient(); }
 
   void OnContextInitialized() override {
     if (on_ready_) {

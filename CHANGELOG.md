@@ -10,7 +10,8 @@ Chrome extensions, a password manager, website notifications and a faster sideba
 
 **New**
 - **Chrome extensions:** click the puzzle piece in the address box, open the Chrome Web Store
-  and choose Add to Chrome. Each Profile has its own. Popups open from the puzzle piece.
+  (a normal tab) and choose Add to Chrome. Each Profile has its own. Popups open from the
+  puzzle piece.
 - **Password manager:** fills saved logins when you pick one, offers to save new ones, and
   imports them from Arc, Chrome, Brave and Edge. Encrypted on your Mac, with the key in your
   Keychain. Settings › Passwords.
@@ -42,9 +43,11 @@ Chrome extensions, a password manager, website notifications and a faster sideba
 ## Development notes for 0.2.0
 
 **Added**
-- Chrome extensions, per Profile. "Add to Chrome" works in the real Chrome Web Store, which
-  opens in a window of its own (Usun Browser › Chrome Web Store); Manage Extensions there turns
-  them off, removes and updates them. Links to other sites open as Usun tabs.
+- Chrome extensions, per Profile. The real Chrome Web Store opens as a tab and its "Add to
+  Chrome" works there. Manage Extensions turns them off, removes and updates them: a plain
+  window without Chrome's tabs and address bar, as chrome://extensions stays blank in a tab.
+- Chrome makes a browser window of its own after an install, for the extension's welcome
+  page. It never shows: its page opens as a Usun tab.
 - The puzzle piece in the address pill lists the Profile's extensions and opens their popups.
   Chromium doesn't tell extensions which Usun tab is shown, so Usun does, in their pages and,
   once a popup has been opened, in their service worker.
@@ -89,7 +92,7 @@ Chrome extensions, a password manager, website notifications and a faster sideba
 
 **Tests**
 - 473 unit tests. New smoke run `extensions` (listed, popup and worker find the shown tab,
-  options page, Chrome's window). New smoke run `permissions` (ask, notify, click, stay awake, block, camera,
+  options page, manage window, Chrome's own window kept away). New smoke run `permissions` (ask, notify, click, stay awake, block, camera,
   delete site data). New smoke run `passwords` (save, fill, refused on another site, update);
   `import` checks decrypted passwords.
 - `SidebarStressTests`: some 9,600 random moves, folder and split changes checked against a

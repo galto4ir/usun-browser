@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import UsunCore
 
-/// Chrome extensions: what a profile has installed, their popups, and Chrome's own window
-/// for the Web Store and chrome://extensions. Main thread.
+/// Chrome extensions: what a profile has installed, their popups, the Web Store and
+/// chrome://extensions. Main thread.
 final class ExtensionController: ObservableObject {
     static let shared = ExtensionController()
 
@@ -17,8 +17,9 @@ final class ExtensionController: ObservableObject {
                                     language: Locale.current.language.languageCode?.identifier ?? "en")
     }
 
-    func showStore(_ context: UBProfileContext, profileID: String) {
-        show(InstalledExtension.storeURL, context, profileID: profileID)
+    /// The Web Store, as a tab: its "Add to Chrome" works there, Chrome's question included.
+    func showStore(profileID: String) {
+        openURL(InstalledExtension.storeURL, profileID)
     }
 
     /// chrome://extensions: turn on and off, remove, update, site access, load a folder.
@@ -213,7 +214,7 @@ struct ExtensionList: View {
                 .frame(height: min(CGFloat(items.count) * 36 + 8, 330))
             }
             Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-            Row(action: { close(); controller.showStore(context, profileID: profileID) }) {
+            Row(action: { close(); controller.showStore(profileID: profileID) }) {
                 Image(systemName: "bag").frame(width: 20).foregroundStyle(Theme.muted)
                 Text("Chrome Web Store")
                 Spacer(minLength: 0)
@@ -286,7 +287,7 @@ private struct ExtensionSettings: View {
                 }
                 SettingsRow(title: "Chrome Web Store", detail: "Choose Add to Chrome there: the extension is added to this Profile.") {
                     PillButton(title: "Open Store", prominent: true) {
-                        act { ExtensionController.shared.showStore($0, profileID: profileID) }
+                        act { _ in ExtensionController.shared.showStore(profileID: profileID) }
                     }
                 }
                 SettingsRow(title: "Manage", detail: "Turn off, remove or update extensions, and choose which sites they may read.", divider: false) {
