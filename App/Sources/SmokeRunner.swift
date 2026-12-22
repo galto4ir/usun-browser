@@ -132,6 +132,8 @@ final class SmokeRunner {
         case .devtoolsClose:
             guard let tab = selected.tab else { return }
             checkDevToolsCloseStep(tab, title: title)
+        case .extensions:
+            checkExtensionsStep(selected, title: title)
         case .permissions:
             checkPermissionsStep(selected, title: title)
         case .passwords:
@@ -471,6 +473,53 @@ final class SmokeRunner {
             return
         }
         NSLog("Usun smoke: devtools-close step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// extensions: see SmokeConfig.Scenario.extensions.
+    private func checkExtensionsStep(_ selected: TabViewModel, title: String) {
+        let extensions = ExtensionController.shared
+        switch dockStep {
+        case 0:
+            guard title == config.expectedTitle else { return }
+            // Newer than the shown tab, and never shown: not the active one.
+            state.newTab(url: secondPageURL, select: false)
+            stepStarted = Date()
+        case 1:
+            guard Date().timeIntervalSince(stepStarted) > 1.5 else { return }
+            let found = extensions.installed(in: state.profile)
+            guard found.map(\.name) == ["Usun Smoke Extension"], let item = found.first, item.isEnabled else {
+                return fail("installed: \(found.map(\.name))")
+            }
+            extensions.open(item, over: selected, context: state.profile)
+            guard extensions.popup != nil else { return fail("no popup opened") }
+        case 2:
+            guard let popup = extensions.popup else { return fail("the popup closed early") }
+            let answer = popup.popup.title
+            if answer.hasPrefix("FAILED") { return fail(answer) }
+            guard answer.contains(" | ") else { return }
+            let expected = "1 \(config.expectedTitle) | \(config.expectedTitle) | \(config.expectedTitle)/1 | 2 0 true"
+            guard answer == expected else { return fail("the popup saw: \(answer)") }
+            guard popup.frame.size == NSSize(width: 280, height: 210) else {
+                if Date().timeIntervalSince(stepStarted) > 6 { fail("the popup's size is \(popup.frame.size)") }
+                return
+            }
+        case 3:  // openOptionsPage: a new Usun tab
+            guard title == "Options", InstalledExtension.id(of: selected.url) != nil else { return }
+            guard extensions.popup == nil else { return fail("the popup stayed open") }
+            extensions.showManager(state.profile, profileID: state.profileRecord.id)
+        case 4:
+            guard UBExtensionWindow.openTitles == ["Extensions"] else { return }
+            guard let first = state.list.today.first(where: { $0.url == config.url.absoluteString }) else { return fail("the first tab is gone") }
+            state.select(first.id)
+        case 5:
+            guard title == config.expectedTitle else { return }
+            finish(ok: true)
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: extensions step \(dockStep) done")
         dockStep += 1
     }
 
@@ -2116,7 +2165,10 @@ final class SmokeRunner {
             let problem = side.isDocked ? dockedProblem(tab, side: side) : undockedProblem(tab)
             NSLog("Usun smoke: DevTools (\(side), step \(dockStep)): \(problem ?? "fine")")
         }
-        let strays = NSApp.windows.filter { $0.isVisible && $0 !== window && $0 !== devToolsWindow }
+        let strays = NSApp.windows.filter {
+            $0.isVisible && $0 !== window && $0 !== devToolsWindow
+                && !(config.scenario == .extensions && $0.title.hasPrefix("Extensions"))  // Chrome's window
+        }
         if !strays.isEmpty {
             NSLog("Usun smoke: \(strays.count) unexpected window(s) open: \(strays.map { $0.frame })")
         }

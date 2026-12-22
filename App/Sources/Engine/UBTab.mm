@@ -207,8 +207,10 @@ static NSString* EngineURL(NSString* url) {
   CefWindowInfo window_info;
   window_info.SetAsChild((__bridge void*)_view, CefRect(0, 0, 800, 600));
   CefBrowserSettings browser_settings;
+  CefRefPtr<CefDictionaryValue> extra_info = CefDictionaryValue::Create();
+  extra_info->SetBool(UB_TAB_EXTRA_INFO_KEY, true);
   bool created = CefBrowserHost::CreateBrowser(window_info, _client, url.UTF8String,
-                                               browser_settings, nullptr,
+                                               browser_settings, extra_info,
                                                [profile requestContext]);
   if (created) {
     [UBEngine tabDidOpen:self];
@@ -675,6 +677,32 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
     if (!tab) return;
     tab->_blockedStatePending = NO;
     if (!tab.isClosed) [tab stateChanged];
+  });
+}
+
+- (CefRefPtr<CefBrowser>)engineBrowser {
+  return _closing ? nullptr : _browser;
+}
+
+- (void)mainFrameLoaded {
+}
+
+- (void)contentResized:(NSSize)size {
+}
+
+- (void)extensionPageOpensURL:(NSString*)url {
+  NSURLComponents* own = _browser ? [NSURLComponents componentsWithString:ToNSString(_browser->GetMainFrame()->GetURL())] : nil;
+  NSURLComponents* target = [NSURLComponents componentsWithString:url];
+  if (![own.scheme isEqualToString:@"chrome-extension"] || !target) {
+    return;
+  }
+  const BOOL isWeb = [target.scheme isEqualToString:@"https"] || [target.scheme isEqualToString:@"http"];
+  if (!isWeb && !([target.scheme isEqualToString:own.scheme] && [target.host isEqualToString:own.host])) {
+    return;
+  }
+  // Not from inside CEF's callback: the new tab creates another browser.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self popupRequestedWithURL:url background:NO];
   });
 }
 

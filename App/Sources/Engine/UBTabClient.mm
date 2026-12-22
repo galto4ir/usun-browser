@@ -188,6 +188,10 @@ bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
     [tab_ framePlaysMedia];
     return true;
   }
+  if (message->GetName() == UB_EXTENSION_OPEN_MESSAGE) {
+    [tab_ extensionPageOpensURL:ToNSString(message->GetArgumentList()->GetString(0))];
+    return true;
+  }
   if (message->GetName() == UB_NOTIFICATION_MESSAGE) {
     CefRefPtr<CefListValue> list = message->GetArgumentList();
     if (list->GetSize() == 7) {
@@ -326,8 +330,18 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   [tab_ stateChanged];
 }
 
+bool UBTabClient::OnAutoResize(CefRefPtr<CefBrowser> browser, const CefSize& new_size) {
+  if (IsOwnBrowser(browser)) {
+    [tab_ contentResized:NSMakeSize(new_size.width, new_size.height)];
+  }
+  return true;
+}
+
 void UBTabClient::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                             int httpStatusCode) {
+  if (IsOwnBrowser(browser) && frame->IsMain()) {
+    [tab_ mainFrameLoaded];
+  }
   if (!IsOwnBrowser(browser) || !frame->IsMain()) {
     return;
   }

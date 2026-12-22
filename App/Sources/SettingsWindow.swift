@@ -81,7 +81,7 @@ private final class SettingsPanel: NSWindow {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, privacy, passwords, performance, profiles, advanced
+    case general, privacy, passwords, extensions, performance, profiles, advanced
 
     var id: String { rawValue }
 
@@ -90,6 +90,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "General"
         case .privacy: "Privacy"
         case .passwords: "Passwords"
+        case .extensions: "Extensions"
         case .performance: "Performance"
         case .profiles: "Profiles"
         case .advanced: "Advanced"
@@ -101,6 +102,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .privacy: "hand.raised"
         case .passwords: "key"
+        case .extensions: "puzzlepiece.extension"
         case .performance: "bolt"
         case .profiles: "person.2"
         case .advanced: "wrench.and.screwdriver"
@@ -182,6 +184,7 @@ struct SettingsView: View {
         case .general: GeneralPage(actions: model.actions)
         case .privacy: PrivacyPage(actions: model.actions, manager: model.profiles)
         case .passwords: PasswordsPage(manager: model.profiles)
+        case .extensions: ExtensionsPage(manager: model.profiles)
         case .performance: PerformancePage(actions: model.actions)
         case .profiles: ProfilesPage(manager: model.profiles, actions: model.actions)
         case .advanced: AdvancedPage(actions: model.actions)

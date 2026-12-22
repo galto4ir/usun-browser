@@ -3,5 +3,6 @@
 #import "UBCookie.h"
 #import "UBDownloads.h"
 #import "UBEngine.h"
+#import "UBExtensions.h"
 #import "UBProfileContext.h"
 #import "UBTab.h"

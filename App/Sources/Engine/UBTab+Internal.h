@@ -26,6 +26,16 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readwrite) NSInteger mainFrameStatus;
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser;
+/// nullptr before it exists and once it closes.
+- (CefRefPtr<CefBrowser>)engineBrowser;
+/// Chromium's extension tab id of this tab, once an extension popup has found it (else 0).
+@property(nonatomic) int extensionTabID;
+/// The main frame finished loading a page; the content asks for a size
+/// (CefBrowserHost::SetAutoResizeEnabled). For UBExtensionPopup.
+- (void)mainFrameLoaded;
+- (void)contentResized:(NSSize)size;
+/// An extension's page in this tab opens `url`: a web page, or one of its own.
+- (void)extensionPageOpensURL:(NSString*)url;
 - (void)browserClosed;
 /// Called by UBEngine just before CefShutdown for a tab whose browser never reported
 /// closing: drops the CEF objects so nothing is released after libcef is torn down.

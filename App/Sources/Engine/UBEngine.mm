@@ -1,3 +1,4 @@
+#import "UBExtensions.h"
 #import "UBEngine+Internal.h"
 #import "UBDownloads+Internal.h"
 #import "UBDevToolsClient.h"
@@ -37,7 +38,7 @@ constexpr char kDisabledFeatures[] =
     "OptimizationHints,InterestFeedContentSuggestions,FedCm";
 
 bool AllBrowsersClosed() {
-  return g_open_tabs.count == 0 && g_open_devtools.empty();
+  return g_open_tabs.count == 0 && g_open_devtools.empty() && !UBExtensionWindow.isAnyOpen;
 }
 
 void QuitMessageLoopOnce() {
@@ -174,6 +175,7 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
   for (UBTab* tab in [g_open_tabs allObjects]) {
     [tab close];
   }
+  [UBExtensionWindow closeAll];
   // A browser that never reports OnBeforeClose must not keep the app running.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kQuitWatchdogSeconds * NSEC_PER_SEC),
                  dispatch_get_main_queue(), ^{
@@ -207,6 +209,7 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
     client->ReleaseEngineObjects();
   }
   g_open_devtools.clear();
+  [UBExtensionWindow releaseEngineObjects];
   [UBDownloads.shared releaseEngineObjects];
   CefShutdown();
   g_open_tabs = nil;
@@ -222,6 +225,12 @@ class UBApp : public CefApp, public CefBrowserProcessHandler {
 
 + (void)tabDidClose:(UBTab*)tab {
   [g_open_tabs removeObject:tab];
+  if (g_quitting && AllBrowsersClosed()) {
+    QuitMessageLoopOnce();
+  }
+}
+
++ (void)extensionWindowDidClose {
   if (g_quitting && AllBrowsersClosed()) {
     QuitMessageLoopOnce();
   }

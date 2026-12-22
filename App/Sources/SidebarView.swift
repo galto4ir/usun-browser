@@ -333,6 +333,9 @@ struct AddressPill: View {
                 SiteInfoButton(model: page, context: context).id(page.id)
             }
             address
+            if let page, LoginOrigin.of(url) != nil {
+                ExtensionsButton(model: page, context: context).id(page.id)
+            }
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(palette.addressFill(hovering: hovering).color))
         .onHover { hovering = $0 }

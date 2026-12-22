@@ -13,6 +13,8 @@ enum MainMenu {
         app.addItem(.separator())
         // Search engine, passwords, ad blocking, sleeping tabs, picture in picture, DevTools…
         app.addItem(item("Settings…", #selector(AppDelegate.usunShowSettings(_:)), ","))
+        app.addItem(item("Chrome Web Store", #selector(AppDelegate.usunShowExtensionStore(_:)), ""))
+        app.addItem(item("Manage Extensions", #selector(AppDelegate.usunManageExtensions(_:)), ""))
         app.addItem(.separator())
         app.addItem(item("Hide Usun Browser", #selector(NSApplication.hide(_:)), "h"))
         app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
