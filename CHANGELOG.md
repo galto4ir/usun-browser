@@ -4,6 +4,29 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.3.1] - 2026-12-22
+
+Better screenshots.
+
+**Better**
+- **Two buttons for screenshots:** click the sliders button at the end of the address box (it was
+  a puzzle piece), then Capture Area or Full Page. Your extensions are in the same menu.
+- **Copy and Save buttons:** the area you draw stays on screen, so you can draw it again, copy it
+  (⌘C) or save it to Downloads. A full page shows a preview first. Nothing is copied or saved
+  until you choose.
+
+**Fixed**
+- Full Page gave no picture on sites that change their address while you scroll.
+
+**Known limits**
+- Full-page screenshots: pictures a site loads only while you scroll can be blank, and extremely
+  long pages are cut off.
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only.
+
+## Development notes for 0.3.1
+
 **Changed**
 - Screenshots work as in Arc. The button at the end of the address box has Capture Area and Full
   Page above the extensions (it was a puzzle piece). A drawn area stays, to draw again or to
