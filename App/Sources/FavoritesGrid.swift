@@ -26,8 +26,11 @@ struct FavoritesGrid: View {
         var onRemove: (String) -> Void
         /// Unloads the favorite (its browser closes; it stays in Favorites).
         var onClose: (String) -> Void
+        var onDragStart: (String) -> Void
         /// Drops before the tile with this id, or (nil) at the end of the grid.
         var dropDelegate: (String?) -> TabDropDelegate
+        /// Where the drag over the sidebar would drop, for the line or the outline.
+        var dropTarget: SidebarDropTarget?
     }
 
     /// Empty slots that fill the last row, as in Arc (none when it is full). With no
@@ -64,7 +67,15 @@ struct FavoritesGrid: View {
                         // Middle-click unloads it too (WindowState.closeTab keeps favorites).
                         .closesOnMiddleClick { actions.onClose(record.id) }
                         // Dragged out of the grid onto Pinned or Today, it leaves Favorites.
-                        .onDrag { NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString) }
+                        .onDrag {
+                            actions.onDragStart(record.id)
+                            return NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString)
+                        }
+                        .overlay(alignment: .leading) {
+                            if actions.dropTarget == .beforeFavorite(record.id) {
+                                Capsule().fill(Theme.astralBlue).frame(width: 2).offset(x: -4).allowsHitTesting(false)
+                            }
+                        }
                         .onDrop(of: [.text], delegate: actions.dropDelegate(record.id))
                 } else {
                     tile
@@ -73,6 +84,12 @@ struct FavoritesGrid: View {
             ForEach(0..<emptySlots, id: \.self) { _ in
                 AddFavoriteTile(help: addHelp, onAdd: onAdd)
                     .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))
+            }
+        }
+        .overlay {
+            if actions?.dropTarget == .endOfFavorites {
+                RoundedRectangle(cornerRadius: Theme.rowRadius).strokeBorder(Theme.astralBlue, lineWidth: 1.5)
+                    .allowsHitTesting(false)
             }
         }
         .modifier(GridDrop(delegate: actions?.dropDelegate(nil)))

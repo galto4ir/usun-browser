@@ -13,8 +13,12 @@
     link.click();
     link.remove();
   }
-  download();
-  document.title = "Usun Download Started";
+  // Not at once: a download started in a new page's first moments is sometimes dropped,
+  // before the page is connected to the app.
+  setTimeout(() => {
+    download();
+    document.title = "Usun Download Started";
+  }, 300);
 </script>
 </body>
 </html>

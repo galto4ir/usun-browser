@@ -512,6 +512,7 @@ private struct DataChips: View {
             chip("Bookmarks", $model.options.bookmarks)
             chip("History", $model.options.history)
             chip("Logins", $model.options.cookies)
+            chip("Passwords", $model.options.passwords)
         }
     }
 
@@ -620,9 +621,9 @@ private struct ImportingStep: View {
                 }
             }
             .frame(maxHeight: 360).padding(.top, 18)
-            if model.options.cookies {
+            if model.options.cookies || model.options.passwords {
                 (Text("🔑 macOS asks once per browser for its “Safe Storage” key. Click ")
-                    + Text("Always Allow").bold() + Text(" to bring your logins."))
+                    + Text("Always Allow").bold() + Text(" to bring your logins and passwords."))
                     .font(Theme.ui(14.5)).foregroundColor(Theme.muted)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 9).fill(Theme.astralBlue.opacity(0.07)))
@@ -705,9 +706,8 @@ private struct DoneStep: View {
             VStack(spacing: 4) {
                 if !totals.line.isEmpty { Text(totals.line).foregroundColor(Theme.foreground.opacity(0.85)) }
                 if summary.stopped { Text("Stopped: the rest was not imported.") }
-                if totals.savedPasswords > 0 {
-                    Text("\(totals.savedPasswords) saved password\(totals.savedPasswords == 1 ? " was" : "s were") "
-                        + "found and not imported (use your password manager's own import).")
+                if totals.savedPasswords > 0, !model.options.passwords {
+                    Text("Saved passwords were left out. Settings › Passwords can still import them.")
                 }
                 if model.options.cookies && totals.profiles > 0 {
                     Text("Some sites (Google, banks) may ask you to sign in again.")

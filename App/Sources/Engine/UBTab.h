@@ -21,6 +21,37 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
   UBDevToolsDockUndocked,
 };
 
+/// What a page's login form did (the password manager). `password` is a secret: never log it.
+typedef NS_ENUM(NSInteger, UBLoginEventKind) {
+  /// An empty username or password field got the keyboard; `fieldRect` is where it is.
+  UBLoginEventFieldFocused,
+  /// That field lost it, was typed in, or moved.
+  UBLoginEventFieldLeft,
+  /// A form with only a username was sent (the first step of two).
+  UBLoginEventUsernameSubmitted,
+  /// A form with a password was sent.
+  UBLoginEventSubmitted,
+  /// The sent form's password field went away without a new page: the login worked.
+  UBLoginEventFormGone,
+  /// The main page has settled; `showsPassword` says whether it asks for a password.
+  UBLoginEventPageSettled,
+};
+
+@interface UBLoginEvent : NSObject
+@property(nonatomic, readonly) UBLoginEventKind kind;
+/// The address of the frame it happened in (from the engine, not from the page).
+@property(nonatomic, readonly, copy) NSString* url;
+/// The frame, for fillLoginWithUsername:….
+@property(nonatomic, readonly, copy) NSString* frameID;
+@property(nonatomic, readonly) BOOL isMainFrame;
+@property(nonatomic, readonly, copy) NSString* username;
+@property(nonatomic, readonly, copy) NSString* password;
+/// The field in the tab's `view`, in its coordinates (bottom-left origin). For a frame
+/// inside the page only the size is right.
+@property(nonatomic, readonly) NSRect fieldRect;
+@property(nonatomic, readonly) BOOL showsPassword;
+@end
+
 @protocol UBTabDelegate <NSObject>
 /// Called on the main thread whenever url, title, loading, history, favicon or crash
 /// state changes.
@@ -56,6 +87,8 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// the tab's `url` from now on; the initially requested URL is not reported until it
 /// commits, so a redirected request only reports where it ended up.
 - (void)tab:(UBTab*)tab didCommitURL:(NSString*)url;
+/// Something happened with a login form in the page (http and https frames only).
+- (void)tab:(UBTab*)tab loginEvent:(UBLoginEvent*)event;
 @end
 
 /// One Chromium browser. Put `view` in a window; it fills whatever frame you give it.
@@ -125,6 +158,21 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 /// button.
 - (void)closePictureInPicture;
 
+/// The main frame's id ("" without a page). For tests.
+@property(nonatomic, readonly, copy) NSString* mainFrameID;
+
+/// Clicks the page at `point` (its own coordinates, top-left origin) as the mouse would.
+/// For tests: the window may be in the background.
+- (void)clickPageAtPoint:(NSPoint)point;
+
+/// Fills a saved login into the login form of frame `frameID` (UBLoginEvent). Nothing is
+/// filled unless the frame shows `origin` ("https://example.com") right then: checked here
+/// and again in the page's process.
+- (void)fillLoginWithUsername:(NSString*)username
+                     password:(NSString*)password
+                       origin:(NSString*)origin
+                      frameID:(NSString*)frameID;
+
 /// loadURL, goBack and goForward also clear `isCrashed`: the page loads in a new renderer.
 - (void)loadURL:(NSString*)url;
 - (void)goBack;
@@ -176,6 +224,8 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 @property(nonatomic, readonly) BOOL devToolsIsConnected;
 /// Picks `dock` inside DevTools, as its own Dock side buttons do. For tests.
 - (void)chooseDevToolsDockInFrontend:(UBDevToolsDock)dock;
+/// Clicks the close button (✕) docked DevTools show in their toolbar. For tests.
+- (void)clickDevToolsCloseButton;
 /// Opens DevTools for this page (same profile) at `defaultDevToolsDock`, or focuses them.
 /// Does nothing before the browser exists, after it closed, or while the app quits.
 - (void)showDevTools;

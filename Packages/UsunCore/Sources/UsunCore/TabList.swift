@@ -4,6 +4,11 @@ import Foundation
 public enum TabListItem: Hashable, Sendable {
     case tab(String)
     case folder(String)
+
+    public var isFolder: Bool {
+        if case .folder = self { return true }
+        return false
+    }
 }
 
 /// The Pinned section as a tree: tabs, and folders with their children.
@@ -19,13 +24,13 @@ public enum PinnedNode: Equatable, Sendable, Identifiable {
     }
 }
 
-/// The tabs of one window, in sidebar order: Favorites, the Pinned tree (tabs and nested
-/// folders) and Today.
+/// The tabs of one window, in sidebar order: Favorites, Pinned (tabs, and folders of tabs)
+/// and Today. Folders are one level deep: a folder holds tabs, never another folder.
 ///
 /// Positions are always 0…n-1 within Favorites, within Today and within each Pinned parent
 /// (the top level or a folder, whose tabs and folders share one sequence). Every tab's
 /// `section` matches the array it is in, and only pinned tabs have a `folderID`, always of
-/// a folder in the list. Folders never form a cycle.
+/// a folder in the list.
 ///
 /// A split (2–4 tabs shown together) is one row: its **lead** tab is in Pinned or Today
 /// like any tab, and its other tabs (`members`) are kept aside with the lead's section,
@@ -47,8 +52,9 @@ public struct TabList: Equatable, Sendable {
     private var members: [String: TabRecord] = [:]
 
     /// Archived tabs in `tabs` are ignored (they are not in the sidebar). Broken references
-    /// are repaired: a tab in a missing folder, or a folder whose parent is missing or that
-    /// is part of a cycle, goes to the top level; a split keeps only its tabs (at most 4,
+    /// are repaired: a tab in a missing folder goes to the top level, and so does a folder
+    /// inside another (saved by an older version, or imported from Arc): it goes right after
+    /// the folder it was in, with its tabs; a split keeps only its tabs (at most 4,
     /// never favorites), and one left with fewer than 2 ends.
     public init(_ tabs: [TabRecord] = [], folders: [FolderRecord] = [], splits: [SplitRecord] = []) {
         var plain: [TabRecord] = []
@@ -88,6 +94,25 @@ public struct TabList: Equatable, Sendable {
         today = plain.filter { $0.section == .today }.sorted { $0.position < $1.position }
         self.folders = folders
         normalize()
+        flattenFolders()
+    }
+
+    /// Moves every folder inside another out, right after the top-level folder around it.
+    private mutating func flattenFolders() {
+        guard folders.contains(where: { $0.parentID != nil }) else { return }
+        // `folders` is depth-first: it starts with a top-level folder, and a folder's
+        // subfolders follow it.
+        var top = items(inFolder: nil)
+        var index = 0
+        for folder in folders {
+            if folder.parentID == nil {
+                index = (top.firstIndex(of: .folder(folder.id)) ?? top.count - 1) + 1
+            } else {
+                top.insert(.folder(folder.id), at: index)
+                index += 1
+            }
+        }
+        place(top, in: nil)
     }
 
     /// Pinned before Today, then by position, then as given: the lead is a split's first
@@ -275,19 +300,18 @@ public struct TabList: Equatable, Sendable {
 
     // MARK: Folders
 
-    /// Adds `folder` to Pinned at `index` (clamped) among the children of `parentID` (nil:
-    /// the top level); by default at the top. False, changing nothing, if its id is taken
-    /// or there is no such parent.
+    /// Adds `folder` to Pinned at `index` (clamped) among its top level; by default at the
+    /// top. False, changing nothing, if its id is taken.
     @discardableResult
-    public mutating func addFolder(_ folder: FolderRecord, inFolder parentID: String? = nil, at index: Int = 0) -> Bool {
-        guard self.folder(id: folder.id) == nil, parentID.map({ self.folder(id: $0) != nil }) ?? true else { return false }
+    public mutating func addFolder(_ folder: FolderRecord, at index: Int = 0) -> Bool {
+        guard self.folder(id: folder.id) == nil else { return false }
         var folder = folder
-        folder.parentID = parentID
+        folder.parentID = nil
         folder.position = Int.max
-        var siblings = items(inFolder: parentID)
+        var siblings = items(inFolder: nil)
         folders.append(folder)
         siblings.insert(.folder(folder.id), at: min(max(index, 0), siblings.count))
-        place(siblings, in: parentID)
+        place(siblings, in: nil)
         return true
     }
 
@@ -306,51 +330,31 @@ public struct TabList: Equatable, Sendable {
         setFolder(id: id, isOpen: !folder.isOpen)
     }
 
-    /// Moves a folder (with everything in it) so it ends up at `index` (clamped) among the
-    /// children of `parentID` (nil: the top level). False, changing nothing, if there is no
-    /// such folder or parent, or the parent is the folder itself or one of its subfolders.
+    /// Moves a folder (with its tabs) so it ends up at `index` (clamped) in Pinned's top
+    /// level. False, changing nothing, if there is no such folder.
     @discardableResult
-    public mutating func moveFolder(id: String, toFolder parentID: String?, index: Int) -> Bool {
+    public mutating func moveFolder(id: String, index: Int) -> Bool {
         guard folder(id: id) != nil else { return false }
-        if let parentID {
-            guard folder(id: parentID) != nil, parentID != id, !isFolder(parentID, inside: id) else { return false }
-        }
-        // The old parent's gap is closed by `place`, which renumbers every parent.
-        var siblings = items(inFolder: parentID).filter { $0 != .folder(id) }
+        var siblings = items(inFolder: nil).filter { $0 != .folder(id) }
         siblings.insert(.folder(id), at: min(max(index, 0), siblings.count))
-        place(siblings, in: parentID)
+        place(siblings, in: nil)
         return true
     }
 
-    /// Deletes a folder with its subfolders and their tabs. Returns the ids of the tabs it
-    /// held, depth-first, so the caller can close them (none if there is no such folder).
+    /// Deletes a folder with its tabs. Returns those tabs' ids, in order, so the caller can
+    /// close them (none if there is no such folder).
     @discardableResult
     public mutating func removeFolder(id: String) -> [String] {
         guard folder(id: id) != nil else { return [] }
-        var removed: Set<String> = [id]
-        for folder in folders where folder.parentID.map({ removed.contains($0) }) ?? false {
-            removed.insert(folder.id) // depth-first order: parents come before their children
-        }
-        let removedRows = pinned.filter { $0.folderID.map { removed.contains($0) } ?? false }
+        let removedRows = pinned.filter { $0.folderID == id }
         let tabIDs = removedRows.flatMap { expanded($0).map(\.id) }
         let removedSplits = Set(removedRows.compactMap(\.splitID))
-        pinned.removeAll { $0.folderID.map { removed.contains($0) } ?? false }
+        pinned.removeAll { $0.folderID == id }
         members = members.filter { !removedSplits.contains($0.value.splitID ?? "") }
         splits.removeAll { removedSplits.contains($0.id) }
-        folders.removeAll { removed.contains($0.id) }
+        folders.removeAll { $0.id == id }
         normalize()
         return tabIDs
-    }
-
-    /// True if folder `id` is somewhere inside folder `ancestor`.
-    private func isFolder(_ id: String, inside ancestor: String) -> Bool {
-        var parent = folder(id: id)?.parentID
-        var seen: Set<String> = []
-        while let current = parent, seen.insert(current).inserted {
-            if current == ancestor { return true }
-            parent = folder(id: current)?.parentID
-        }
-        return false
     }
 
     // MARK: Order

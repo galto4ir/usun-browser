@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Loading</title></head>
+<body style="margin: 8px">
+  <!-- ?send=<password> logs in as "ann@usun.test" with it. Otherwise the username field has the
+       keyboard, and the title says so once both fields are filled as the smoke run expects. -->
+  <form>
+    <input name="email" type="email"><input name="pw" type="password"><button>Log in</button>
+  </form>
+  <script>
+    const form = document.forms[0];
+    const [user, password] = form.elements;
+    form.addEventListener("submit", (event) => { event.preventDefault(); location.href = done; });
+    // &away: the login ends on another site, as single sign-on pages do.
+    const away = new URLSearchParams(location.search).has("away");
+    const done = away ? `http://127.0.0.1:${location.port}/login-done.html` : "login-done.html";
+    const send = new URLSearchParams(location.search).get("send");
+    const check = () => {
+      if (user.value === "ann@usun.test" && password.value === "smoke-one") document.title = "LOGIN FILLED";
+      else if (user.value || password.value) document.title = "LOGIN PARTLY FILLED";
+    };
+    for (const field of [user, password]) field.addEventListener("input", check);
+    // The username field at a known place: the smoke run clicks it at (40, 20).
+    onload = () => {
+      if (send) {
+        // Not at once: in its first moments a new page isn't connected to the app yet, and
+        // nobody logs in that fast.
+        setTimeout(() => {
+          user.value = "ann@usun.test";
+          password.value = send;
+          form.requestSubmit();
+        }, 300);
+      } else {
+        user.focus();
+        document.title = "LOGIN READY";
+      }
+    };
+  </script>
+</body>
+</html>

@@ -63,7 +63,7 @@ public enum ImportFlow {
         let line = join([
             counted(profile.tabs, "tab"), counted(profile.bookmarks, "bookmark"),
             counted(profile.history, "history entry", plural: "history entries"),
-            counted(profile.cookiesImported, "cookie"),
+            counted(profile.cookiesImported, "cookie"), counted(profile.passwordsImported, "password"),
         ])
         return line.isEmpty ? "Nothing to bring over" : line
     }
@@ -117,7 +117,7 @@ public struct ImportSelection: Equatable, Sendable {
 
 /// Where one item of a running import is. Reported by the app's ImportController.
 public enum ImportStage: Equatable, Sendable {
-    case waiting, readingBookmarks, readingHistory, readingCookies, saving, writingCookies, done, failed
+    case waiting, readingBookmarks, readingHistory, readingCookies, readingPasswords, saving, writingCookies, done, failed
 
     /// How far its progress bar is.
     public var progress: Double {
@@ -125,7 +125,8 @@ public enum ImportStage: Equatable, Sendable {
         case .waiting: return 0
         case .readingBookmarks: return 0.2
         case .readingHistory: return 0.4
-        case .readingCookies: return 0.6
+        case .readingCookies: return 0.55
+        case .readingPasswords: return 0.7
         case .saving: return 0.8
         case .writingCookies: return 0.9
         case .done, .failed: return 1
@@ -140,6 +141,7 @@ public enum ImportStage: Equatable, Sendable {
         case .readingBookmarks: return "Reading bookmarks…"
         case .readingHistory: return "Reading history…"
         case .readingCookies: return "Reading logins…"
+        case .readingPasswords: return "Reading passwords…"
         case .saving: return "Saving…"
         case .writingCookies: return "Bringing logins…"
         case .done: return "Done"
@@ -151,7 +153,7 @@ public enum ImportStage: Equatable, Sendable {
     public var isRunning: Bool {
         switch self {
         case .waiting, .done, .failed: return false
-        case .readingBookmarks, .readingHistory, .readingCookies, .saving, .writingCookies: return true
+        case .readingBookmarks, .readingHistory, .readingCookies, .readingPasswords, .saving, .writingCookies: return true
         }
     }
 }
@@ -164,6 +166,7 @@ public struct ImportTotals: Equatable, Sendable {
     public var bookmarks = 0
     public var history = 0
     public var savedPasswords = 0
+    public var passwordsImported = 0
 
     public init(summary: ImportSummary) {
         for profile in summary.profiles {
@@ -173,6 +176,7 @@ public struct ImportTotals: Equatable, Sendable {
             tabs += profile.tabs
             bookmarks += profile.bookmarks
             history += profile.history
+            passwordsImported += profile.passwordsImported
         }
     }
 
@@ -181,6 +185,7 @@ public struct ImportTotals: Equatable, Sendable {
         ImportFlow.join([
             ImportFlow.counted(tabs, "tab"), ImportFlow.counted(bookmarks, "bookmark"),
             ImportFlow.counted(history, "history entry", plural: "history entries"),
+            ImportFlow.counted(passwordsImported, "password"),
         ])
     }
 }

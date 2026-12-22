@@ -63,7 +63,7 @@ final class ImportFlowModel: ObservableObject {
 
     var canStart: Bool {
         let tabs = options.tabs && selection.orderedChosen.contains { choice($0)?.arcSpace != nil }
-        return selection.count > 0 && (tabs || options.bookmarks || options.history || options.cookies)
+        return selection.count > 0 && (tabs || options.bookmarks || options.history || options.cookies || options.passwords)
     }
 
     var importTitle: String { running.isEmpty ? ImportFlow.importButtonTitle(count: selection.count) : "Retry" }

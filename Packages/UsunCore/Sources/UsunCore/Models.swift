@@ -186,6 +186,9 @@ public enum SettingKey {
     /// Sites where blocking is off: a JSON array of site keys (`ContentBlocking.siteKey`).
     public static let contentBlockingAllowedSites = "contentBlocking.allowedSites"
 
+    /// Offer to save passwords after a login ("true"/"false"; on when missing).
+    public static let offerToSavePasswords = "passwords.offerToSave"
+
     /// Ids of deleted profiles whose folders are still on disk (a JSON array), removed at
     /// the next launch. See `BrowserStore.deleteProfile` and `AppPaths.profileFoldersToRemove`.
     public static let pendingProfileDeletions = "pendingProfileDeletions"

@@ -130,6 +130,17 @@ void UBDevToolsClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   [tab devToolsCreated];
 }
 
+bool UBDevToolsClient::DoClose(CefRefPtr<CefBrowser> browser) {
+  // Returning false would make CEF send performClose: to the whole NSWindow. Returning true
+  // alone cancels the close: it completes only when the browser's view goes, so remove it
+  // on the next run-loop turn (not inside CEF's callback). The block keeps the view alive.
+  NSView* view = (__bridge NSView*)browser->GetHost()->GetWindowHandle();
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [view removeFromSuperview];
+  });
+  return true;
+}
+
 void UBDevToolsClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   if (browser->GetIdentifier() != browser_id_) {
     return;
@@ -237,6 +248,27 @@ void UBDevToolsClient::ChooseDockInFrontend(UBDevToolsDock dock) {
   script += DockName(dock);
   script += "');}).catch(error => console.error('Usun: dock side', error));";
   browser_->GetMainFrame()->ExecuteJavaScript(script, kFrontendURL, 0);
+}
+
+void UBDevToolsClient::ClickCloseButton() {
+  if (!browser_) {
+    return;
+  }
+  // The button is inside nested shadow roots: look through all of them.
+  browser_->GetMainFrame()->ExecuteJavaScript(
+      "(function() {"
+      "  const find = (root) => {"
+      "    for (const element of root.querySelectorAll('*')) {"
+      "      if (element.getAttribute('aria-label') === 'Close') return element;"
+      "      const inner = element.shadowRoot && find(element.shadowRoot);"
+      "      if (inner) return inner;"
+      "    }"
+      "    return null;"
+      "  };"
+      "  const button = find(document);"
+      "  if (button) button.click(); else console.error('Usun: no close button in DevTools');"
+      "})()",
+      kFrontendURL, 0);
 }
 
 #pragma mark - Embedder messages (from UBRendererApp)

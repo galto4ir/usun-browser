@@ -11,7 +11,7 @@ enum MainMenu {
         let app = submenu(in: main, title: "Usun Browser")
         app.addItem(item("About Usun Browser", #selector(AppDelegate.showAbout(_:)), ""))
         app.addItem(.separator())
-        // Search engine, ad blocking, sleeping tabs, picture in picture, DevTools…
+        // Search engine, passwords, ad blocking, sleeping tabs, picture in picture, DevTools…
         app.addItem(item("Settings…", #selector(AppDelegate.usunShowSettings(_:)), ","))
         app.addItem(.separator())
         app.addItem(item("Hide Usun Browser", #selector(NSApplication.hide(_:)), "h"))

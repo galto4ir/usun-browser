@@ -70,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         SidebarWidthSetting.shared.load(from: opened.store)
         PictureInPictureSettings.shared.load(from: opened.store)
         TabSleepSettings.shared.load(from: opened.store)
+        PasswordController.shared.load(from: opened.store)
+        PasswordController.shared.openSettings = { [weak self] in self?.showSettings(.passwords) }
         startWatchingMemoryPressure()
         MainActor.assumeIsolated {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }

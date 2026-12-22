@@ -13,9 +13,16 @@ struct SidebarView: View, Equatable {
 
     @State private var renamingID: String?
     /// Where a drag over the sidebar would drop, for the insertion line or folder outline.
-    @State private var dropHint: DropHint?
+    @ObservedObject private var marker: DropMarker
     @Namespace private var selectionPill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(state: WindowState, profile: ProfileRecord, profileMenu: ProfileMenuModel) {
+        self.state = state
+        self.profile = profile
+        self.profileMenu = profileMenu
+        marker = state.dropMarker
+    }
 
     private var selected: TabViewModel? { state.selected }
 
@@ -71,9 +78,11 @@ struct SidebarView: View, Equatable {
                             actions: FavoritesGrid.Actions(
                                 onRemove: { state.removeFromFavorites($0) },
                                 onClose: { state.closeTab($0) },
+                                onDragStart: { TabDragTracker.shared.began(.tab($0), state: state, ontoPanes: false) },
                                 dropDelegate: { id in
-                                    delegate(id.map { .before($0) } ?? .endOf(.favorite))
-                                }
+                                    delegate(.place(id.map { .beforeFavorite($0) } ?? .endOfFavorites))
+                                },
+                                dropTarget: marker.target
                             ),
                             // The empty slot: the shown tab joins Favorites (or, if it is
                             // one already, a new tab starts there to be dragged in).
@@ -87,9 +96,11 @@ struct SidebarView: View, Equatable {
                             pinnedRow(row)
                         }
                         TodayDivider(showsClear: !state.list.today.isEmpty) { state.clearToday() }
-                            .onDrop(of: [.text], delegate: delegate(.endOf(.pinned)))
+                            .dropLine(marker.target == .endOfPinned, .top)
+                            .onDrop(of: [.text], delegate: delegate(.place(.endOfPinned)))
                         NewTabRow { state.requestCommandBar(.newTab) }
-                            .onDrop(of: [.text], delegate: delegate(.topOfToday))
+                            .dropLine(marker.target == .topOfToday, .bottom)
+                            .onDrop(of: [.text], delegate: delegate(.place(.topOfToday)))
                         ForEach(state.list.today) { record in
                             row(record, depth: 0)
                         }
@@ -97,7 +108,8 @@ struct SidebarView: View, Equatable {
                         Color.clear
                             .frame(height: 40)
                             .contentShape(Rectangle())
-                            .onDrop(of: [.text], delegate: delegate(.endOf(.today)))
+                            .dropLine(marker.target == .endOfToday, .top)
+                            .onDrop(of: [.text], delegate: delegate(.place(.endOfToday)))
                             .contextMenu { profileMenuItems }
                     }
                     // The selection pill glides to the new row; rows open, close and move.
@@ -144,42 +156,32 @@ struct SidebarView: View, Equatable {
                         state.renamingFolderID = nil
                     }
                 },
-                onNewFolderInside: { state.newFolder(in: folder.id) },
-                onDelete: { state.requestDeleteFolder(folder.id) }
+                onDelete: { state.requestDeleteFolder(folder.id) },
+                onDragStart: { TabDragTracker.shared.began(.folder(folder.id), state: state, ontoPanes: false) }
             ))
-            .dropHint(dropHint, for: .folder(folder.id), depth: depth)
+            .dropMarker(marker.target, for: .folder(folder.id), depth: depth)
             .onDrop(of: [.text], delegate: delegate(.row(.folder(folder.id), folder: folderKind(folder))))
             .transition(rowTransition)
         case .empty(let folderID, let depth):
             // The "Empty" line of an open folder takes drops into that folder.
             EmptyFolderRow(depth: depth)
                 .contentShape(Rectangle())
-                .onDrop(of: [.text], delegate: delegate(.into(folderID)))
+                .onDrop(of: [.text], delegate: delegate(.place(.row(.folder(folderID), .into))))
                 .transition(rowTransition)
         }
     }
 
     private func delegate(_ target: TabDropDelegate.Target) -> TabDropDelegate {
-        TabDropDelegate(state: state, target: target, hint: $dropHint)
+        TabDropDelegate(state: state, target: target)
     }
 
     private func folderKind(_ folder: FolderRecord) -> TabList.FolderRowKind {
         folder.isOpen && !state.list.items(inFolder: folder.id).isEmpty ? .openWithContents : .closedOrEmpty
     }
 
-    /// Every folder with its depth, depth-first, for the tab menu's "Move to Folder".
+    /// Every folder, in order, for the tab menu's "Move to Folder".
     private var folderChoices: [TabRowView.FolderChoice] {
-        let folders = state.list.folders
-        let parents = Dictionary(uniqueKeysWithValues: folders.map { ($0.id, $0.parentID) })
-        return folders.map { folder in
-            var depth = 0
-            var parent = folder.parentID
-            while let current = parent, depth < folders.count {
-                depth += 1
-                parent = parents[current] ?? nil
-            }
-            return TabRowView.FolderChoice(id: folder.id, title: folder.title.isEmpty ? "Untitled" : folder.title, depth: depth)
-        }
+        state.list.folders.map { .init(id: $0.id, title: $0.title.isEmpty ? "Untitled" : $0.title) }
     }
 
     @ViewBuilder
@@ -203,11 +205,12 @@ struct SidebarView: View, Equatable {
             )
             .padding(.leading, PinnedRow.indent(depth))
             .contentShape(Rectangle())
-            .dropHint(dropHint, for: .tab(record.id), depth: depth)
+            .dropMarker(marker.target, for: .tab(record.id), depth: depth)
             // A split drags as a whole (its lead's id), and only within the sidebar: it
             // never offers the panes' drop bands, which would pull one tab out of it.
             .onDrag {
-                NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString)
+                TabDragTracker.shared.began(.tab(record.id), state: state, ontoPanes: false)
+                return NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString)
             }
             .onDrop(of: [.text], delegate: delegate(.row(.tab(record.id))))
             .transition(rowTransition)
@@ -233,11 +236,11 @@ struct SidebarView: View, Equatable {
                     if let name { state.rename(record.id, to: name) }
                     renamingID = nil
                 },
-                onDragStart: { TabDragTracker.shared.began(state: state) }
+                onDragStart: { TabDragTracker.shared.began(.tab(record.id), state: state, ontoPanes: true) }
             )
             .padding(.leading, PinnedRow.indent(depth))
             .contentShape(Rectangle())
-            .dropHint(dropHint, for: .tab(record.id), depth: depth)
+            .dropMarker(marker.target, for: .tab(record.id), depth: depth)
             .onDrop(of: [.text], delegate: delegate(.row(.tab(record.id))))
             .transition(rowTransition)
         }
@@ -357,7 +360,6 @@ struct TabRowView: View {
     struct FolderChoice: Identifiable {
         let id: String
         let title: String
-        let depth: Int
     }
 
     /// The favorites and folder items of the tab's menu.
@@ -471,7 +473,7 @@ struct TabRowView: View {
             Button("Add to Favorites", action: menu.onAddToFavorites)
             SwiftUI.Menu("Move to Folder") {
                 ForEach(menu.folders) { choice in
-                    Button(String(repeating: "    ", count: choice.depth) + choice.title) { menu.onMoveToFolder(choice.id) }
+                    Button(choice.title) { menu.onMoveToFolder(choice.id) }
                         .disabled(choice.id == menu.folderID)
                 }
                 if !menu.folders.isEmpty { Divider() }
@@ -617,11 +619,21 @@ enum SidebarDragItem: Equatable {
     }
 }
 
-/// Knows when a sidebar tab is being dragged, so the content area can show its drop
-/// overlay. SwiftUI says when a drag starts but not when it ends: the mouse button
-/// coming up ends it. Each window observes it (there may be several).
+/// The drag of a sidebar tab or folder: what is dragged, for the drop marker, and which
+/// window's content area shows its drop overlay. SwiftUI says when a drag starts but not
+/// reliably when it ends: the mouse button coming up ends it, whatever else is reported.
 final class TabDragTracker {
     static let shared = TabDragTracker()
+    /// What is dragged; nil when no sidebar drag is under way (text dragged from a page
+    /// also passes over the sidebar: it gets no marker).
+    private(set) var item: TabListItem?
+    /// The place under the pointer, whether or not a drop there would do anything (smoke tests).
+    fileprivate(set) var place: SidebarDropTarget?
+    /// Where the marker shows now.
+    private weak var marked: DropMarker?
+    /// Replaced in smoke tests, whose drags have no mouse.
+    var isButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+
     /// Told the window state whose sidebar started the drag; nil: the drag ended.
     private var observers: [ObjectIdentifier: (WindowState?) -> Void] = [:]
     private var timer: Timer?
@@ -634,19 +646,45 @@ final class TabDragTracker {
         observers[ObjectIdentifier(owner)] = nil
     }
 
-    func began(state: WindowState) {
-        notify(state)
+    /// `ontoPanes`: the item can also be dropped beside a page (a single tab).
+    func began(_ item: TabListItem, state: WindowState, ontoPanes: Bool) {
+        finishMarking()
+        self.item = item
+        notify(ontoPanes ? state : nil)
         timer?.invalidate()
-        // The drag runs in the event tracking run loop mode, so this fires once it is over.
-        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
-            if NSEvent.pressedMouseButtons & 1 == 0 { self?.ended() }
+        // In every run loop mode, so it also runs while AppKit tracks the drag. The button
+        // must be up twice in a row: the drop itself arrives just after it comes up.
+        var ups = 0
+        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            ups = self.isButtonDown() ? 0 : ups + 1
+            if ups >= 2 { self.ended() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     func ended() {
         timer?.invalidate()
         timer = nil
+        finishMarking()
         notify(nil)
+    }
+
+    /// The drop was made or the drag is over: no marker any more, not even if SwiftUI
+    /// reports the pointer once more afterwards.
+    func finishMarking() {
+        item = nil
+        place = nil
+        marked?.target = nil
+        marked = nil
+        MainActor.assumeIsolated { FolderSpringLoader.shared.cancelAll() }
+    }
+
+    fileprivate func mark(_ target: SidebarDropTarget?, in marker: DropMarker) {
+        if marked !== marker { marked?.target = nil }
+        marked = marker
+        if marker.target != target { marker.target = target }
     }
 
     private func notify(_ state: WindowState?) {
@@ -654,124 +692,87 @@ final class TabDragTracker {
     }
 }
 
-/// Where a drag over the sidebar would drop: the row and the zone of it under the pointer.
-struct DropHint: Equatable {
-    var target: TabListItem
-    var zone: DropZone
+/// Where a drop on one profile's sidebar would go: its line or outline. One per WindowState.
+final class DropMarker: ObservableObject {
+    @Published fileprivate(set) var target: SidebarDropTarget?
 }
 
 /// Drops a dragged tab or folder (SidebarDragItem). On a Pinned or Today row (`.row`), by
 /// the zone under the pointer (`TabList.dropZone`): before or after a tab; before, into
-/// or after a folder (an open folder's bottom edge is the start of its contents), at any
-/// depth, with a hint drawn meanwhile and a closed folder springing open after a moment.
-/// On a folder's "Empty" line, into that folder. Also before a Favorites tile, at the end
-/// of Pinned's top level, of Favorites or of Today, or at the top of Today ("New Tab").
-/// Folders only go into Pinned; the TabList refuses a folder into itself or its subfolders.
+/// or after a folder (an open folder's bottom edge is the start of its contents).
+/// Everywhere else at one place. Meanwhile a marker shows where the item would go
+/// (none where nothing would change) and a closed folder springs open after a moment.
 struct TabDropDelegate: DropDelegate {
     enum Target {
         /// A Pinned or Today row; `folder` tells a folder row's kind.
         case row(TabListItem, folder: TabList.FolderRowKind? = nil)
-        case into(String)
-        case before(String)
-        // Qualified: SwiftUI (macOS 15) has its own TabSection.
-        case endOf(UsunCore.TabSection)
-        case topOfToday
+        case place(SidebarDropTarget)
     }
 
     let state: WindowState
     let target: Target
-    @Binding var hint: DropHint?
-
-    init(state: WindowState, target: Target, hint: Binding<DropHint?> = .constant(nil)) {
-        self.state = state
-        self.target = target
-        _hint = hint
-    }
 
     func dropEntered(info: DropInfo) {
-        update(info)
+        _ = update(info)
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        update(info)
-        return DropProposal(operation: .move)
+        DropProposal(operation: update(info) ? .move : .forbidden)
     }
 
     func dropExited(info: DropInfo) {
-        guard let item = hintItem else { return }
-        if hint?.target == item { hint = nil }
-        if case .folder(let id) = item { FolderSpringLoader.shared.cancel(id) }
+        guard let place = TabDragTracker.shared.place, isMine(place) else { return }
+        TabDragTracker.shared.place = nil
+        TabDragTracker.shared.mark(nil, in: state.dropMarker)
+        FolderSpringLoader.shared.cancelAll()
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        let zone = self.zone(info)
-        hint = nil
-        FolderSpringLoader.shared.cancelAll()
-        guard let provider = info.itemProviders(for: [.text]).first,
-              provider.canLoadObject(ofClass: NSString.self)
-        else { return false }
-        provider.loadObject(ofClass: NSString.self) { object, _ in
-            guard let payload = (object as? NSString).map(String.init) else { return }
-            DispatchQueue.main.async {
-                drop(SidebarDragItem(payload: payload), zone: zone)
-            }
-        }
+        // Exactly what the marker showed: rows may be moving (a folder opening) as the
+        // button comes up.
+        let tracker = TabDragTracker.shared
+        guard let item = tracker.item, let place = tracker.place else { return false }
+        tracker.finishMarking()
+        state.drop(item, at: place)
         return true
     }
 
-    /// The row this delegate hints at: a `.row`'s item, or the folder of an "Empty" line.
-    private var hintItem: TabListItem? {
+    private func place(_ info: DropInfo) -> SidebarDropTarget {
         switch target {
-        case .row(let item, _): return item
-        case .into(let folderID): return .folder(folderID)
-        default: return nil
+        case .row(let item, let folder):
+            return .row(item, TabList.dropZone(atY: info.location.y, height: Theme.tabRowHeight, folder: folder,
+                                              draggingFolder: TabDragTracker.shared.item?.isFolder ?? false))
+        case .place(let place):
+            return place
         }
     }
 
-    private func zone(_ info: DropInfo) -> DropZone? {
+    /// Whether the pointer was last reported here (another place may have been entered already).
+    private func isMine(_ shown: SidebarDropTarget) -> Bool {
         switch target {
-        case .row(_, let folder):
-            return TabList.dropZone(atY: info.location.y, height: Theme.tabRowHeight, folder: folder)
-        case .into: return .into
-        default: return nil
+        case .row(let item, _):
+            if case .row(item, _) = shown { return true }
+            return false
+        case .place(let place): return shown == place
         }
     }
 
-    private func update(_ info: DropInfo) {
-        guard let item = hintItem, let zone = zone(info) else { return }
-        let next = DropHint(target: item, zone: zone)
-        if hint != next { hint = next }
+    /// Moves the marker here. False if the item can't be dropped here.
+    private func update(_ info: DropInfo) -> Bool {
+        let tracker = TabDragTracker.shared
+        guard let item = tracker.item else { return false }
+        let place = self.place(info)
+        tracker.place = place
+        var after = state.list
+        let isAllowed = after.drop(item, at: place)
+        tracker.mark(isAllowed && after != state.list ? place : nil, in: state.dropMarker)
         // A closed folder under the pointer opens after a moment, so its contents can be reached.
-        if case .folder(let id) = item {
-            if zone == .into, state.list.folder(id: id)?.isOpen == false {
-                FolderSpringLoader.shared.arm(id, state: state)
-            } else {
-                FolderSpringLoader.shared.cancel(id)
-            }
+        if isAllowed, case .row(.folder(let id), .into) = place, state.list.folder(id: id)?.isOpen == false {
+            FolderSpringLoader.shared.arm(id, state: state)
+        } else {
+            FolderSpringLoader.shared.cancelAll()
         }
-    }
-
-    private func drop(_ item: SidebarDragItem, zone: DropZone?) {
-        let dragged: TabListItem
-        switch item {
-        case .tab(let id): dragged = .tab(id)
-        case .folder(let id): dragged = .folder(id)
-        }
-        switch target {
-        case .row(let rowItem, _):
-            if let zone { state.drop(dragged, on: rowItem, zone: zone) }
-        case .into(let folderID):
-            state.drop(dragged, on: .folder(folderID), zone: .into)
-        case .before(let targetID):
-            if case .tab(let id) = dragged { state.moveTab(id, before: targetID) }
-        case .endOf(let section):
-            switch dragged {
-            case .tab(let id): state.moveTab(id, toEndOf: section)
-            case .folder(let id): if section == .pinned { state.moveFolder(id, intoFolder: nil) }
-            }
-        case .topOfToday:
-            if case .tab(let id) = dragged { state.moveTabToTopOfToday(id) }  // folders live in Pinned only
-        }
+        return isAllowed
     }
 }
 
@@ -805,25 +806,29 @@ final class FolderSpringLoader {
     }
 }
 
+/// The line showing where a dragged item would land.
+private struct DropLine: View {
+    var body: some View {
+        Capsule().fill(Theme.astralBlue).frame(height: 2).padding(.horizontal, 6).allowsHitTesting(false)
+    }
+}
+
 extension View {
-    /// Draws `hint` when it is about `item`'s row: an insertion line at the row's top or
-    /// bottom at its indent (one level deeper for the start of a folder's contents), or an
-    /// outline around a folder that takes the drop.
-    func dropHint(_ hint: DropHint?, for item: TabListItem, depth: Int) -> some View {
+    /// Draws the drop marker when it is about `item`'s row: an insertion line at the row's
+    /// top or bottom at its indent (one level deeper for the start of a folder's contents),
+    /// or an outline around a folder that takes the drop.
+    func dropMarker(_ target: SidebarDropTarget?, for item: TabListItem, depth: Int) -> some View {
         overlay {
-            if let hint, hint.target == item {
-                switch hint.zone {
+            if case .row(item, let zone)? = target {
+                switch zone {
                 case .before, .after, .intoStart:
-                    let indent = PinnedRow.indent(hint.zone == .intoStart ? depth + 1 : depth)
                     VStack(spacing: 0) {
-                        if hint.zone != .before { Spacer(minLength: 0) }
-                        Capsule().fill(Theme.astralBlue).frame(height: 2)
-                        if hint.zone == .before { Spacer(minLength: 0) }
+                        if zone != .before { Spacer(minLength: 0) }
+                        DropLine()
+                        if zone == .before { Spacer(minLength: 0) }
                     }
-                    .padding(.leading, indent + 6)
-                    .padding(.trailing, 6)
-                    .offset(y: hint.zone == .before ? -1 : 1)
-                    .allowsHitTesting(false)
+                    .padding(.leading, PinnedRow.indent(zone == .intoStart ? depth + 1 : depth))
+                    .offset(y: zone == .before ? -1 : 1)
                 case .into:
                     RoundedRectangle(cornerRadius: Theme.rowRadius)
                         .strokeBorder(Theme.astralBlue, lineWidth: 1.5)
@@ -831,6 +836,13 @@ extension View {
                         .allowsHitTesting(false)
                 }
             }
+        }
+    }
+
+    /// The marker's line along one edge of this view, for a place that is not a row.
+    func dropLine(_ isShown: Bool, _ edge: VerticalAlignment) -> some View {
+        overlay(alignment: Alignment(horizontal: .center, vertical: edge)) {
+            if isShown { DropLine() }
         }
     }
 }

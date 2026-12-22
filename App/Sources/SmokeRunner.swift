@@ -28,6 +28,8 @@ final class SmokeRunner {
     /// devtools-dock: the step it is on, and the DevTools view seen first (every move must
     /// keep the same DevTools browser, never reopen it).
     private var dockStep = 0
+    /// passwords: when the current step began.
+    private var stepStarted = Date()
     private weak var firstDevToolsView: NSView?
     /// devtools: the tab it inspects first, and the second tab's DevTools.
     private var firstTabID: String?
@@ -127,6 +129,18 @@ final class SmokeRunner {
         case .devtoolsDock:
             guard let tab = selected.tab else { return }
             checkDockStep(tab, title: title)
+        case .devtoolsClose:
+            guard let tab = selected.tab else { return }
+            checkDevToolsCloseStep(tab, title: title)
+        case .passwords:
+            checkPasswordsStep(selected, title: title)
+        case .sidebarDrag:
+            guard title == config.expectedTitle, dockStep == 0, let window else { return }
+            dockStep = 1
+            Task { @MainActor [self] in
+                if let problem = await SidebarDragCheck(state: state, window: window).run() { return fail(problem) }
+                finish(ok: true)
+            }
         case .commandBar:
             checkCommandBarStep(selected, title: title)
         case .blocking:
@@ -414,6 +428,128 @@ final class SmokeRunner {
         }
         NSLog("Usun smoke: devtools-dock step \(dockStep) done")
         dockStep += 1
+    }
+
+    /// devtools-close: DevTools open docked and close with their own ✕, open again and close
+    /// with ⌥⌘I, then open in a separate window that its red button closes. Each time the
+    /// page gets the whole tab back and the tab stays.
+    private func checkDevToolsCloseStep(_ tab: UBTab, title: String) {
+        guard let controller = window?.windowController as? BrowserWindowController else {
+            return fail("no browser window controller")
+        }
+        switch dockStep {
+        case 0:
+            guard title == config.expectedTitle else { return }
+            controller.usunToggleDevTools(nil)
+        case 1:
+            guard dockedProblem(tab, side: .right) == nil else { return }
+            firstDevToolsView = tab.dockedDevToolsView
+            tab.clickDevToolsCloseButton()
+        case 2:
+            guard devToolsClosed(tab) else { return }
+            controller.usunToggleDevTools(nil)
+        case 3:
+            guard dockedProblem(tab, side: .right) == nil else { return }
+            firstDevToolsView = tab.dockedDevToolsView
+            controller.usunToggleDevTools(nil)
+        case 4:
+            guard devToolsClosed(tab) else { return }
+            DevToolsSettings.shared.choose(.undocked)
+            controller.usunToggleDevTools(nil)
+        case 5:
+            guard undockedProblem(tab) == nil else { return }
+            firstDevToolsView = tab.devToolsWindow?.contentView?.subviews.first
+            tab.devToolsWindow?.performClose(nil)
+        case 6:
+            guard devToolsClosed(tab) else { return }
+            guard state.list.all.count == 1 else { return fail("closing DevTools changed the tabs") }
+            finish(ok: true)
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: devtools-close step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// passwords: see SmokeConfig.Scenario.passwords. The logins are made up and sealed with
+    /// a fixed key: a smoke run never touches the Keychain.
+    private func checkPasswordsStep(_ selected: TabViewModel, title: String) {
+        guard let tab = selected.tab else { return }
+        let passwords = PasswordController.shared
+        guard let store = passwords.store, let origin = LoginOrigin.of(config.url.absoluteString) else {
+            return fail("the passwords are not set up")
+        }
+        let profileID = selected.record.profileID
+        let saved = (try? store.logins(profileID: profileID)) ?? []
+        func open(_ page: String, host: String? = nil) {
+            var target = URLComponents(string: origin + "/" + page)
+            if let host { target?.host = host }
+            tab.loadURL(target?.string ?? "")
+            stepStarted = Date()
+        }
+        switch dockStep {
+        case 0:  // logged in: Save password?
+            guard title == "LOGIN DONE", let prompt = passwords.prompt else { return }
+            guard !prompt.isUpdate, prompt.login.origin == origin, prompt.login.username == "ann@usun.test", saved.isEmpty else {
+                return fail("the login was offered as \(prompt.login.origin) \(prompt.login.username)")
+            }
+            passwords.answerPrompt(.save)
+            open("login.html")
+        case 1:  // offered under the focused field, filled once picked
+            guard title == "LOGIN READY" else { return }
+            // The run stays in the background, where a page gets no focus events: click the field.
+            if passwords.pickerLogins.isEmpty { return tab.clickPage(at: NSPoint(x: 40, y: 20)) }
+            guard let login = passwords.pickerLogins.first else { return }
+            guard passwords.pickerLogins == saved, saved.count == 1 else { return fail("the picker shows other logins") }
+            passwords.pick(login)
+            stepStarted = Date()
+        case 2:
+            guard title == "LOGIN FILLED" else { return }
+            open("login.html", host: "127.0.0.1")
+        case 3:  // another site: nothing offered, and a fill meant for the first one refused
+            if title == "LOGIN READY" { tab.clickPage(at: NSPoint(x: 40, y: 20)) }
+            guard passwords.pickerLogins.isEmpty else { return fail("a login was offered to another site") }
+            guard title == "LOGIN READY", tab.url.contains("127.0.0.1"), Date().timeIntervalSince(stepStarted) > 2 else { return }
+            tab.fillLogin(withUsername: "ann@usun.test", password: "smoke-one", origin: origin, frameID: tab.mainFrameID)
+            stepStarted = Date()
+        case 4:
+            guard title == "LOGIN READY" else { return fail("another site was filled: \(title)") }
+            guard Date().timeIntervalSince(stepStarted) > 1 else { return }
+            // The same call for the site itself works: the refusal above was the origin's doing.
+            tab.fillLogin(withUsername: "ann@usun.test", password: "smoke-one", origin: LoginOrigin.of(tab.url) ?? "",
+                          frameID: tab.mainFrameID)
+        case 5:
+            guard title == "LOGIN FILLED" else { return }
+            open("login.html?send=smoke-one")
+        case 6:  // the same login again: nothing to ask
+            guard passwords.prompt == nil else { return fail("a login already saved was offered again") }
+            guard title == "LOGIN DONE", Date().timeIntervalSince(stepStarted) > 3 else { return }
+            open("login.html?send=smoke-two&away")
+        case 7:  // a new password: Update password?
+            guard title == "LOGIN DONE", let prompt = passwords.prompt else { return }
+            guard prompt.isUpdate, prompt.login.origin == origin, tab.url.contains("127.0.0.1") else {
+                return fail("the changed password was offered as a new login, or for the site it ended on")
+            }
+            passwords.answerPrompt(.save)
+            let after = (try? store.logins(profileID: profileID)) ?? []
+            guard after.count == 1, let login = after.first, (try? store.password(of: login.id)) == "smoke-two" else {
+                return fail("the changed password was not saved over the old one")
+            }
+            finish(ok: true)
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: passwords step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// DevTools are gone (browser, view and window) and the page fills the tab's area.
+    private func devToolsClosed(_ tab: UBTab) -> Bool {
+        guard !tab.hasDevTools, tab.dockedDevToolsView == nil, tab.devToolsWindow == nil,
+              firstDevToolsView?.window == nil, let area = tab.view.superview else { return false }
+        return tab.view.frame == area.bounds
     }
 
     /// command-bar: smoke.html, then tab-two.html in the same tab; both visits reach the
@@ -1379,6 +1515,16 @@ final class SmokeRunner {
         if imported.savedPasswords != 2 {
             problems.append("the summary counts \(imported.savedPasswords) saved passwords, not 2")
         }
+        // Both passwords, decrypted, in the new profile only (made up, so they may be shown).
+        let logins = (try? store.passwords.logins(profileID: id)) ?? []
+        let secrets = logins.map { "\($0.origin) \($0.username) \((try? store.passwords.password(of: $0.id)) ?? "?")" }
+        if imported.passwordsImported != 2
+            || secrets != ["https://a.example ann smoke-a", "https://b.example bob smoke-b"] {
+            problems.append("its passwords are \(secrets), \(imported.passwordsImported) counted")
+        }
+        if (try? store.passwords.logins(profileID: ProfileRecord.firstProfile.id))?.isEmpty != true {
+            problems.append("the passwords leaked into the first profile")
+        }
         if !imported.problems.isEmpty {
             problems.append("the summary lists problems: \(imported.problems)")
         }
@@ -1414,7 +1560,7 @@ final class SmokeRunner {
     }
 
     /// The imported profile's Pinned section, as `describe` writes it.
-    static let importedTree = "smoke.html, Smoke Folder[https://icon.usun.test/, Smoke Inner[https://inner.usun.test/]]"
+    static let importedTree = "smoke.html, Smoke Folder[https://icon.usun.test/], Smoke Inner[https://inner.usun.test/]"
 
     /// A Pinned tree in one line: file pages by name, folders with their children in [].
     static func describe(_ nodes: [PinnedNode]) -> String {
@@ -1510,10 +1656,10 @@ final class SmokeRunner {
     }
 
     /// The Pinned tree session-write leaves (smoke.html inside the closed folder).
-    static let sessionTree = "Smoke Folder[Smoke Inner[], smoke.html]"
+    static let sessionTree = "Smoke Inner[], Smoke Folder[smoke.html]"
 
-    /// session-write, once tab-two.html (a Today tab) has loaded: a favorite, a folder
-    /// with a nested folder and the first tab inside, closed, all made through the
+    /// session-write, once tab-two.html (a Today tab) has loaded: a favorite, an
+    /// empty folder, and a closed folder with the first tab inside, all made through the
     /// sidebar's own WindowState operations. Then a tab is archived before anything is
     /// saved, so the archive has to save the new folders too.
     private func buildSessionTree() -> String? {
@@ -1524,7 +1670,7 @@ final class SmokeRunner {
               let favorite = state.newTab(url: favoriteURL, select: false),
               let extra = state.newTab(select: false) else { return "could not open the extra tabs" }
         state.addToFavorites(favorite.id)
-        guard let folder = state.newFolder(), let inner = state.newFolder(in: folder) else {
+        guard let folder = state.newFolder(), let inner = state.newFolder() else {
             return "could not create the folders"
         }
         state.renameFolder(folder, to: "Smoke Folder")

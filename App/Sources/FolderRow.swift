@@ -60,15 +60,15 @@ enum PinnedRow: Identifiable, Equatable {
 
 /// A Pinned folder: its folder icon (filled while open) and title. A click opens or
 /// closes it (`onToggle`, which saves); a double-click renames it in place. Its menu has
-/// New Folder Inside, Rename and Delete.
+/// Rename and Delete.
 struct FolderRow: View {
     struct Actions {
         var onToggle: () -> Void
         var onStartRename: () -> Void
         /// The new title, or nil when renaming was cancelled.
         var onFinishRename: (String?) -> Void
-        var onNewFolderInside: () -> Void
         var onDelete: () -> Void
+        var onDragStart: () -> Void
     }
 
     let folder: FolderRecord
@@ -113,13 +113,15 @@ struct FolderRow: View {
         .onTapGesture { if !isRenaming { actions?.onToggle() } }
         .contextMenu {
             if let actions {
-                Button("New Folder Inside", action: actions.onNewFolderInside)
                 Button("Rename…", action: actions.onStartRename)
                 Divider()
                 Button("Delete Folder", action: actions.onDelete)
             }
         }
-        .onDrag { NSItemProvider(object: SidebarDragItem.folder(folder.id).payload as NSString) }
+        .onDrag {
+            actions?.onDragStart()
+            return NSItemProvider(object: SidebarDragItem.folder(folder.id).payload as NSString)
+        }
         .help(folder.isOpen ? "Close Folder" : "Open Folder")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)

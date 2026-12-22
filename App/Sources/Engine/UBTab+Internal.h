@@ -40,6 +40,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)pictureInPictureWantsTab;
 /// A frame answered a media query: it plays sound.
 - (void)framePlaysMedia;
+/// A frame's password manager script reported `kind` (UB_LOGIN_EVENT_MESSAGE). `rect` is in
+/// the frame's CSS pixels.
+- (void)loginEvent:(NSString*)kind
+               url:(NSString*)url
+           frameID:(NSString*)frameID
+         mainFrame:(BOOL)mainFrame
+          username:(NSString*)username
+          password:(NSString*)password
+              rect:(NSRect)rect
+        pixelRatio:(double)pixelRatio;
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
 - (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url;
 /// The page's context menu asked for View Source.

@@ -31,6 +31,7 @@ struct ImportOptions {
     var bookmarks = true
     var history = true
     var cookies = true
+    var passwords = true
 }
 
 /// One step of a running import, for one item.
@@ -202,10 +203,10 @@ final class ImportController {
         // Copies left by an import that was killed (only one import runs at a time).
         ImportFiles.removeStaleCopies()
         DispatchQueue.global(qos: .userInitiated).async {
-            // 1. The cookie keys: one Keychain question per browser, asked here so the
+            // 1. The keys (cookies and passwords share it): one Keychain question per browser, asked here so the
             // window keeps drawing while macOS shows its prompt.
             var keys: [ImportSource: CookieKey] = [:]
-            if options.cookies {
+            if options.cookies || options.passwords {
                 for source in Self.sources(of: choices) {
                     keys[source] = Self.cookieKey(for: source)
                 }
@@ -258,6 +259,13 @@ final class ImportController {
                 Self.saveIcons(reading.icons, profileID: entry.profileID, in: self.profiles.favicons)
             }
             entry.cookiesFound += reading.undecrypted
+            if !entry.profileID.isEmpty, !reading.logins.isEmpty {
+                do {
+                    entry.passwordsImported = try self.profiles.store.passwords.add(reading.logins, profileID: entry.profileID)
+                } catch {
+                    entry.problems.append("Passwords were not imported: \(Self.describe(error))")
+                }
+            }
             entry.problems += reading.problems
             summary.profiles.append(entry)
             self.save(readings, from: index + 1, summary: summary, progress: progress, completion: completion)
@@ -272,6 +280,8 @@ final class ImportController {
         var problems: [String] = []
         /// Cookies that were found but could not be decrypted.
         var undecrypted = 0
+        /// Its saved logins, decrypted: for `PasswordStore` only.
+        var logins: [ImportedLogin] = []
         /// Nothing was read (the browser was opened during the import): no Profile is
         /// created, the summary only gives `problems`.
         var skipped = false
@@ -286,6 +296,7 @@ final class ImportController {
         var cookies: [ImportedCookie] = []
         var undecrypted = 0
         var savedPasswords = 0
+        var logins: [ImportedLogin] = []
         var problems: [String] = []
     }
 
@@ -341,7 +352,8 @@ final class ImportController {
                 }
             }
             readings.append(Reading(
-                choiceID: choice.id, profile: profile, problems: data.problems, undecrypted: data.undecrypted, icons: icons
+                choiceID: choice.id, profile: profile, problems: data.problems, undecrypted: data.undecrypted, logins: data.logins,
+                icons: icons
             ))
         }
         return readings
@@ -434,7 +446,93 @@ final class ImportController {
             }
         }
         data.savedPasswords = ChromiumData.savedPasswordCount(profileFolder: folder)
+        if options.passwords, data.savedPasswords > 0 {
+            progress(ImportProgressEvent(choiceID: choice.id, stage: .readingPasswords))
+            let read = readLogins(folder, key: key, source: choice.source)
+            data.logins = read.logins
+            data.problems += read.problems
+        }
         return data
+    }
+
+    /// A profile folder's saved logins, decrypted, or why there are none.
+    private static func readLogins(
+        _ folder: URL, key: CookieKey?, source: ImportSource
+    ) -> (logins: [ImportedLogin], problems: [String]) {
+        switch key {
+        case .key(let key)?:
+            do {
+                let read = try ChromiumData.logins(profileFolder: folder, key: key)
+                guard read.failed > 0 else { return (read.logins, []) }
+                return (read.logins, [
+                    "\(counted(read.failed, "password")) could not be decrypted and \(read.failed == 1 ? "was" : "were") left out."
+                ])
+            } catch {
+                return ([], ["Passwords could not be read: \(describe(error))"])
+            }
+        case .notFound?:
+            return ([], ["Passwords were not imported: no “\(source.keychainService)” key was found in the Keychain."])
+        case .failed(let status)?:
+            return ([], ["Passwords were not imported: the Keychain could not be read (error \(status))."])
+        case .denied?, nil:
+            return ([], ["Passwords were not imported: Keychain access to “\(source.keychainService)” was not allowed."])
+        }
+    }
+
+    // MARK: Passwords only, into an existing Profile (Settings › Passwords)
+
+    /// A browser profile whose saved passwords can be added to a Usun Profile.
+    struct PasswordSource: Identifiable {
+        let source: ImportSource
+        let folder: URL
+        /// "Arc – Work".
+        let title: String
+        let count: Int
+        var id: String { folder.path }
+    }
+
+    /// Every browser profile with saved passwords. Reads copies of files: not on the main thread.
+    static func passwordSources(applicationSupport: URL = defaultApplicationSupport) -> [PasswordSource] {
+        ImportSource.available(in: applicationSupport).flatMap { source -> [PasswordSource] in
+            let data = source.dataFolder(in: applicationSupport)
+            let state = (try? readCopy(of: data.appendingPathComponent("Local State"))) ?? Data()
+            return ChromiumData.profiles(localState: state).compactMap { profile in
+                let folder = data.appendingPathComponent(profile.directory, isDirectory: true)
+                let count = ChromiumData.savedPasswordCount(profileFolder: folder)
+                guard count > 0 else { return nil }
+                return PasswordSource(source: source, folder: folder, title: "\(source.displayName) – \(profile.name)", count: count)
+            }
+        }
+    }
+
+    /// Adds `from`'s passwords to the Profile `profileID`; logins it already has stay as
+    /// they are. macOS asks for the browser's key. `completion` on the main thread, with a
+    /// sentence for the user.
+    static func importPasswords(
+        _ from: PasswordSource, into profileID: String, passwords: PasswordStore,
+        completion: @escaping (_ message: String, _ ok: Bool) -> Void
+    ) {
+        guard !isRunning(from.source) else {
+            return completion("Quit \(from.source.displayName), then try again.", false)
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let read = readLogins(from.folder, key: cookieKey(for: from.source), source: from.source)
+            DispatchQueue.main.async {
+                guard !read.logins.isEmpty else {
+                    return completion(read.problems.first ?? "No passwords were found.", false)
+                }
+                do {
+                    let added = try passwords.add(read.logins, profileID: profileID)
+                    let kept = read.logins.count - added
+                    let parts = ["\(counted(added, "password")) added from \(from.title)."]
+                        + (kept > 0 ? ["\(kept) already saved and left as \(kept == 1 ? "it was" : "they were")."] : [])
+                        + read.problems
+                    completion(parts.joined(separator: " "), true)
+                } catch {
+                    completion("Passwords were not imported: \(describe(error))", false)
+                }
+            }
+        }
     }
 
     // MARK: Cookies into the engine

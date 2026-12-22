@@ -1,7 +1,7 @@
 import XCTest
 @testable import UsunCore
 
-/// Sidebar drops: before or after a row, into a folder (at its end or its start), at any depth.
+/// Sidebar drops: before or after a row, into a folder (at its end or its start).
 final class TabListDropTests: XCTestCase {
     private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
@@ -24,96 +24,88 @@ final class TabListDropTests: XCTestCase {
         }.joined(separator: " ")
     }
 
-    /// Favorites x, y; Pinned: p0, [F: f0 [G: g0 [H:]]], p1; Today a, b. H is empty.
+    /// Favorites x, y; Pinned: p0 [F: f0] [G: g0] [H:] p1; Today a, b. H is empty.
     private func sample(gOpen: Bool = true) -> TabList {
         TabList([
             tab("b", .today, 1), tab("a", .today, 0),
             tab("y", .favorite, 1), tab("x", .favorite, 0),
-            tab("p1", .pinned, 2), tab("p0", .pinned, 0),
+            tab("p1", .pinned, 4), tab("p0", .pinned, 0),
             tab("g0", .pinned, 0, in: "G"), tab("f0", .pinned, 0, in: "F"),
-        ], folders: [folder("H", in: "G", 1), folder("G", in: "F", 1, open: gOpen), folder("F", in: nil, 1)])
+        ], folders: [folder("H", in: nil, 3), folder("G", in: nil, 2, open: gOpen), folder("F", in: nil, 1)])
     }
 
     // MARK: Into a folder
 
-    func testIntoANestedFolderGoesToItsEnd() {
+    func testIntoAFolderGoesToItsEnd() {
         var list = sample()
         XCTAssertTrue(list.drop(.tab("a"), on: .folder("G"), zone: .into))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: g0 [H:] a]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G: g0 a] [H:] p1")
         XCTAssertEqual(list.today.map(\.id), ["b"])
+        XCTAssertTrue(list.drop(.tab("g0"), on: .folder("F"), zone: .into), "from one folder to another")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 g0] [G: a] [H:] p1")
     }
 
-    func testIntoAnEmptyNestedFolder() {
+    func testIntoAnEmptyFolder() {
         var list = sample()
         XCTAssertTrue(list.drop(.tab("a"), on: .folder("H"), zone: .into))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: g0 [H: a]]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G: g0] [H: a] p1")
     }
 
     func testIntoStartPutsItFirstInTheFolder() {
         var list = sample()
         XCTAssertTrue(list.drop(.tab("p1"), on: .folder("F"), zone: .intoStart))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: p1 f0 [G: g0 [H:]]]")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: p1 f0] [G: g0] [H:]")
     }
 
     func testIntoAClosedFolderOpensIt() {
         var list = sample(gOpen: false)
         XCTAssertTrue(list.drop(.tab("a"), on: .folder("G"), zone: .into))
         XCTAssertEqual(list.folder(id: "G")?.isOpen, true)
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: g0 [H:] a]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G: g0 a] [H:] p1")
     }
 
-    func testAFolderIntoANestedFolder() {
+    func testAFolderNeverGoesIntoAFolder() {
         var list = sample()
-        XCTAssertTrue(list.drop(.tab("p0"), on: .folder("H"), zone: .into))
-        XCTAssertTrue(list.drop(.folder("H"), on: .folder("F"), zone: .into))
-        XCTAssertEqual(describe(list.pinnedTree), "[F: f0 [G: g0] [H: p0]] p1")
-    }
-
-    func testAFolderIsNeverPutInsideItself() {
-        var list = sample()
-        let before = describe(list.pinnedTree)
+        let before = list
         XCTAssertFalse(list.drop(.folder("F"), on: .folder("G"), zone: .into))
+        XCTAssertFalse(list.drop(.folder("F"), on: .folder("G"), zone: .intoStart))
         XCTAssertFalse(list.drop(.folder("F"), on: .folder("F"), zone: .into))
         XCTAssertFalse(list.drop(.folder("F"), on: .tab("g0"), zone: .after))
-        XCTAssertEqual(describe(list.pinnedTree), before)
+        XCTAssertEqual(list, before)
     }
 
     // MARK: Before and after rows
 
-    func testAfterTheLastTabOfANestedFolderStaysInThatFolder() {
+    func testBesideATabInAFolderStaysInThatFolder() {
         var list = sample()
         XCTAssertTrue(list.drop(.tab("a"), on: .tab("g0"), zone: .after))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: g0 a [H:]]] p1")
-    }
-
-    func testBeforeATabInANestedFolder() {
-        var list = sample()
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G: g0 a] [H:] p1")
         XCTAssertTrue(list.drop(.tab("p1"), on: .tab("g0"), zone: .before))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: p1 g0 [H:]]]")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G: p1 g0 a] [H:]")
     }
 
-    func testAfterAFolderGoesBesideItInItsParent() {
+    func testBesideAFolderGoesOutOfFolders() {
         var list = sample()
-        XCTAssertTrue(list.drop(.tab("a"), on: .folder("H"), zone: .after))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: g0 [H:] a]] p1")
+        XCTAssertTrue(list.drop(.tab("g0"), on: .folder("H"), zone: .after))
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G:] [H:] g0 p1")
         XCTAssertTrue(list.drop(.tab("b"), on: .folder("G"), zone: .before))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 b [G: g0 [H:] a]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] b [G:] [H:] g0 p1")
     }
 
     func testMovingDownWithinTheSameParentCountsTheGapItLeaves() {
         var list = sample()
-        XCTAssertTrue(list.drop(.tab("f0"), on: .folder("G"), zone: .after))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: [G: g0 [H:]] f0] p1")
+        XCTAssertTrue(list.drop(.tab("p0"), on: .folder("G"), zone: .after))
+        XCTAssertEqual(describe(list.pinnedTree), "[F: f0] [G: g0] p0 [H:] p1")
         XCTAssertTrue(list.drop(.tab("p0"), on: .tab("p1"), zone: .after))
-        XCTAssertEqual(describe(list.pinnedTree), "[F: [G: g0 [H:]] f0] p1 p0")
+        XCTAssertEqual(describe(list.pinnedTree), "[F: f0] [G: g0] [H:] p1 p0")
     }
 
-    func testAFolderBeforeAndAfterTabs() {
+    func testAFolderBesideTabsAndFolders() {
         var list = sample()
         XCTAssertTrue(list.drop(.folder("G"), on: .tab("p1"), zone: .after))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] p1 [G: g0 [H:]]")
-        XCTAssertTrue(list.drop(.folder("H"), on: .tab("p0"), zone: .before))
-        XCTAssertEqual(describe(list.pinnedTree), "[H:] p0 [F: f0] p1 [G: g0]")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [H:] p1 [G: g0]")
+        XCTAssertTrue(list.drop(.folder("H"), on: .folder("F"), zone: .before))
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [H:] [F: f0] p1 [G: g0]")
     }
 
     func testTodayRowsTakeBeforeAndAfter() {
@@ -131,13 +123,13 @@ final class TabListDropTests: XCTestCase {
         var list = sample()
         XCTAssertFalse(list.drop(.folder("G"), on: .tab("a"), zone: .after))
         XCTAssertFalse(list.drop(.folder("G"), on: .tab("x"), zone: .before))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: g0 [H:]]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G: g0] [H:] p1")
     }
 
     func testDroppingOnItselfChangesNothing() {
         var list = sample()
         XCTAssertFalse(list.drop(.tab("g0"), on: .tab("g0"), zone: .after))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: g0 [H:]]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G: g0] [H:] p1")
     }
 
     // MARK: Zones
@@ -156,5 +148,8 @@ final class TabListDropTests: XCTestCase {
         XCTAssertEqual(TabList.dropZone(atY: 28, height: 32, folder: .closedOrEmpty), .after)
         // Below an open folder's row come its contents: the bottom edge means its start.
         XCTAssertEqual(TabList.dropZone(atY: 28, height: 32, folder: .openWithContents), .intoStart)
+        // A dragged folder goes before or after another, never in.
+        XCTAssertEqual(TabList.dropZone(atY: 12, height: 32, folder: .closedOrEmpty, draggingFolder: true), .before)
+        XCTAssertEqual(TabList.dropZone(atY: 20, height: 32, folder: .closedOrEmpty, draggingFolder: true), .after)
     }
 }

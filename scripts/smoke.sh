@@ -1,12 +1,12 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
-# runs one (devtools also runs devtools-dock).
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
+# runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
 #   popup    popup.html's popups are cancelled and don't take over the tab
 #   session  tabs are saved on quit and restored on the next launch (lazily): a favorite, a
-#             folder (closed) holding a nested folder and a tab, and a Today tab; a tab archived
+#             folder (closed) holding a tab, an empty folder, and a Today tab; a tab archived
 #             right after the folders were made goes to the archive; the selected tab stays in
 #             the sidebar inside a closed folder; a folder deletion asked for during a sheet asks
 #             once the sheet ends; ⌘W on the favorite unloads it (it stays, and loads again when
@@ -23,6 +23,14 @@
 #             docked: every browser closes in time, no helper is left
 #   devtools-dock  DevTools' own Dock side buttons, ⌥⇧⌘D and Open in Separate Window move the
 #             same DevTools (bottom, window, left, window); the app quits with the window open
+#   devtools-close  docked DevTools close with their own ✕ and with ⌥⌘I, and their separate
+#             window with its red button; the page fills the tab again each time
+#   passwords  on a local web server: a login is offered and saved, then offered and filled on
+#             the same site; the same page on another host gets nothing; a changed password
+#             updates it; the database never holds a password in the clear
+#   sidebar-drag  120 random drags of tabs and folders over the real sidebar (no mouse is
+#             moved): each drop does what its marker showed, a closed folder springs open,
+#             and no marker stays, however the drag ends
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab;
 #             other profiles' tabs show their profile's emoji, symbol or letter
 #   welcome  first launch: the welcome card shows; with nothing to import Start browsing
@@ -33,7 +41,7 @@
 #   import   a fake Arc install (scripts/make-import-fixture.py; never the real browsers or the
 #             Keychain) becomes a new profile: its Space's name, emoji, colour and theme, its
 #             tabs (the Arc profile's favorite in Favorites, shown at the end; Pinned with a
-#             folder and a nested folder; Today), Arc's cached icon of one tab by its host,
+#             folder, and the folder that was inside it beside it; Today), Arc's cached icon of one tab by its host,
 #             bookmark, history entry and decrypted cookie (in that profile only); the fake
 #             install's files are left exactly as they were; a relaunch finds the imported
 #             profile again with its favorite, its folders (one closed by the first run) and
@@ -197,11 +205,36 @@ fi
 if want devtools; then
   run_app devtools smoke.html devtools "Usun Smoke OK" "$WORK/devtools" smoke.html
   run_app devtools-dock smoke.html devtools-dock "Usun Smoke OK" "$WORK/devtools-dock" smoke.html
+  run_app devtools-close smoke.html devtools-close "Usun Smoke OK" "$WORK/devtools-close" smoke.html
   # The last choice (Open in Separate Window) is the app's setting now.
   if ! sqlite3 "$WORK/devtools-dock/app.sqlite" "SELECT value FROM settings WHERE key = 'devTools.dock'" | grep -qx undocked; then
     echo "The DevTools dock choice was not saved (devtools-dock)" >&2
     exit 1
   fi
+fi
+if want passwords; then
+  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 -I -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT/tests/Fixtures" >/dev/null 2>&1 &
+  SERVER_PID=$!
+  for _ in $(seq 1 20); do
+    curl -sf "http://localhost:$port/login.html" >/dev/null && break
+    sleep 0.25
+  done
+  run_app passwords "http://localhost:$port/login.html?send=smoke-one" passwords "LOGIN DONE" "$WORK/passwords" login-done.html
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=""
+  [ "$(sqlite3 "$WORK/passwords/app.sqlite" "SELECT count(*) FROM passwords WHERE sealed <> ''")" = 1 ] || {
+    echo "Expected 1 saved login (passwords)" >&2; exit 1; }
+  # Not in the clear, in the database or a log (history has the test page's ?send= address,
+  # so look at the password table alone).
+  if sqlite3 "$WORK/passwords/app.sqlite" ".dump passwords" | grep -q "smoke-two" || grep -q "smoke-two" "$WORK/passwords.log"; then
+    echo "A saved password is stored or logged in the clear (passwords)" >&2
+    exit 1
+  fi
+fi
+if want sidebar-drag; then
+  run_app sidebar-drag smoke.html sidebar-drag "Usun Smoke OK" "$WORK/sidebar-drag" smoke.html 60
 fi
 if want command-bar; then
   run_app command-bar smoke.html command-bar "Usun Smoke OK" "$WORK/command-bar" smoke.html
