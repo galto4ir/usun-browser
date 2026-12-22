@@ -170,7 +170,7 @@ private struct UpdateCard: View {
             CloseGlyph(help: "Hide until the next version", action: close)
                 .accessibilityLabel("Hide").padding(5)
         }
-        .shadow(color: Theme.cosmicViolet.opacity(0.35), radius: 8)
+        .shadow(color: Theme.cosmicViolet.opacity(0.5), radius: 2.5)  // the sidebar clips a wider one
         .environment(\.colorScheme, .dark)
         .animation(.easeOut(duration: 0.2), value: hovering)
         .onHover { hovering = $0 }
