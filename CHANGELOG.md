@@ -26,6 +26,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 **Fixed**
 - The blue drop marker could stay in the sidebar after a drag had ended. It now goes when the
   mouse button comes up, and only shows where a drop would change something.
+- Folders open and close as soon as they are clicked: every click waited some 360 ms to see
+  whether a second one followed. A double-click still renames.
 - A tab dropped while a folder was opening could land beside where the marker was.
 - A tab dropped next to the selected tab of a closed folder vanished into it: the folder opens.
 - Pin Tab puts the tab at the end of Pinned, also with several folders there.

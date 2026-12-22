@@ -53,7 +53,7 @@ enum Theme {
     /// A folder opening or closing: short, so the sidebar's rows are laid out for few
     /// frames (each one costs SwiftUI a pass over every row: the spring's long settling
     /// made the toggle feel slow, bench-library).
-    static let folderToggle = Animation.easeOut(duration: 0.16)
+    static let folderToggle = Animation.easeOut(duration: 0.12)
 
     /// Runs `change` (a folder opening or closing) with its own quick animation: the
     /// sidebar's spring for moved rows stays out of it.
