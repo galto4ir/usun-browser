@@ -4,6 +4,17 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**Added**
+- Screenshots: ⇧⌘2 (View › Capture Page…) freezes the page. Drag an area, or choose Visible
+  Page or Full Page. The PNG is copied and saved to Downloads, and a thumbnail in the corner
+  opens it, drags it into another app or shows it in Finder. In a split it captures the
+  focused pane. No Screen Recording permission is needed.
+- `make smoke`: a `screenshot` scenario.
+
+**Known limits**
+- Full page: images a site loads only while scrolling can be blank, and a page longer than
+  100 megapixels at 1x is cut off (the thumbnail says so).
+
 ## [0.2.0] - 2026-12-22
 
 Chrome extensions, a password manager, website notifications and a faster sidebar.

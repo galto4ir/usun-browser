@@ -501,6 +501,9 @@ bool UBDevToolsClient::OnDevToolsMessage(CefRefPtr<CefBrowser> browser,
                                          size_t message_size) {
   const char* text = static_cast<const char*>(message);
   const int id = MessageID(text, message_size);
+  if (id >= kTabMessageIDBase) {
+    return false;  // UBTab's own call
+  }
   if (id >= kOwnIdBase) {
     // The reply to our DOM.getNodeForLocation: show that node in the Elements panel, the
     // way the page's own "inspect" picker does (an Overlay.inspectNodeRequested event).

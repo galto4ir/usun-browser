@@ -188,6 +188,14 @@ final class SmokeRunner {
             } else if title.hasPrefix("PIP-BLOCKED") {
                 fail("pip.html could not play: \(title)")
             }
+        case .screenshot:
+            if dockStep == 0, title == config.expectedTitle, let window {
+                dockStep = 1
+                Task { @MainActor [self] in
+                    if let problem = await ScreenshotCheck(state: state, window: window).run() { return fail(problem) }
+                    finish(ok: true)
+                }
+            }
         case .benchMemory:
             if !startedMemoryBench, title == config.expectedTitle {
                 startedMemoryBench = true

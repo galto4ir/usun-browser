@@ -261,6 +261,23 @@ typedef NS_ENUM(NSInteger, UBConnection) {
 - (BOOL)canZoom:(UBZoomCommand)command;
 - (void)zoom:(UBZoomCommand)command;
 
+#pragma mark Screenshots
+
+/// The whole page's size, scrolled-out parts included, in the points it is shown at (page
+/// zoom counted in). NSZeroSize if the page doesn't say.
+- (void)measurePage:(void (^)(NSSize size))completion;
+/// A picture of what the tab shows of its page, in the screen's pixels; nil if Chromium
+/// couldn't take it, or the page went away or didn't answer.
+- (void)captureVisiblePage:(void (^)(CGImageRef _Nullable image))completion;
+/// The same of `rect` of the whole page (measurePage:'s points, from its top left), scrolled
+/// into view or not. `scale` 1 is the screen's sharpness.
+- (void)capturePageRect:(NSRect)rect
+                  scale:(double)scale
+             completion:(void (^)(CGImageRef _Nullable image))completion;
+/// Scrolls the page to `position` (its own pixels) at once; `completion` gets where it was,
+/// once the page has drawn itself there.
+- (void)scrollPageTo:(NSPoint)position completion:(void (^)(NSPoint previous))completion;
+
 #pragma mark DevTools
 
 /// The `identifier` of every undocked DevTools window.

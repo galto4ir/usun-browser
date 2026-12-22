@@ -140,6 +140,25 @@ final class DownloadManager: NSObject, ObservableObject, UBDownloadsDelegate {
         }
     }
 
+    /// Saves a file Usun made itself (a screenshot) in the folder, as "name (1)" if the name
+    /// is taken; its "Where from" is `source`. Throws when the folder can't be written.
+    func save(_ data: Data, suggestedName: String, source: String) async throws -> URL {
+        let folder = self.folder
+        let reserved = Set(active.map(\.url.path))
+        let url = try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = DownloadsLibrary.uniqueURL(in: folder, suggestedName: suggestedName) { url in
+                reserved.contains(url.path) || FileManager.default.fileExists(atPath: url.path)
+            }
+            try data.write(to: url, options: .withoutOverwriting)
+            return url
+        }.value
+        Self.recordSource(url: url, sources: [source])
+        ensureWatching()
+        scheduleReload()
+        return url
+    }
+
     // MARK: Actions
 
     func pause(_ download: ActiveDownload) { UBDownloads.shared.pause(download.id) }
