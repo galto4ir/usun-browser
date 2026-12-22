@@ -24,7 +24,7 @@ settings:
     # System include path: silences warnings (e.g. -Wcomma) inside CEF's own headers.
     SYSTEM_HEADER_SEARCH_PATHS: ["$(SRCROOT)/vendor/cef"]
     LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/vendor/cef/build/libcef_dll_wrapper"]
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   UsunBrowserHelper:

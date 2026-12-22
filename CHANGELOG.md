@@ -4,6 +4,43 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.2.0] - 2026-12-22
+
+Chrome extensions, a password manager, website notifications and a faster sidebar.
+
+**New**
+- **Chrome extensions:** click the puzzle piece in the address box, open the Chrome Web Store
+  and choose Add to Chrome. Each Profile has its own. Popups open from the puzzle piece.
+- **Password manager:** fills saved logins when you pick one, offers to save new ones, and
+  imports them from Arc, Chrome, Brave and Edge. Encrypted on your Mac, with the key in your
+  Keychain. Settings › Passwords.
+- **Website notifications** as macOS notifications. A click opens the tab that sent it.
+- **Camera, microphone, location and clipboard:** sites ask once, and you Allow or Block.
+- **Site panel:** click the lock beside the address for the connection, cookies and what the
+  site may do. Settings › Privacy lists every site you decided on.
+
+**Better**
+- Folders open and close the moment you click them.
+- Dragging tabs and folders: they land where the marker shows, and the blue line no longer
+  stays behind.
+- Folders are one level deep. A folder inside another moves out beside it, with its tabs.
+- DevTools close with their ✕, ⌥⌘I and the window's red button.
+
+**Before you update**
+- This version upgrades Usun's data, and 0.1.0 can't open it afterwards. To be able to go
+  back, copy `~/Library/Application Support/Usun Browser` first.
+
+**Known limits**
+- Some extensions work only partly: side panels, tab managers, extension keyboard shortcuts
+  and buttons without a popup don't work.
+- Notifications arrive only while the site's tab is open and loaded. Screen sharing isn't
+  supported yet.
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only.
+
+## Development notes for 0.2.0
+
 **Added**
 - Chrome extensions, per Profile. "Add to Chrome" works in the real Chrome Web Store, which
   opens in a window of its own (Usun Browser › Chrome Web Store); Manage Extensions there turns

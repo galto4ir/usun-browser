@@ -19,7 +19,7 @@ same design, the same Profiles idea and the same principles: no accounts, no tel
 no AI unless you turn it on, and your data stays on your Mac. It blocks ads and trackers by
 default, with no lists downloaded behind your back.
 
-> Status: first public release, 0.1.0 (December 2026). Apple silicon only, not yet notarized.
+> Status: version 0.2.0 (December 2026). Apple silicon only, not yet notarized.
 > Expect rough edges, and please [report what you find](https://github.com/galto4ir/usun-browser/issues).
 
 ## Features
@@ -34,6 +34,8 @@ default, with no lists downloaded behind your back.
 - **Sleeping tabs** free memory after 15 minutes. A Task Manager (⇧Esc) shows what each tab uses.
 - **Automatic picture in picture** when you leave a playing video.
 - **Import** from Arc (its Spaces and tabs), Chrome, Brave and Edge: bookmarks, history and logins.
+- **Chrome extensions** from the Chrome Web Store, per Profile.
+- **Password manager**, encrypted on your Mac, and **website notifications** and permissions.
 - Plays H.264, AAC and HEVC video (Chromium built with proprietary codecs).
 
 ## Download
