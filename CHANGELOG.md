@@ -4,6 +4,27 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.3.3] - 2026-12-22
+
+Downloads you can cancel.
+
+**Fixed**
+- Cancelling a download left it stuck in the list. It now goes away at once.
+- Closing a tab while it was downloading left a stuck download too. It now says Failed, with a
+  Retry button.
+- A tab that is downloading no longer goes to sleep, which stopped its download.
+
+**Better**
+- The small list above the Library button has a ✕ to cancel or remove a download.
+
+**Known limits**
+- Closing a tab still stops its downloads.
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only.
+
+## Development notes for 0.3.3
+
 **Fixed**
 - Cancelling a download left it stuck in the list, and counted as running on quit: Chromium
   reports a cancelled download without its path, and Usun skipped such reports.
