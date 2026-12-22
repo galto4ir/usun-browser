@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 
+#import "UBTab.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 @class UBCookie;
@@ -26,6 +28,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// on the main thread.
 - (void)cookiesForURL:(NSString*)url
            completion:(void (^)(NSArray<UBCookie*>* cookies))completion;
+
+/// Deletes the cookies Chromium would send to `url`. `completion` runs on the main thread
+/// with how many there were.
+- (void)deleteCookiesForURL:(NSString*)url completion:(void (^)(NSInteger count))completion;
+
+/// Tells Chromium the user's answer for `origin`: allowed, blocked, or (nil) to ask.
+- (void)setPermission:(UBPermissionKind)kind origin:(NSString*)origin allowed:(nullable NSNumber*)allowed;
 
 /// Writes pending cookie changes to disk now. `completion` runs on the main thread.
 - (void)flushCookiesWithCompletion:(void (^)(void))completion;

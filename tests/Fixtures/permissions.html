@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Loading</title>
+  <!-- The page's earliest script must already get Usun's Notification. -->
+  <script>const EarlyNotification = window.Notification;</script></head>
+<body>
+  <!-- The "permissions" smoke run: notifications by default, ?camera, ?data (leaves a cookie
+       and local storage behind), ?check (are they still there?). The title says how it went. -->
+  <script>
+    const say = (text) => { document.title = text; };
+    const kept = () => [document.cookie.includes("smoke="), localStorage.smoke === "1"];
+    async function run() {
+      if (location.search === "?camera") {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+          say(stream.getVideoTracks().length === 1 ? "CAMERA OK" : "CAMERA EMPTY");
+        } catch (error) { say("CAMERA " + error.name); }
+      } else if (location.search === "?data") {
+        document.cookie = "smoke=1; max-age=3600";
+        localStorage.smoke = "1";
+        say(kept().every(Boolean) ? "DATA KEPT" : "DATA REFUSED");
+      } else if (location.search === "?check") {
+        const [cookie, storage] = kept();
+        say(cookie || storage ? `DATA LEFT cookie ${cookie} storage ${storage}` : "DATA GONE");
+      } else {
+        say("ASKING");
+        const answer = await Notification.requestPermission();
+        if (answer !== "granted") return say("PERMISSION " + answer);
+        new EarlyNotification("First", { body: "Old", tag: "chat" });
+        const second = new EarlyNotification("Second", { body: "Hello", tag: "chat" });
+        second.onshow = () => say("SHOWN");
+        second.addEventListener("click", () => say("CLICKED"));
+        second.onerror = () => say("NOTIFICATION FAILED");
+      }
+    }
+    onload = () => setTimeout(run, 300);
+  </script>
+</body>
+</html>

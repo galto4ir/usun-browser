@@ -37,6 +37,7 @@ final class SidebarDragCheck {
         await settle()
         guard destination(at: 200) != nil else { return "the sidebar takes no drags" }
 
+        if let problem = await folderClicks(c, below: b) { return problem }
         if let problem = await leftBehind(ids[5]) { return problem }
         if let problem = await closedFolderOpens(ids[5], folder: c) { return problem }
         if let problem = await randomDrops(count: 120) { return problem }
@@ -44,6 +45,57 @@ final class SidebarDragCheck {
     }
 
     // MARK: Checks
+
+    /// A click opens or closes a folder at once (it must not wait to see whether a second
+    /// click follows); a double-click renames it and leaves it as it was.
+    private func folderClicks(_ folder: String, below: String) async -> String? {
+        await settle(0.6)  // the rows just made slide in
+        begin(.tab(state.list.today[0].id))
+        let y = await find { if case .row(.folder(folder), _) = $0 { return true } else { return false } }
+        let lower = await find { if case .row(.folder(below), _) = $0 { return true } else { return false } }
+        isButtonDown = false
+        tracker.ended()
+        guard let y, let lower else { return "the folders' rows were not found" }
+        var waits: [Int] = []
+        for _ in 0..<4 {
+            let wasOpen = state.list.folder(id: folder)?.isOpen
+            let start = Date()
+            click(at: y + 10, count: 1)
+            while state.list.folder(id: folder)?.isOpen == wasOpen, Date().timeIntervalSince(start) < 2 { await settle(0.002) }
+            waits.append(Int(Date().timeIntervalSince(start) * 1000))
+            await settle(0.7)  // past the double-click time
+        }
+        NSLog("Usun smoke: a folder opened or closed %@ ms after the click", waits.map(String.init).joined(separator: ", "))
+        guard waits.allSatisfy({ $0 < 100 }) else { return "a folder waits \(waits) ms after a click" }
+        // Two folders, the second while the first one's rows still move.
+        let before = state.list.folders.map(\.isOpen)
+        click(at: lower + 10, count: 1)
+        await settle(0.05)
+        click(at: y + 10, count: 1)
+        await settle(0.3)
+        let toggled = zip(state.list.folders, before).filter { $0.isOpen != $1 }.map(\.0.id)
+        guard Set(toggled) == [folder, below] else { return "two quick clicks toggled \(toggled.count) of 2 folders" }
+        await settle(0.5)
+        let wasOpen = state.list.folder(id: folder)?.isOpen
+        click(at: y + 10, count: 1)
+        await settle(0.08)
+        click(at: y + 10, count: 2)
+        await settle(0.6)
+        guard state.renamingFolderID == folder else { return "a double-click did not rename the folder" }
+        state.renamingFolderID = nil
+        await settle()
+        return state.list.folder(id: folder)?.isOpen == wasOpen ? nil : "a double-click left the folder toggled"
+    }
+
+    private func click(at y: CGFloat, count: Int) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: point(y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseDown ? 1 : 0)
+            else { continue }
+            NSApp.postEvent(event, atStart: false)
+        }
+    }
 
     /// However a drag ends, its marker goes: SwiftUI is told of no exit here, as happens
     /// when the button comes up elsewhere or the row under the pointer changes.

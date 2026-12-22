@@ -37,13 +37,16 @@ public final class BrowserStore {
     public let bookmarks: BookmarkStore
     /// Each profile's saved logins (same database, passwords sealed).
     public let passwords: PasswordStore
-    static let schemaVersion = 7
+    /// What sites may do (notifications, camera…), per profile.
+    public let permissions: SitePermissionStore
+    static let schemaVersion = 8
 
     public init(database: Database) throws {
         self.database = database
         history = HistoryStore(database: database)
         bookmarks = BookmarkStore(database: database)
         passwords = PasswordStore(database: database)
+        permissions = SitePermissionStore(database: database)
         try migrate()
     }
 
@@ -219,6 +222,9 @@ public final class BrowserStore {
             }
             if version < 7 {
                 try database.execute(PasswordStore.schema)
+            }
+            if version < 8 {
+                try database.execute(SitePermissionStore.schema)
             }
             let broken = try removeOrphanRows()
             guard broken.isEmpty else {

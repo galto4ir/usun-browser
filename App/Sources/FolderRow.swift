@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UsunCore
 
@@ -108,9 +109,14 @@ struct FolderRow: View {
         .padding(.leading, PinnedRow.indent(depth))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        // The double-click first, so a double-click renames without toggling twice.
-        .onTapGesture(count: 2) { if !isRenaming { actions?.onStartRename() } }
-        .onTapGesture { if !isRenaming { actions?.onToggle() } }
+        // One gesture: beside a double-click gesture, SwiftUI holds every click back for
+        // some 360 ms to see whether a second one follows. The second click of a
+        // double-click takes back what the first did, and renames.
+        .onTapGesture {
+            guard !isRenaming, let actions else { return }
+            actions.onToggle()
+            if NSApp.currentEvent?.clickCount == 2 { actions.onStartRename() }
+        }
         .contextMenu {
             if let actions {
                 Button("Rename…", action: actions.onStartRename)

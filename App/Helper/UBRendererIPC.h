@@ -31,3 +31,11 @@
 /// saved for ("https://example.com"), 1 the username, 2 the password (strings). The
 /// renderer drops it unless the frame still shows exactly that origin.
 #define UB_LOGIN_FILL_MESSAGE "usun.login.fill"
+
+/// A frame's Notification (UBNotificationScript.h): argument 0 is "show" or "close"
+/// (string), 1 the frame's address as native code has it, 2 the notification's number in
+/// that page (int), 3 title, 4 body, 5 tag (strings), 6 silent (bool).
+#define UB_NOTIFICATION_MESSAGE "usun.notification"
+
+/// Browser → that frame: the notification 0 (int) got the event 1 ("show", "click"…).
+#define UB_NOTIFICATION_EVENT_MESSAGE "usun.notification.event"

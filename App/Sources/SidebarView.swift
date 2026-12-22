@@ -64,7 +64,8 @@ struct SidebarView: View, Equatable {
     var body: some View {
         let pinnedRows = PinnedRow.rows(state.list.pinnedTree, selectedID: state.selectedID.map(state.list.rowID(of:)))
         VStack(alignment: .leading, spacing: 10) {
-            AddressPill(url: selected?.url ?? "", blockedCount: selected?.blockedCount ?? 0) { state.requestCommandBar(.editCurrent) }
+            AddressPill(url: selected?.url ?? "", blockedCount: selected?.blockedCount ?? 0,
+                        page: selected, context: state.profile) { state.requestCommandBar(.editCurrent) }
 
             GeometryReader { viewport in
                 ScrollView(.vertical, showsIndicators: false) {
@@ -316,6 +317,9 @@ struct AddressPill: View {
     let url: String
     /// Requests blocked on the page; above 0 shows the shield.
     let blockedCount: Int
+    /// The shown tab and its profile's engine context, for the site panel.
+    let page: TabViewModel?
+    let context: UBProfileContext
     let onEdit: () -> Void
 
     @State private var hovering = false
@@ -324,6 +328,17 @@ struct AddressPill: View {
     private var isBlank: Bool { url.isEmpty || url == "about:blank" }
 
     var body: some View {
+        HStack(spacing: 0) {
+            if let page, LoginOrigin.of(url) != nil {
+                SiteInfoButton(model: page, context: context).id(page.id)
+            }
+            address
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(palette.addressFill(hovering: hovering).color))
+        .onHover { hovering = $0 }
+    }
+
+    private var address: some View {
         Button(action: onEdit) {
             HStack(spacing: 0) {
                 Text(isBlank ? "Search or enter address" : CommandBarRanker.displayURL(url))
@@ -342,17 +357,41 @@ struct AddressPill: View {
                     .help("\(blockedCount) ads and trackers blocked on this page")
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.leading, page != nil && LoginOrigin.of(url) != nil ? 2 : 10)
+            .padding(.trailing, 10)
             .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(palette.addressFill(hovering: hovering).color)
-            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(isBlank ? "Search or enter address (⌘L)" : "\(url) (⌘L to edit)")
+    }
+}
+
+/// The lock (or warning) in the address pill: opens the site panel.
+private struct SiteInfoButton: View {
+    @ObservedObject var model: TabViewModel
+    let context: UBProfileContext
+    @State private var hovering = false
+    @State private var showing = false
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        Button { showing.toggle() } label: {
+            Image(systemName: model.connection == .none ? "info.circle" : model.connection.symbol)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(palette.secondaryText.color)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 6).fill(hovering || showing ? palette.hover.color : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 4)
+        .help("Site information")
+        .accessibilityLabel("Site information")
         .onHover { hovering = $0 }
+        .popover(isPresented: $showing, arrowEdge: .bottom) {
+            SiteInfoPanel(model: model, context: context) { showing = false }
+        }
     }
 }
 

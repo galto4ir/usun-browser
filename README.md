@@ -123,6 +123,14 @@ Keychain key, which decrypts the cookies and passwords. Quit the browser you are
 always creates new Profiles; to add only passwords to a Profile you already have, use
 Settings › Passwords. Firefox and open tabs from Chrome-family browsers come later.
 
+## Site permissions and notifications
+
+Click the lock in the address pill to see whether the connection is secure, delete the site's
+cookies and data, and choose what the site may do. A site that wants to send notifications or
+use the camera, microphone, location or clipboard asks once; Settings › Privacy lists your
+answers. Notifications arrive only while the site's tab is open and loaded in Usun: push
+messages to a closed tab or a closed Usun are not supported, nor is sharing the screen.
+
 ## Passwords
 
 Click an empty login field and Usun lists the logins saved for that site; pick one to fill

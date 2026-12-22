@@ -8,6 +8,14 @@ class UBDevToolsClient;
 NS_ASSUME_NONNULL_BEGIN
 
 /// Callbacks from UBTabClient (CEF's UI thread = the main thread).
+@interface UBPermissionRequest ()
+- (instancetype)initWithKinds:(UBPermissionKind)kinds
+                       origin:(NSString*)origin
+                     promptID:(uint64_t)promptID
+                       answer:(void (^)(UBPermissionAnswer answer))answer;
+@property(nonatomic, readonly) uint64_t promptID;
+@end
+
 @interface UBTab ()
 @property(nonatomic, readwrite, copy) NSString* title;
 @property(nonatomic, readwrite) BOOL isLoading;
@@ -50,6 +58,18 @@ NS_ASSUME_NONNULL_BEGIN
           password:(NSString*)password
               rect:(NSRect)rect
         pixelRatio:(double)pixelRatio;
+- (void)requestPermission:(UBPermissionRequest*)request;
+/// Chromium ended the prompt itself (the page went away) or it was answered.
+- (void)permissionPromptEnded:(uint64_t)promptID;
+/// UB_NOTIFICATION_MESSAGE.
+- (void)pageNotification:(NSString*)what
+                     url:(NSString*)url
+                 frameID:(NSString*)frameID
+                  number:(int)number
+                   title:(NSString*)title
+                    body:(NSString*)body
+                     tag:(NSString*)tag
+                  silent:(BOOL)silent;
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
 - (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url;
 /// The page's context menu asked for View Source.

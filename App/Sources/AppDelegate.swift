@@ -72,6 +72,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         TabSleepSettings.shared.load(from: opened.store)
         PasswordController.shared.load(from: opened.store)
         PasswordController.shared.openSettings = { [weak self] in self?.showSettings(.passwords) }
+        PermissionController.shared.load(from: opened.store)
+        PermissionController.shared.context = { [weak profiles] in profiles?.context(for: $0) }
+        PermissionController.shared.openSettings = { [weak self] in self?.showSettings(.privacy) }
+        SiteNotifications.shared.findTab = { [weak self] id in
+            self?.windowControllers.lazy.flatMap(\.session.allModels).first { $0.id == id }
+        }
+        SiteNotifications.shared.open = { [weak self] in self?.openNotifyingTab($0, profileID: $1, origin: $2) }
+        SiteNotifications.shared.start()
         startWatchingMemoryPressure()
         MainActor.assumeIsolated {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
@@ -191,6 +199,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windowControllers.append(controller)
         controller.showWindow(nil)
         return controller
+    }
+
+    /// A website's notification was clicked: shows its tab, or its site if the tab is gone.
+    private func openNotifyingTab(_ model: TabViewModel?, profileID: String, origin: String) {
+        if !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
+        if let model, windowControllers.contains(where: { $0.showNotifyingTab(model) }) { return }
+        if windowControllers.isEmpty { openMainWindow() }
+        guard let controller = keyController, let url = URL(string: origin),
+              controller.session.switchTo(profileID, requestsCommandBar: false) else { return }
+        controller.window?.makeKeyAndOrderFront(nil)
+        controller.session.current.newTab(url: url)
     }
 
     /// Every loaded tab of every window, with its profile's name (the Task Manager's list).

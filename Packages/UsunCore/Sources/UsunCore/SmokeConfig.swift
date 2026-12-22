@@ -45,6 +45,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// page on http://127.0.0.1 is offered nothing and can't be filled; the same login is
         /// not offered again, a new password is an update; pass then, on login-done.html.
         case passwords
+        /// Load `url` (permissions.html on a local web server): it asks for notifications,
+        /// gets them, shows one, and hears of the click, which brings its tab back; an idle
+        /// tab of it stays awake; blocked, it gets nothing; the camera (a fake one) works
+        /// once allowed; its cookies and storage are deleted; pass then.
+        case permissions
         /// Load `url`, then drag tabs and folders over the real sidebar (SidebarDragCheck):
         /// every drop does what its marker showed, and no marker stays; then pass.
         case sidebarDrag = "sidebar-drag"

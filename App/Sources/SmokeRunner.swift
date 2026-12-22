@@ -132,6 +132,8 @@ final class SmokeRunner {
         case .devtoolsClose:
             guard let tab = selected.tab else { return }
             checkDevToolsCloseStep(tab, title: title)
+        case .permissions:
+            checkPermissionsStep(selected, title: title)
         case .passwords:
             checkPasswordsStep(selected, title: title)
         case .sidebarDrag:
@@ -469,6 +471,88 @@ final class SmokeRunner {
             return
         }
         NSLog("Usun smoke: devtools-close step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// permissions: see SmokeConfig.Scenario.permissions. Nothing reaches macOS: neither its
+    /// Notification Center nor its camera question.
+    private func checkPermissionsStep(_ selected: TabViewModel, title: String) {
+        let permissions = PermissionController.shared
+        let sent = SiteNotifications.shared
+        guard let origin = LoginOrigin.of(config.url.absoluteString) else { return fail("no web address") }
+        let first = firstTabID.flatMap { state.model($0) } ?? selected
+        let page = first.tab?.title ?? ""
+        let profileID = first.record.profileID
+        func asks(_ kinds: [SitePermission]) -> Bool {
+            permissions.question.map { $0.origin == origin && $0.kinds == kinds } ?? false
+        }
+        switch dockStep {
+        case 0:  // it asks, and is told
+            guard asks([.notifications]) else { return }
+            firstTabID = selected.id
+            guard page == "ASKING", sent.smokeShown.isEmpty else { return fail("the page went on without an answer: \(page)") }
+            guard selected.connection == .notSecure else { return fail("http counts as connection \(selected.connection.rawValue)") }
+            permissions.answer(true)
+        case 1:  // its two notifications: the second replaced the first (same tag)
+            guard page == "SHOWN" else { return }
+            guard sent.smokeShown.map(\.title) == ["Second"], sent.smokeShown[0].body == "Hello" else {
+                return fail("shown: \(sent.smokeShown.map(\.title))")
+            }
+            state.newTab(url: secondPageURL)
+        case 2:  // idle in the background, it stays awake; the click brings it back
+            guard title == config.expectedTitle, selected.id != first.id else { return }
+            dockStep = -1
+            state.sleepIdleTabs(at: Date().addingTimeInterval(16 * 60)) { [weak self] in
+                guard let self else { return }
+                guard first.isLoaded else { return self.fail("a tab that may notify went to sleep") }
+                sent.smokeClick(sent.smokeShown[0].id)
+                self.dockStep = 3
+            }
+            return
+        case 3:
+            guard page == "CLICKED" else { return }
+            guard selected.id == first.id else { return fail("the click did not show the tab") }
+            first.tab?.loadURL(origin + "/permissions.html?camera")
+        case 4:  // the camera: Block, then (as if changed in Settings) Allow
+            guard asks([.camera]) else { return }
+            permissions.answer(false)
+        case 5:
+            guard page == "CAMERA NotAllowedError" else { return }
+            permissions.set(true, .camera, origin: origin, profileID: profileID)
+            first.tab?.reload()
+        case 6:
+            guard page == "CAMERA OK" else { return }
+            permissions.set(false, .notifications, origin: origin, profileID: profileID)
+            first.tab?.loadURL(origin + "/permissions.html")
+        case 7:  // blocked: told so without a question
+            guard page == "PERMISSION denied" else { return }
+            guard permissions.question == nil else { return fail("a blocked site asked again") }
+            permissions.set(nil, .notifications, origin: origin, profileID: profileID)
+            first.tab?.loadURL(origin + "/permissions.html?data")
+        case 8:
+            guard page == "DATA KEPT" else { return }
+            dockStep = -1
+            SiteData.delete(model: first, context: state.profile) { [weak self] in
+                // The storage part answers nobody: a moment for it.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    first.tab?.loadURL(origin + "/permissions.html?check")
+                    self?.dockStep = 9
+                }
+            }
+            return
+        case 9:
+            guard page.hasPrefix("DATA"), page != "DATA KEPT" else { return }
+            guard page == "DATA GONE" else { return fail("site data left: \(page)") }
+            first.tab?.loadURL(origin + "/permissions.html")
+        case 10:  // back to Ask
+            guard asks([.notifications]) else { return }
+            permissions.answer(nil)
+            finish(ok: true)
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: permissions step \(dockStep) done")
         dockStep += 1
     }
 

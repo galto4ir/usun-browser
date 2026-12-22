@@ -737,7 +737,8 @@ final class WindowState: ObservableObject {
         // DevTools open, or a video in the picture-in-picture window (muted too).
         let inspected = models.values.filter { $0.tab?.hasDevTools == true || $0.isInPictureInPicture }.map(\.id)
         let shown = isShownInWindow ? (shownLayout?.tabIDs ?? []) : []
-        let awake = playing.union(inspected).union(shown).union(TabSleepSettings.shared.keepAwake)
+        let notifying = models.values.filter { $0.isLoaded && PermissionController.shared.mayNotify($0) }.map(\.id)
+        let awake = playing.union(inspected).union(notifying).union(shown).union(TabSleepSettings.shared.keepAwake)
         return TabSleeper.idsToSleep(in: list, selectedID: isShownInWindow ? selectedID : nil, loaded: Set(loaded),
                                      keepAwake: awake, now: date ?? now(), interval: interval)
     }

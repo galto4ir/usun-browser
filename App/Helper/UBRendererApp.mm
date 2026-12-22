@@ -2,6 +2,7 @@
 #import "UBDevToolsIPC.h"
 #import "UBLoginOrigin.h"
 #import "UBLoginScripts.h"
+#import "UBNotificationScript.h"
 #import "UBRendererIPC.h"
 
 #include <unistd.h>
@@ -98,6 +99,10 @@ void UBRendererApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) {
 void UBRendererApp::OnLoadStart(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 TransitionType transition_type) {
+  // Not in OnContextCreated: Chromium adds Notification to the page only after that.
+  if (!devtools_browsers_.contains(browser->GetIdentifier())) {
+    InstallNotifications(frame);
+  }
   if (!frame->IsMain() || devtools_browsers_.contains(browser->GetIdentifier())) {
     return;
   }
@@ -221,6 +226,39 @@ class UBLoginReportHandler : public CefV8Handler {
   IMPLEMENT_REFCOUNTING(UBLoginReportHandler);
 };
 
+/// The native `post` of kNotificationScript.
+class UBNotificationPostHandler : public CefV8Handler {
+ public:
+  explicit UBNotificationPostHandler(CefRefPtr<CefFrame> frame) : frame_(frame) {}
+  UBNotificationPostHandler(const UBNotificationPostHandler&) = delete;
+  UBNotificationPostHandler& operator=(const UBNotificationPostHandler&) = delete;
+
+  bool Execute(const CefString& name,
+               CefRefPtr<CefV8Value> object,
+               const CefV8ValueList& arguments,
+               CefRefPtr<CefV8Value>& retval,
+               CefString& exception) override {
+    if (!frame_->IsValid() || arguments.size() != 6 || !arguments[0]->IsString() || !arguments[1]->IsInt()) {
+      return true;
+    }
+    CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(UB_NOTIFICATION_MESSAGE);
+    CefRefPtr<CefListValue> list = message->GetArgumentList();
+    list->SetString(0, arguments[0]->GetStringValue());
+    list->SetString(1, frame_->GetURL());
+    list->SetInt(2, arguments[1]->GetIntValue());
+    for (size_t i = 2; i < 5; ++i) {
+      list->SetString(i + 1, arguments[i]->IsString() ? arguments[i]->GetStringValue() : CefString());
+    }
+    list->SetBool(6, arguments[5]->IsBool() && arguments[5]->GetBoolValue());
+    frame_->SendProcessMessage(PID_BROWSER, message);
+    return true;
+  }
+
+ private:
+  CefRefPtr<CefFrame> frame_;
+  IMPLEMENT_REFCOUNTING(UBNotificationPostHandler);
+};
+
 /// Fills the login of a UB_LOGIN_FILL_MESSAGE, only into the origin it was saved for: the
 /// frame may have gone to another page since the user picked it.
 void FillLogin(CefRefPtr<CefFrame> frame, CefRefPtr<CefListValue> arguments) {
@@ -263,6 +301,19 @@ bool UBRendererApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
     FillLogin(frame, message->GetArgumentList());
     return true;
   }
+  if (source_process == PID_BROWSER && message->GetName() == UB_NOTIFICATION_EVENT_MESSAGE && frame) {
+    auto found = notifications_.find(frame->GetIdentifier().ToString());
+    if (found != notifications_.end()) {
+      const auto target = found->second;  // a handler may end the page
+      if (target.first->Enter()) {
+        CefRefPtr<CefListValue> list = message->GetArgumentList();
+        target.second->ExecuteFunction(nullptr, {CefV8Value::CreateInt(list->GetInt(0)),
+                                                 CefV8Value::CreateString(list->GetString(1))});
+        target.first->Exit();
+      }
+    }
+    return true;
+  }
   if (source_process != PID_BROWSER || message->GetName() != UB_MEDIA_QUERY_MESSAGE || !frame) {
     return false;
   }
@@ -279,6 +330,29 @@ bool UBRendererApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
     frame->SendProcessMessage(PID_BROWSER, CefProcessMessage::Create(UB_MEDIA_PLAYING_MESSAGE));
   }
   return true;
+}
+
+void UBRendererApp::InstallNotifications(CefRefPtr<CefFrame> frame) {
+  CefRefPtr<CefV8Context> context = frame->GetV8Context();
+  if (!context || !context->Enter()) {
+    return;
+  }
+  CefRefPtr<CefV8Value> install;
+  CefRefPtr<CefV8Exception> exception;
+  if (context->Eval(kNotificationScript, CefString(), 0, install, exception) && install && install->IsFunction()) {
+    CefRefPtr<CefV8Value> fire = install->ExecuteFunction(
+        nullptr, {CefV8Value::CreateFunction("post", new UBNotificationPostHandler(frame))});
+    if (fire && fire->IsFunction()) {
+      notifications_[frame->GetIdentifier().ToString()] = {context, fire};
+    }
+  }
+  context->Exit();
+}
+
+void UBRendererApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
+                                      CefRefPtr<CefFrame> frame,
+                                      CefRefPtr<CefV8Context> context) {
+  std::erase_if(notifications_, [&](const auto& entry) { return entry.second.first->IsSame(context); });
 }
 
 void UBRendererApp::OnContextCreated(CefRefPtr<CefBrowser> browser,

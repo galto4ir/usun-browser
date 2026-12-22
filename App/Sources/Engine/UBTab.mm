@@ -109,7 +109,56 @@ constexpr char kClosePictureInPictureScript[] =
 @implementation UBLoginEvent
 @end
 
+@implementation UBPermissionRequest {
+  void (^_answer)(UBPermissionAnswer answer);
+}
+
+- (instancetype)initWithKinds:(UBPermissionKind)kinds
+                       origin:(NSString*)origin
+                     promptID:(uint64_t)promptID
+                       answer:(void (^)(UBPermissionAnswer answer))answer {
+  if ((self = [super init])) {
+    _kinds = kinds;
+    _origin = [origin copy];
+    _promptID = promptID;
+    _answer = [answer copy];
+  }
+  return self;
+}
+
+- (BOOL)isAnswered {
+  return _answer == nil;
+}
+
+- (void)answer:(UBPermissionAnswer)answer {
+  void (^once)(UBPermissionAnswer) = _answer;
+  _answer = nil;
+  if (once) once(answer);
+}
+
+- (void)dealloc {
+  if (_answer) _answer(UBPermissionAnswerDismiss);
+}
+
+@end
+
+@interface UBPageNotification ()
+@property(nonatomic, readwrite) BOOL isClose;
+@property(nonatomic, readwrite, copy) NSString* url;
+@property(nonatomic, readwrite, copy) NSString* frameID;
+@property(nonatomic, readwrite) NSInteger number;
+@property(nonatomic, readwrite, copy) NSString* title;
+@property(nonatomic, readwrite, copy) NSString* body;
+@property(nonatomic, readwrite, copy) NSString* tag;
+@property(nonatomic, readwrite) BOOL silent;
+@end
+
+@implementation UBPageNotification
+@end
+
 @implementation UBTab {
+  /// Prompts Chromium waits on, by its id.
+  NSMutableDictionary<NSNumber*, UBPermissionRequest*>* _permissionPrompts;
   CefRefPtr<UBTabClient> _client;
   CefRefPtr<CefBrowser> _browser;
   CefRefPtr<UBDevToolsClient> _devTools;  // from the request until OnBeforeClose
@@ -830,6 +879,106 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   event.y = (int)point.y;
   _browser->GetHost()->SendMouseClickEvent(event, MBT_LEFT, false, 1);
   _browser->GetHost()->SendMouseClickEvent(event, MBT_LEFT, true, 1);
+}
+
+- (void)requestPermission:(UBPermissionRequest*)request {
+  id<UBTabDelegate> delegate = self.delegate;
+  if (![delegate respondsToSelector:@selector(tab:requestsPermission:)]) {
+    [request answer:UBPermissionAnswerDismiss];
+    return;
+  }
+  if (request.promptID != 0) {
+    if (!_permissionPrompts) _permissionPrompts = [NSMutableDictionary dictionary];
+    _permissionPrompts[@(request.promptID)] = request;
+  }
+  [delegate tab:self requestsPermission:request];
+}
+
+- (void)permissionPromptEnded:(uint64_t)promptID {
+  UBPermissionRequest* request = _permissionPrompts[@(promptID)];
+  [_permissionPrompts removeObjectForKey:@(promptID)];
+  id<UBTabDelegate> delegate = self.delegate;
+  if (request && !request.isAnswered && [delegate respondsToSelector:@selector(tab:permissionRequestEnded:)]) {
+    [delegate tab:self permissionRequestEnded:request];
+  }
+}
+
+- (void)pageNotification:(NSString*)what
+                     url:(NSString*)url
+                 frameID:(NSString*)frameID
+                  number:(int)number
+                   title:(NSString*)title
+                    body:(NSString*)body
+                     tag:(NSString*)tag
+                  silent:(BOOL)silent {
+  id<UBTabDelegate> delegate = self.delegate;
+  if (![delegate respondsToSelector:@selector(tab:notification:)]) {
+    return;
+  }
+  UBPageNotification* notification = [[UBPageNotification alloc] init];
+  notification.isClose = [what isEqualToString:@"close"];
+  notification.url = url;
+  notification.frameID = frameID;
+  notification.number = number;
+  notification.title = title;
+  notification.body = body;
+  notification.tag = tag;
+  notification.silent = silent;
+  [delegate tab:self notification:notification];
+}
+
+- (void)sendNotificationEvent:(NSString*)event number:(NSInteger)number frameID:(NSString*)frameID {
+  CefRefPtr<CefFrame> frame = _browser && !_closing ? _browser->GetFrameByIdentifier(frameID.UTF8String) : nullptr;
+  if (!frame || !frame->IsValid()) {
+    return;
+  }
+  CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(UB_NOTIFICATION_EVENT_MESSAGE);
+  message->GetArgumentList()->SetInt(0, (int)number);
+  message->GetArgumentList()->SetString(1, event.UTF8String);
+  frame->SendProcessMessage(PID_RENDERER, message);
+}
+
+- (BOOL)clearStorageForOrigin:(NSString*)origin {
+  if (!_browser || _closing) {
+    return NO;
+  }
+  CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+  params->SetString("origin", origin.UTF8String);
+  params->SetString("storageTypes", "all");
+  return _browser->GetHost()->ExecuteDevToolsMethod(0, "Storage.clearDataForOrigin", params) != 0;
+}
+
+- (UBConnection)connection {
+  const std::string url = _browser ? _browser->GetMainFrame()->GetURL().ToString() : std::string();
+  if (url.rfind("http://", 0) == 0) {
+    return UBConnectionNotSecure;
+  }
+  CefRefPtr<CefNavigationEntry> entry = url.rfind("https://", 0) == 0 ? _browser->GetHost()->GetVisibleNavigationEntry() : nullptr;
+  CefRefPtr<CefSSLStatus> status = entry ? entry->GetSSLStatus() : nullptr;
+  if (!status) {
+    return UBConnectionNone;
+  }
+  // The low 16 bits are problems with the certificate; the rest are notes.
+  if ((status->GetCertStatus() & 0xFFFF) != 0) {
+    return UBConnectionBadCertificate;
+  }
+  if (!status->IsSecureConnection()) {
+    return UBConnectionNotSecure;
+  }
+  return status->GetContentStatus() == SSL_CONTENT_NORMAL_CONTENT ? UBConnectionSecure : UBConnectionMixed;
+}
+
+- (NSString*)certificateIssuer {
+  CefRefPtr<CefNavigationEntry> entry = _browser ? _browser->GetHost()->GetVisibleNavigationEntry() : nullptr;
+  CefRefPtr<CefSSLStatus> status = entry ? entry->GetSSLStatus() : nullptr;
+  CefRefPtr<CefX509Certificate> certificate = status ? status->GetX509Certificate() : nullptr;
+  if (!certificate || !certificate->GetIssuer()) {
+    return nil;
+  }
+  std::vector<CefString> names;
+  certificate->GetIssuer()->GetOrganizationNames(names);
+  const NSString* name = ToNSString(names.empty() ? certificate->GetIssuer()->GetDisplayName() : names[0]);
+  return name.length > 0 ? [name copy] : nil;
 }
 
 - (NSString*)mainFrameID {
