@@ -155,7 +155,7 @@ final class ImporterTests: XCTestCase {
         // The sidebar shows the same tree.
         let list = TabList(tabs, folders: folders)
         XCTAssertEqual(list.favorites.map(\.title), ["fav-1", "fav-2"])
-        XCTAssertEqual(list.pinned.map(\.title), ["top", "inside", "deep", "after", "last"])
+        XCTAssertEqual(list.pinned.map(\.title), ["top", "inside", "after", "deep", "last"])
     }
 
     func testThemeAndIconAreSaved() throws {

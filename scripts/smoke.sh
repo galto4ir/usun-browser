@@ -1,12 +1,12 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
 #   popup    popup.html's popups are cancelled and don't take over the tab
 #   session  tabs are saved on quit and restored on the next launch (lazily): a favorite, a
-#             folder (closed) holding a nested folder and a tab, and a Today tab; a tab archived
+#             folder (closed) holding a tab, an empty folder, and a Today tab; a tab archived
 #             right after the folders were made goes to the archive; the selected tab stays in
 #             the sidebar inside a closed folder; a folder deletion asked for during a sheet asks
 #             once the sheet ends; ⌘W on the favorite unloads it (it stays, and loads again when
@@ -28,6 +28,9 @@
 #   passwords  on a local web server: a login is offered and saved, then offered and filled on
 #             the same site; the same page on another host gets nothing; a changed password
 #             updates it; the database never holds a password in the clear
+#   sidebar-drag  120 random drags of tabs and folders over the real sidebar (no mouse is
+#             moved): each drop does what its marker showed, a closed folder springs open,
+#             and no marker stays, however the drag ends
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab;
 #             other profiles' tabs show their profile's emoji, symbol or letter
 #   welcome  first launch: the welcome card shows; with nothing to import Start browsing
@@ -38,7 +41,7 @@
 #   import   a fake Arc install (scripts/make-import-fixture.py; never the real browsers or the
 #             Keychain) becomes a new profile: its Space's name, emoji, colour and theme, its
 #             tabs (the Arc profile's favorite in Favorites, shown at the end; Pinned with a
-#             folder and a nested folder; Today), Arc's cached icon of one tab by its host,
+#             folder, and the folder that was inside it beside it; Today), Arc's cached icon of one tab by its host,
 #             bookmark, history entry and decrypted cookie (in that profile only); the fake
 #             install's files are left exactly as they were; a relaunch finds the imported
 #             profile again with its favorite, its folders (one closed by the first run) and
@@ -229,6 +232,9 @@ if want passwords; then
     echo "A saved password is stored or logged in the clear (passwords)" >&2
     exit 1
   fi
+fi
+if want sidebar-drag; then
+  run_app sidebar-drag smoke.html sidebar-drag "Usun Smoke OK" "$WORK/sidebar-drag" smoke.html 60
 fi
 if want command-bar; then
   run_app command-bar smoke.html command-bar "Usun Smoke OK" "$WORK/command-bar" smoke.html

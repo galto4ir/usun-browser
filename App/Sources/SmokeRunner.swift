@@ -134,6 +134,13 @@ final class SmokeRunner {
             checkDevToolsCloseStep(tab, title: title)
         case .passwords:
             checkPasswordsStep(selected, title: title)
+        case .sidebarDrag:
+            guard title == config.expectedTitle, dockStep == 0, let window else { return }
+            dockStep = 1
+            Task { @MainActor [self] in
+                if let problem = await SidebarDragCheck(state: state, window: window).run() { return fail(problem) }
+                finish(ok: true)
+            }
         case .commandBar:
             checkCommandBarStep(selected, title: title)
         case .blocking:
@@ -1553,7 +1560,7 @@ final class SmokeRunner {
     }
 
     /// The imported profile's Pinned section, as `describe` writes it.
-    static let importedTree = "smoke.html, Smoke Folder[https://icon.usun.test/, Smoke Inner[https://inner.usun.test/]]"
+    static let importedTree = "smoke.html, Smoke Folder[https://icon.usun.test/], Smoke Inner[https://inner.usun.test/]"
 
     /// A Pinned tree in one line: file pages by name, folders with their children in [].
     static func describe(_ nodes: [PinnedNode]) -> String {
@@ -1649,10 +1656,10 @@ final class SmokeRunner {
     }
 
     /// The Pinned tree session-write leaves (smoke.html inside the closed folder).
-    static let sessionTree = "Smoke Folder[Smoke Inner[], smoke.html]"
+    static let sessionTree = "Smoke Inner[], Smoke Folder[smoke.html]"
 
-    /// session-write, once tab-two.html (a Today tab) has loaded: a favorite, a folder
-    /// with a nested folder and the first tab inside, closed, all made through the
+    /// session-write, once tab-two.html (a Today tab) has loaded: a favorite, an
+    /// empty folder, and a closed folder with the first tab inside, all made through the
     /// sidebar's own WindowState operations. Then a tab is archived before anything is
     /// saved, so the archive has to save the new folders too.
     private func buildSessionTree() -> String? {
@@ -1663,7 +1670,7 @@ final class SmokeRunner {
               let favorite = state.newTab(url: favoriteURL, select: false),
               let extra = state.newTab(select: false) else { return "could not open the extra tabs" }
         state.addToFavorites(favorite.id)
-        guard let folder = state.newFolder(), let inner = state.newFolder(in: folder) else {
+        guard let folder = state.newFolder(), let inner = state.newFolder() else {
             return "could not create the folders"
         }
         state.renameFolder(folder, to: "Smoke Folder")

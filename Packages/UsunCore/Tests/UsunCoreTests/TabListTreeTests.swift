@@ -1,7 +1,7 @@
 import XCTest
 @testable import UsunCore
 
-/// Favorites, the Pinned tree (tabs and nested folders) and Today.
+/// Favorites, Pinned (tabs and folders, one level deep) and Today.
 final class TabListTreeTests: XCTestCase {
     private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
@@ -14,7 +14,7 @@ final class TabListTreeTests: XCTestCase {
         FolderRecord(id: id, profileID: "personal", parentID: parent, title: "Folder \(id)", position: position, isOpen: open)
     }
 
-    /// The Pinned tree as text: "a", "[F: a b [G: c]]".
+    /// Pinned as text: "a [F: b c]".
     private func describe(_ nodes: [PinnedNode]) -> String {
         nodes.map { node in
             switch node {
@@ -41,26 +41,26 @@ final class TabListTreeTests: XCTestCase {
         }
     }
 
-    /// Favorites x, y; Pinned: p0, [F: f0 [G: g0]], p1; Today a, b.
+    /// Favorites x, y; Pinned: p0, [F: f0], [G: g0], p1; Today a, b.
     private func sample() -> TabList {
         TabList([
             tab("b", .today, 1), tab("a", .today, 0),
             tab("y", .favorite, 1), tab("x", .favorite, 0),
-            tab("p1", .pinned, 2), tab("p0", .pinned, 0),
+            tab("p1", .pinned, 3), tab("p0", .pinned, 0),
             tab("g0", .pinned, 0, in: "G"), tab("f0", .pinned, 0, in: "F"),
-        ], folders: [folder("G", in: "F", 1), folder("F", in: nil, 1)])
+        ], folders: [folder("G", in: nil, 2), folder("F", in: nil, 1)])
     }
 
     func testBuildingFromRecordsAndFolders() {
         let list = sample()
         XCTAssertEqual(list.favorites.map(\.id), ["x", "y"])
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: g0]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G: g0] p1")
         XCTAssertEqual(list.today.map(\.id), ["a", "b"])
         XCTAssertEqual(list.pinned.map(\.id), ["p0", "f0", "g0", "p1"], "pinned is depth-first")
         XCTAssertEqual(list.folders.map(\.id), ["F", "G"])
         XCTAssertEqual(list.all.map(\.id), ["x", "y", "p0", "f0", "g0", "p1", "a", "b"])
-        XCTAssertEqual(list.items(inFolder: nil), [.tab("p0"), .folder("F"), .tab("p1")])
-        XCTAssertEqual(list.items(inFolder: "F"), [.tab("f0"), .folder("G")])
+        XCTAssertEqual(list.items(inFolder: nil), [.tab("p0"), .folder("F"), .folder("G"), .tab("p1")])
+        XCTAssertEqual(list.items(inFolder: "F"), [.tab("f0")])
         assertPositionsAreDense(list)
     }
 
@@ -76,25 +76,33 @@ final class TabListTreeTests: XCTestCase {
         XCTAssertNil(list.folder(id: "O")?.parentID)
         XCTAssertNil(list.folder(id: "S")?.parentID, "a folder is not its own parent")
         XCTAssertEqual(Set(list.folders.map(\.id)), ["F", "A", "B", "O", "S"], "a cycle is broken, nothing is lost")
-        XCTAssertTrue(list.folder(id: "A")?.parentID == nil || list.folder(id: "B")?.parentID == nil)
+        XCTAssertTrue(list.folders.allSatisfy { $0.parentID == nil })
         assertPositionsAreDense(list)
     }
 
-    func testAddingFoldersAtTheTopAndInsideAFolderAndRenaming() {
+    func testFoldersInsideFoldersMoveOutRightAfterTheFolderTheyWereIn() {
+        // p0, [F: f0 [G: g0 [H: h0]] f1 [I:]], [J:], p1
+        let list = TabList([
+            tab("p0", .pinned, 0), tab("p1", .pinned, 3), tab("f0", .pinned, 0, in: "F"), tab("f1", .pinned, 2, in: "F"),
+            tab("g0", .pinned, 0, in: "G"), tab("h0", .pinned, 0, in: "H"),
+        ], folders: [folder("I", in: "F", 3), folder("H", in: "G", 1, open: false), folder("J", in: nil, 2),
+                     folder("G", in: "F", 1), folder("F", in: nil, 1)])
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 f1] [G: g0] [H: h0] [I:] [J:] p1")
+        XCTAssertEqual(list.folder(id: "H")?.isOpen, false)
+        XCTAssertEqual(list.folder(id: "H")?.title, "Folder H")
+        assertPositionsAreDense(list)
+        XCTAssertEqual(TabList(list.all, folders: list.folders), list, "loading it again changes nothing")
+    }
+
+    func testAddingFoldersAndRenaming() {
         var list = sample()
         XCTAssertTrue(list.addFolder(folder("N")))
-        XCTAssertEqual(describe(list.pinnedTree), "[N:] p0 [F: f0 [G: g0]] p1", "a new folder goes to the top of Pinned")
-        XCTAssertTrue(list.addFolder(folder("M"), inFolder: "G"))
-        XCTAssertEqual(describe(list.pinnedTree), "[N:] p0 [F: f0 [G: [M:] g0]] p1")
-        XCTAssertTrue(list.addFolder(folder("L"), inFolder: "F", at: 99))
-        XCTAssertEqual(describe(list.pinnedTree), "[N:] p0 [F: f0 [G: [M:] g0] [L:]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "[N:] p0 [F: f0] [G: g0] p1", "a new folder goes to the top of Pinned")
+        XCTAssertTrue(list.addFolder(folder("M", in: "G"), at: 99))
+        XCTAssertEqual(describe(list.pinnedTree), "[N:] p0 [F: f0] [G: g0] p1 [M:]", "never inside a folder")
         XCTAssertFalse(list.addFolder(folder("N")), "an id that is taken")
-        XCTAssertFalse(list.addFolder(folder("Q"), inFolder: "missing"))
-        XCTAssertNil(list.folder(id: "Q"))
-
         list.renameFolder(id: "M", to: "Mail")
         XCTAssertEqual(list.folder(id: "M")?.title, "Mail")
-        XCTAssertEqual(list.folder(id: "M")?.parentID, "G")
         assertPositionsAreDense(list)
     }
 
@@ -111,22 +119,22 @@ final class TabListTreeTests: XCTestCase {
     func testMovingATabIntoAFolderAndOut() {
         var list = sample()
         XCTAssertTrue(list.moveTab(id: "a", toFolder: "G", index: 0))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: a g0]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0] [G: a g0] p1")
         XCTAssertEqual(list.tab(id: "a")?.section, .pinned)
         XCTAssertEqual(list.tab(id: "a")?.folderID, "G")
         XCTAssertEqual(list.today.map(\.id), ["b"])
         assertPositionsAreDense(list)
 
         XCTAssertTrue(list.moveTab(id: "g0", toFolder: nil, index: 1))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 g0 [F: f0 [G: a]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 g0 [F: f0] [G: a] p1")
         XCTAssertNil(list.tab(id: "g0")?.folderID)
 
         XCTAssertTrue(list.moveTab(id: "p1", toFolder: "F", index: -3))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 g0 [F: p1 f0 [G: a]]")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 g0 [F: p1 f0] [G: a]")
 
         // Within one parent the index is where it ends up.
         XCTAssertTrue(list.moveTab(id: "p1", toFolder: "F", index: 1))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 g0 [F: f0 p1 [G: a]]")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 g0 [F: f0 p1] [G: a]")
 
         XCTAssertFalse(list.moveTab(id: "b", toFolder: "missing", index: 0))
         XCTAssertEqual(list.tab(id: "b")?.section, .today, "a refused move changes nothing")
@@ -143,53 +151,40 @@ final class TabListTreeTests: XCTestCase {
         list.move(id: "f0", to: .favorite, index: 1)
         XCTAssertEqual(list.favorites.map(\.id), ["x", "f0", "y"])
         XCTAssertNil(list.tab(id: "f0")?.folderID)
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: [G: g0]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F:] [G: g0] p1")
         assertPositionsAreDense(list)
 
         list.move(id: "f0", to: .pinned, index: 0)
-        XCTAssertEqual(describe(list.pinnedTree), "f0 p0 [F: [G: g0]] p1", ".pinned means the top level")
+        XCTAssertEqual(describe(list.pinnedTree), "f0 p0 [F:] [G: g0] p1", ".pinned means the top level")
         list.move(id: "x", to: .today, index: 99)
         XCTAssertEqual(list.favorites.map(\.id), ["y"])
         XCTAssertEqual(list.today.map(\.id), ["a", "b", "x"])
         assertPositionsAreDense(list)
     }
 
-    func testMovingAFolderIntoAFolderButNeverIntoItself() {
+    func testMovingAFolder() {
         var list = sample()
-        XCTAssertTrue(list.addFolder(folder("H"), inFolder: nil, at: 3))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: f0 [G: g0]] p1 [H:]")
-
-        XCTAssertTrue(list.moveFolder(id: "F", toFolder: "H", index: 0))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 p1 [H: [F: f0 [G: g0]]]")
-        XCTAssertEqual(list.pinned.map(\.id), ["p0", "p1", "f0", "g0"])
-        assertPositionsAreDense(list)
-
-        XCTAssertFalse(list.moveFolder(id: "H", toFolder: "H", index: 0), "into itself")
-        XCTAssertFalse(list.moveFolder(id: "H", toFolder: "G", index: 0), "into its own subfolder")
-        XCTAssertFalse(list.moveFolder(id: "F", toFolder: "missing", index: 0))
-        XCTAssertFalse(list.moveFolder(id: "missing", toFolder: nil, index: 0))
-        XCTAssertEqual(describe(list.pinnedTree), "p0 p1 [H: [F: f0 [G: g0]]]")
-
-        XCTAssertTrue(list.moveFolder(id: "G", toFolder: nil, index: 0))
-        XCTAssertEqual(describe(list.pinnedTree), "[G: g0] p0 p1 [H: [F: f0]]")
-        XCTAssertTrue(list.moveFolder(id: "G", toFolder: nil, index: 1), "within its parent")
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [G: g0] p1 [H: [F: f0]]")
+        XCTAssertTrue(list.moveFolder(id: "F", index: 99))
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [G: g0] p1 [F: f0]")
+        XCTAssertTrue(list.moveFolder(id: "F", index: 0))
+        XCTAssertEqual(describe(list.pinnedTree), "[F: f0] p0 [G: g0] p1")
+        XCTAssertEqual(list.pinned.map(\.id), ["f0", "p0", "g0", "p1"], "its tabs go with it")
+        XCTAssertFalse(list.moveFolder(id: "missing", index: 0))
         assertPositionsAreDense(list)
     }
 
     func testDeletingAFolderReturnsTheTabsItHeld() {
         var list = sample()
-        XCTAssertEqual(list.removeFolder(id: "F"), ["f0", "g0"])
-        XCTAssertEqual(describe(list.pinnedTree), "p0 p1")
-        XCTAssertNil(list.folder(id: "G"), "subfolders go too")
-        XCTAssertNil(list.tab(id: "g0"))
+        XCTAssertEqual(list.removeFolder(id: "F"), ["f0"])
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [G: g0] p1")
+        XCTAssertNil(list.tab(id: "f0"))
         XCTAssertEqual(list.removeFolder(id: "F"), [])
         assertPositionsAreDense(list)
 
         var empty = sample()
         XCTAssertTrue(empty.addFolder(folder("E")))
         XCTAssertEqual(empty.removeFolder(id: "E"), [])
-        XCTAssertEqual(describe(empty.pinnedTree), "p0 [F: f0 [G: g0]] p1")
+        XCTAssertEqual(describe(empty.pinnedTree), "p0 [F: f0] [G: g0] p1")
     }
 
     func testRemovingAndUpdatingATabInAFolder() {
@@ -202,7 +197,7 @@ final class TabListTreeTests: XCTestCase {
         XCTAssertEqual(list.tab(id: "g0")?.title, "New")
         XCTAssertEqual(list.tab(id: "g0")?.folderID, "G", "update doesn't move a tab")
         XCTAssertEqual(list.remove(id: "f0")?.id, "f0")
-        XCTAssertEqual(describe(list.pinnedTree), "p0 [F: [G: g0]] p1")
+        XCTAssertEqual(describe(list.pinnedTree), "p0 [F:] [G: g0] p1")
         XCTAssertEqual(list.remove(id: "x")?.id, "x")
         XCTAssertEqual(list.favorites.map(\.id), ["y"])
         assertPositionsAreDense(list)
@@ -263,7 +258,7 @@ final class TabListTreeTests: XCTestCase {
             let target: String? = generator.next() % 3 == 0 ? nil : folderIDs[Int(generator.next() % 2)]
             switch pick {
             case 0: list.moveTab(id: tabID, toFolder: target, index: index)
-            case 1: list.moveFolder(id: folderIDs[Int(generator.next() % 2)], toFolder: target, index: index)
+            case 1: list.moveFolder(id: folderIDs[Int(generator.next() % 2)], index: index)
             case 2: list.move(id: tabID, to: [.favorite, .today][Int(generator.next() % 2)], index: index)
             default: list.move(id: tabID, to: .pinned, index: index)
             }

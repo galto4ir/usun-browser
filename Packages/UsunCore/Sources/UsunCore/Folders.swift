@@ -1,7 +1,8 @@
 import Foundation
 
-/// A folder in a profile's Pinned section. Folders nest: `parentID` is the folder it is in,
-/// or nil at the top level. The tabs and folders in one parent share one position sequence.
+/// A folder of tabs in a profile's Pinned section. `parentID` is nil in the sidebar, whose
+/// folders are one level deep; imports from Arc and data saved by 0.1.0 may have folders
+/// inside folders, which `TabList` moves out when it loads them.
 public struct FolderRecord: Equatable, Hashable, Sendable, Identifiable {
     public var id: String
     public var profileID: String

@@ -24,7 +24,7 @@ default, with no lists downloaded behind your back.
 
 ## Features
 
-- **Arc-style sidebar:** address, a favorites grid, Pinned tabs with nested folders, then Today.
+- **Arc-style sidebar:** address, a favorites grid, Pinned tabs with folders, then Today.
 - **Profiles** with their own logins, cookies, history and theme, switched with a swipe or a click.
 - **Per-Profile themes:** colour, light or dark, intensity and grain, over a glass window.
 - **Split view:** up to four tabs side by side (⌘D).

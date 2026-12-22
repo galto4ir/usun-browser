@@ -124,7 +124,7 @@ struct SplitRow: View {
             Button("Pinned") { actions.onMoveToFolder(nil) }
                 .disabled(isPinned && folderID == nil)
             ForEach(folders) { choice in
-                Button(String(repeating: "    ", count: choice.depth) + choice.title) { actions.onMoveToFolder(choice.id) }
+                Button(choice.title) { actions.onMoveToFolder(choice.id) }
                     .disabled(choice.id == folderID)
             }
         }
