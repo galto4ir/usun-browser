@@ -188,6 +188,14 @@ final class SmokeRunner {
             } else if title.hasPrefix("PIP-BLOCKED") {
                 fail("pip.html could not play: \(title)")
             }
+        case .downloadCancel:
+            if dockStep == 0, title == config.expectedTitle {
+                dockStep = 1
+                Task { @MainActor [self] in
+                    if let problem = await downloadCancelProblem() { return fail(problem) }
+                    finish(ok: true)
+                }
+            }
         case .windowFrame:
             if dockStep == 0, title == config.expectedTitle {
                 dockStep = 1
@@ -903,6 +911,72 @@ final class SmokeRunner {
                 }
             }
         }
+    }
+
+    /// download-cancel: see SmokeConfig.
+    @MainActor
+    private func downloadCancelProblem() async -> String? {
+        let manager = DownloadManager.shared
+        manager.ensureWatching()
+        guard let first = state.selected, let tab = first.tab else { return "no tab" }
+        func wait(_ condition: () -> Bool) async -> Bool {
+            let deadline = Date().addingTimeInterval(8)
+            while !condition() {
+                guard Date() < deadline else { return false }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            return true
+        }
+        func start(_ name: String, from tab: UBTab) async -> ActiveDownload? {
+            tab.startDownload(ofURL: config.url.deletingLastPathComponent().appendingPathComponent(name).absoluteString)
+            _ = await wait { manager.active.contains { $0.name == name && $0.receivedBytes > 0 } }
+            return manager.active.first { $0.name == name }
+        }
+        func isGone(_ name: String) async -> String? {
+            guard await wait({ manager.active.isEmpty }) else { return "\(name) stayed in the list" }
+            guard await wait({ UBDownloads.shared.activeCount == 0 }) else { return "\(name) still counts as running" }
+            // An update that was on its way mustn't bring it back.
+            try? await Task.sleep(for: .seconds(1.2))
+            guard manager.active.isEmpty else { return "\(name) came back" }
+            let left = (try? FileManager.default.contentsOfDirectory(atPath: manager.folder.path)) ?? []
+            return left.isEmpty ? nil : "\(name) left \(left)"
+        }
+
+        guard let running = await start("slow1.bin", from: tab) else { return "slow1.bin didn't start" }
+        manager.cancel(running)
+        if let problem = await isGone("the cancelled download") { return problem }
+
+        guard let paused = await start("slow2.bin", from: tab) else { return "slow2.bin didn't start" }
+        manager.pause(paused)
+        guard await wait({ manager.active.first?.isPaused == true }), let paused = manager.active.first else { return "slow2.bin didn't pause" }
+        manager.cancel(paused)
+        if let problem = await isGone("the paused download") { return problem }
+
+        guard await start("broken.bin", from: tab) != nil else { return "broken.bin didn't start" }
+        guard await wait({ manager.active.first?.isFailed == true }), let failed = manager.active.first else {
+            return "broken.bin didn't fail: \(manager.active)"
+        }
+        manager.cancel(failed)
+        guard manager.active.isEmpty, UBDownloads.shared.activeCount == 0 else { return "the failed download stayed" }
+
+        // Its tab closes meanwhile: Chromium stops it and says nothing.
+        guard let other = state.newTab(url: config.url), await wait({ other.tab?.title == config.expectedTitle }), let from = other.tab,
+              await start("short.bin", from: from) != nil else { return "short.bin didn't start" }
+        guard UBDownloads.shared.isDownloading(from: from), !UBDownloads.shared.isDownloading(from: tab) else {
+            return "the downloading tab isn't known: it could be put to sleep"
+        }
+        state.closeTab(other.id)
+        state.select(first.id)
+        guard await wait({ manager.active.first?.isFailed == true }), let stopped = manager.active.first,
+              UBDownloads.shared.activeCount == 0 else { return "a download whose tab was closed is stuck: \(manager.active)" }
+        // Retry, now from a new tab.
+        manager.retry(stopped)
+        let file = manager.folder.appendingPathComponent("short.bin")
+        guard await wait({ manager.active.isEmpty && FileManager.default.fileExists(atPath: file.path) }) else {
+            return "Retry after the tab closed didn't download: \(manager.active)"
+        }
+        state.select(first.id)
+        return nil
     }
 
     /// window-frame: see SmokeConfig.

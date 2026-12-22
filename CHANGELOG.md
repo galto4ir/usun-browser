@@ -4,6 +4,19 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**Fixed**
+- Cancelling a download left it stuck in the list, and counted as running on quit: Chromium
+  reports a cancelled download without its path, and Usun skipped such reports.
+- Closing a tab stops its downloads, but they stayed in the list as if running. They now read
+  Failed, with Retry.
+- A tab with a running download no longer goes to sleep, which stopped the download.
+
+**Better**
+- The list over the Library button has a ✕ to cancel a running download or remove a failed one.
+
+**Development**
+- `make smoke`: a `download-cancel` scenario, with a slow local server (scripts/slow-download.py).
+
 ## [0.3.2] - 2026-12-22
 
 Full-page screenshots that show the whole page.

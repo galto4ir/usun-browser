@@ -735,7 +735,10 @@ final class WindowState: ObservableObject {
     private func tabsToSleep(at date: Date?, interval: TimeInterval, playing: Set<String>) -> [String] {
         let loaded = models.values.filter { $0.isLoaded && !$0.isCrashed }.map(\.id)
         // DevTools open, or a video in the picture-in-picture window (muted too).
-        let inspected = models.values.filter { $0.tab?.hasDevTools == true || $0.isInPictureInPicture }.map(\.id)
+        let inspected = models.values.filter { 
+            $0.tab?.hasDevTools == true || $0.isInPictureInPicture
+                || $0.tab.map(UBDownloads.shared.isDownloading(from:)) == true  // it would end the download
+        }.map(\.id)
         let shown = isShownInWindow ? (shownLayout?.tabIDs ?? []) : []
         let notifying = models.values.filter { $0.isLoaded && PermissionController.shared.mayNotify($0) }.map(\.id)
         let awake = playing.union(inspected).union(notifying).union(shown).union(TabSleepSettings.shared.keepAwake)

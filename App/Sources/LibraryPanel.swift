@@ -871,7 +871,8 @@ struct RecentDownloadsPeek: View {
                 PeekRow(icon: { Image(nsImage: NSWorkspace.shared.icon(for: .init(filenameExtension: download.url.pathExtension) ?? .data))
                         .resizable().frame(width: 34, height: 34) },
                         name: download.name, detail: download.progressText,
-                        fraction: download.fraction, failed: download.isFailed) { onOpenLibrary() }
+                        fraction: download.fraction, failed: download.isFailed,
+                        cancel: { downloads.cancel(download) }) { onOpenLibrary() }
             }
             ForEach(files) { file in
                 PeekRow(icon: { FileThumbnail(url: file.url, side: 34) },
@@ -911,17 +912,21 @@ private struct PeekRow<Icon: View>: View {
     var fraction: Double? = nil
     var failed = false
     var showsBar = false
+    /// Cancels the running download, or removes the failed one.
+    var cancel: (() -> Void)?
     let action: () -> Void
     @Environment(\.themePalette) private var palette
     @State private var hovering = false
 
     init(@ViewBuilder icon: @escaping () -> Icon, name: String, detail: String,
-         fraction: Double? = nil, failed: Bool = false, action: @escaping () -> Void) {
+         fraction: Double? = nil, failed: Bool = false, cancel: (() -> Void)? = nil,
+         action: @escaping () -> Void) {
         self.icon = icon
         self.name = name
         self.detail = detail
         self.fraction = fraction
         self.failed = failed
+        self.cancel = cancel
         self.showsBar = fraction != nil || failed || detail.contains("%")
         self.action = action
     }
@@ -939,6 +944,7 @@ private struct PeekRow<Icon: View>: View {
                     .foregroundColor(failed ? Theme.red : palette.secondaryText.color)
             }
             Spacer(minLength: 0)
+            if let cancel { HoverIconButton(systemName: "xmark", help: failed ? "Remove" : "Cancel", action: cancel) }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)

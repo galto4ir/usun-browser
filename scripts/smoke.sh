@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser|update-notice|window-frame
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser|update-notice|window-frame|download-cancel
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -69,6 +69,9 @@
 #             new tab (chrome:// doesn't); the question shows and Not Now closes it
 #   update-notice  a newer release makes a notice in the sidebar, this version and no answer
 #             don't; a closed notice stays closed until the next version
+#   download-cancel  a slow download (scripts/slow-download.py) cancelled while running or
+#             paused, or failed and removed, leaves the list and no file; one whose tab was
+#             closed fails, and Retry gets it
 #   window-frame  a double-click on the strip above the page resizes the window, a second one
 #             puts it back; one on the page doesn't
 #   screenshot  screenshot.html is captured as it shows, by area and whole (longer than one
@@ -346,6 +349,21 @@ if want fedcm; then
     sleep 0.25
   done
   run_app fedcm "http://localhost:$port/rp.html" page "FEDCM-REJECTED" "$WORK/fedcm" rp.html
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=""
+fi
+if want download-cancel; then
+  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 -I "$ROOT/scripts/slow-download.py" "$port" 2>"$WORK/slow-server.log" &
+  SERVER_PID=$!
+  for _ in $(seq 1 20); do
+    curl -sf "http://127.0.0.1:$port/page.html" >/dev/null && break
+    sleep 0.25
+  done
+  mkdir -p "$WORK/cancelled"
+  USUN_DOWNLOADS_DIR="$WORK/cancelled" \
+    run_app download-cancel "http://127.0.0.1:$port/page.html" download-cancel "Usun Slow Download" "$WORK/download-cancel" page.html 60
   kill "$SERVER_PID" 2>/dev/null || true
   wait "$SERVER_PID" 2>/dev/null || true
   SERVER_PID=""

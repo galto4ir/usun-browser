@@ -51,6 +51,8 @@ typedef NS_ENUM(NSInteger, UBDownloadState) {
 - (BOOL)retry:(uint32_t)identifier url:(NSString*)url;
 /// Downloads in progress or paused.
 @property(nonatomic, readonly) NSInteger activeCount;
+/// Whether `tab` has a download in progress or paused: it ends with the tab's page.
+- (BOOL)isDownloadingFromTab:(UBTab*)tab;
 /// Cancels every download that hasn't finished (on quit).
 - (void)cancelAll;
 @end
