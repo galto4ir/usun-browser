@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser|update-notice
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -67,6 +67,8 @@
 #             without a dialog (the second as "name (1).txt") and the Library lists them
 #   default-browser  the app declares http and https; a link sent as other apps send it opens in a
 #             new tab (chrome:// doesn't); the question shows and Not Now closes it
+#   update-notice  a newer release makes a notice in the sidebar, this version and no answer
+#             don't; a closed notice stays closed until the next version
 #   screenshot  screenshot.html is captured as it shows, by area and whole (longer than one
 #             capture, zoomed in, with DevTools open): the saved PNGs have the page's bands
 #             in place; Esc, a tab switch and a new address cancel
@@ -364,6 +366,9 @@ if want download; then
 fi
 if want default-browser; then
   run_app default-browser smoke.html default-browser "Usun Tab Two" "$WORK/default-browser" tab-two.html
+fi
+if want update-notice; then
+  run_app update-notice smoke.html update-notice "Usun Smoke OK" "$WORK/update-notice" smoke.html
 fi
 if want screenshot; then
   mkdir -p "$WORK/screenshots"

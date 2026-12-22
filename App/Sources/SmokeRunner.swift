@@ -188,6 +188,14 @@ final class SmokeRunner {
             } else if title.hasPrefix("PIP-BLOCKED") {
                 fail("pip.html could not play: \(title)")
             }
+        case .updateNotice:
+            if dockStep == 0, title == config.expectedTitle {
+                dockStep = 1
+                Task { @MainActor [self] in
+                    if let problem = await updateNoticeProblem() { return fail(problem) }
+                    finish(ok: true)
+                }
+            }
         case .defaultBrowser:
             if dockStep == 0, title == Self.firstPageTitle {
                 dockStep = 1
@@ -887,6 +895,32 @@ final class SmokeRunner {
                 }
             }
         }
+    }
+
+    /// update-notice: see SmokeConfig.
+    @MainActor
+    private func updateNoticeProblem() async -> String? {
+        let updates = UpdateChecker.shared
+        func answer(_ version: String) -> Data {
+            Data(#"{"tag_name": "v\#(version)", "html_url": "https://github.com/galto4ir/usun-browser/releases/tag/v\#(version)"}"#.utf8)
+        }
+        updates.receive(answer(updates.currentVersion))
+        guard updates.status == .upToDate, updates.notice == nil else { return "this version is announced as new" }
+        updates.receive(nil)
+        guard updates.status == .failed, updates.notice == nil else { return "no answer made a notice" }
+        updates.receive(answer("99.0.0"))
+        guard updates.notice?.version.description == "99.0.0" else { return "no notice of a newer version" }
+        if let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] {
+            try? await Task.sleep(for: .seconds(0.7))
+            WindowSnapshot.save(to: "\(dir)/update-notice.png")
+        }
+        updates.dismissNotice()
+        updates.load(from: session.profiles.store)
+        updates.receive(answer("99.0.0"))
+        guard updates.notice == nil, updates.available != nil else { return "the closed notice came back" }
+        updates.receive(answer("99.1.0"))
+        guard updates.notice != nil else { return "the version after a closed notice is not announced" }
+        return nil
     }
 
     /// default-browser: see SmokeConfig.

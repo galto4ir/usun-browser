@@ -360,6 +360,9 @@ private struct GeneralPage: View {
             SettingsGroup(title: "Default browser") {
                 DefaultBrowserRow()
             }
+            SettingsGroup(title: "Updates") {
+                UpdateRows(openURL: actions.openURL)
+            }
             SettingsGroup(title: "Search") {
                 SettingsRow(title: "Search engine", detail: "Used by the address bar and the start page.", divider: false) {
                     Picker("", selection: Binding(get: { search.engine }, set: { search.choose($0) })) {

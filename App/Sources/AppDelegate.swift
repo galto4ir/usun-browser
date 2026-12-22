@@ -110,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         MainActor.assumeIsolated {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
             DownloadManager.shared.start()
+            UpdateChecker.shared.load(from: opened.store)
             DownloadManager.shared.openInNewTab = { [weak self] url in
                 if let url = URL(string: url) { self?.keyController?.state.newTab(url: url) }
             }

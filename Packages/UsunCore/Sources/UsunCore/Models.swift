@@ -177,6 +177,11 @@ public enum SettingKey {
     /// Ad and tracker blocking on or off ("true"/"false"; on when missing).
     public static let contentBlockingEnabled = "contentBlocking.enabled"
 
+    /// Looking for new versions of Usun on or off ("true"/"false"; on when missing).
+    public static let checksForUpdates = "updates.check"
+    /// The new version whose notice the user closed.
+    public static let dismissedUpdate = "updates.dismissed"
+
     /// Automatic picture-in-picture on or off ("true"/"false"; on when missing).
     public static let autoPictureInPicture = "autoPictureInPicture.enabled"
     /// Sleeping tabs: seconds a tab may stay idle before it sleeps, or "never" (15 minutes when missing).

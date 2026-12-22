@@ -82,6 +82,8 @@ struct SessionSidebar: View {
                 session.states[profileID]?.select(tabID)
             }
             .opacity(library.peeking ? 0 : 1)
+            UpdateNotice { _ = session.current.newTab(url: $0) }
+                .opacity(library.peeking ? 0 : 1)
             MemoryFooter()
                 .opacity(library.peeking ? 0 : 1)
             }
