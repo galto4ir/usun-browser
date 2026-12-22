@@ -1,7 +1,7 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
 # and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
-# runs one (devtools also runs devtools-dock).
+# runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
 #   popup    popup.html's popups are cancelled and don't take over the tab
@@ -23,6 +23,8 @@
 #             docked: every browser closes in time, no helper is left
 #   devtools-dock  DevTools' own Dock side buttons, ⌥⇧⌘D and Open in Separate Window move the
 #             same DevTools (bottom, window, left, window); the app quits with the window open
+#   devtools-close  docked DevTools close with their own ✕ and with ⌥⌘I, and their separate
+#             window with its red button; the page fills the tab again each time
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab;
 #             other profiles' tabs show their profile's emoji, symbol or letter
 #   welcome  first launch: the welcome card shows; with nothing to import Start browsing
@@ -197,6 +199,7 @@ fi
 if want devtools; then
   run_app devtools smoke.html devtools "Usun Smoke OK" "$WORK/devtools" smoke.html
   run_app devtools-dock smoke.html devtools-dock "Usun Smoke OK" "$WORK/devtools-dock" smoke.html
+  run_app devtools-close smoke.html devtools-close "Usun Smoke OK" "$WORK/devtools-close" smoke.html
   # The last choice (Open in Separate Window) is the app's setting now.
   if ! sqlite3 "$WORK/devtools-dock/app.sqlite" "SELECT value FROM settings WHERE key = 'devTools.dock'" | grep -qx undocked; then
     echo "The DevTools dock choice was not saved (devtools-dock)" >&2

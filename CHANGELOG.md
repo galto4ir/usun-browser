@@ -4,6 +4,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**Fixed**
+- DevTools close again: their own ✕, ⌥⌘I and the red button of their separate window did
+  nothing before (only closing the tab closed them). Smoke run `devtools-close` checks all three.
+
 ## [0.1.0] - 2026-12-21
 
 The first public release of Usun Browser: an Arc-style browser for macOS, built on

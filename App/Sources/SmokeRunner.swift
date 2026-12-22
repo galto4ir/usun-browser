@@ -127,6 +127,9 @@ final class SmokeRunner {
         case .devtoolsDock:
             guard let tab = selected.tab else { return }
             checkDockStep(tab, title: title)
+        case .devtoolsClose:
+            guard let tab = selected.tab else { return }
+            checkDevToolsCloseStep(tab, title: title)
         case .commandBar:
             checkCommandBarStep(selected, title: title)
         case .blocking:
@@ -414,6 +417,55 @@ final class SmokeRunner {
         }
         NSLog("Usun smoke: devtools-dock step \(dockStep) done")
         dockStep += 1
+    }
+
+    /// devtools-close: DevTools open docked and close with their own ✕, open again and close
+    /// with ⌥⌘I, then open in a separate window that its red button closes. Each time the
+    /// page gets the whole tab back and the tab stays.
+    private func checkDevToolsCloseStep(_ tab: UBTab, title: String) {
+        guard let controller = window?.windowController as? BrowserWindowController else {
+            return fail("no browser window controller")
+        }
+        switch dockStep {
+        case 0:
+            guard title == config.expectedTitle else { return }
+            controller.usunToggleDevTools(nil)
+        case 1:
+            guard dockedProblem(tab, side: .right) == nil else { return }
+            firstDevToolsView = tab.dockedDevToolsView
+            tab.clickDevToolsCloseButton()
+        case 2:
+            guard devToolsClosed(tab) else { return }
+            controller.usunToggleDevTools(nil)
+        case 3:
+            guard dockedProblem(tab, side: .right) == nil else { return }
+            firstDevToolsView = tab.dockedDevToolsView
+            controller.usunToggleDevTools(nil)
+        case 4:
+            guard devToolsClosed(tab) else { return }
+            DevToolsSettings.shared.choose(.undocked)
+            controller.usunToggleDevTools(nil)
+        case 5:
+            guard undockedProblem(tab) == nil else { return }
+            firstDevToolsView = tab.devToolsWindow?.contentView?.subviews.first
+            tab.devToolsWindow?.performClose(nil)
+        case 6:
+            guard devToolsClosed(tab) else { return }
+            guard state.list.all.count == 1 else { return fail("closing DevTools changed the tabs") }
+            finish(ok: true)
+            return
+        default:
+            return
+        }
+        NSLog("Usun smoke: devtools-close step \(dockStep) done")
+        dockStep += 1
+    }
+
+    /// DevTools are gone (browser, view and window) and the page fills the tab's area.
+    private func devToolsClosed(_ tab: UBTab) -> Bool {
+        guard !tab.hasDevTools, tab.dockedDevToolsView == nil, tab.devToolsWindow == nil,
+              firstDevToolsView?.window == nil, let area = tab.view.superview else { return false }
+        return tab.view.frame == area.bounds
     }
 
     /// command-bar: smoke.html, then tab-two.html in the same tab; both visits reach the

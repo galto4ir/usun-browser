@@ -68,8 +68,8 @@ class UBDevToolsClient : public CefClient,
                      CefRefPtr<CefDictionaryValue>& extra_info,
                      bool* no_javascript_access) override;
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
-  /// True: the browser is a child view (see the DoClose gotcha); the tab removes it.
-  bool DoClose(CefRefPtr<CefBrowser> browser) override { return true; }
+  /// True, and removes the browser's view, which completes the close (as UBTabClient does).
+  bool DoClose(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
 
   // CefRequestHandler: the frontend page never navigates away from DevTools.
@@ -100,6 +100,8 @@ class UBDevToolsClient : public CefClient,
   bool IsConnected() const { return frontend_loaded_ && protocol_messages_ > 0; }
   /// Picks `dock` in the frontend the way its own Dock side buttons do. For tests.
   void ChooseDockInFrontend(UBDevToolsDock dock);
+  /// Clicks the docked frontend's own close button. For tests.
+  void ClickCloseButton();
   /// Gives up the engine registration of a DevTools browser that will never exist (its
   /// tab's browser closed before it was created). Safe to call more than once.
   void Abandon() {

@@ -284,6 +284,12 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   }
 }
 
+- (void)clickDevToolsCloseButton {
+  if (self.hasDevTools) {
+    _devTools->ClickCloseButton();
+  }
+}
+
 - (NSView*)dockedDevToolsView {
   return _devTools && _devToolsDock != UBDevToolsDockUndocked ? _devToolsView : nil;
 }

@@ -176,6 +176,8 @@ typedef NS_ENUM(NSInteger, UBDevToolsDock) {
 @property(nonatomic, readonly) BOOL devToolsIsConnected;
 /// Picks `dock` inside DevTools, as its own Dock side buttons do. For tests.
 - (void)chooseDevToolsDockInFrontend:(UBDevToolsDock)dock;
+/// Clicks the close button (✕) docked DevTools show in their toolbar. For tests.
+- (void)clickDevToolsCloseButton;
 /// Opens DevTools for this page (same profile) at `defaultDevToolsDock`, or focuses them.
 /// Does nothing before the browser exists, after it closed, or while the app quits.
 - (void)showDevTools;
