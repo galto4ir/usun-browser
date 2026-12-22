@@ -4,7 +4,7 @@ import Foundation
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
 /// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check,
-/// devtools, devtools-dock, devtools-close, passwords, sidebar-drag, command-bar, blocking, import, import-check, welcome, welcome-check, welcome-fresh, split-view-write, split-view-check or bench; default page),
+/// devtools, devtools-dock, devtools-close, passwords, sidebar-drag, command-bar, blocking, import, import-check, welcome, welcome-check, welcome-fresh, split-view-write, split-view-check, screenshot or bench; default page),
 /// USUN_SMOKE_HOLD (seconds to stay open after writing the result, default 0).
 /// The import scenario also reads USUN_SMOKE_IMPORT_ROOT (a made-up stand-in for
 /// ~/Library/Application Support) and USUN_SMOKE_IMPORT_PASSWORD (its Safe Storage password).
@@ -135,6 +135,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// both arrive complete, the second as
         /// "usun-download (1).txt", and the Library's folder list shows both.
         case download
+        /// Screenshots: screenshot.html (coloured bands, a sticky header, scrolled down) is
+        /// captured as it shows, by dragging an area and as a full page (also zoomed in and
+        /// with DevTools open); the files in USUN_DOWNLOADS_DIR must have the right sizes and
+        /// colours; Esc and going elsewhere cancel, and the start page can't be captured.
+        case screenshot
         /// Memory benchmark: opens each of USUN_BENCH_URLS (comma-separated; `url` first), each
         /// shown so it loads, then logs the browser's memory ("Usun bench memory: loaded"),
         /// relieves critical memory pressure (every background tab sleeps) and logs it again

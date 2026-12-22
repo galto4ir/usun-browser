@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -65,6 +65,9 @@
 #             (layout, focus, both panes loaded); closing the focused pane ends it
 #   download  download.html downloads a file twice: both are saved in the downloads folder
 #             without a dialog (the second as "name (1).txt") and the Library lists them
+#   screenshot  screenshot.html is captured as it shows, by area and whole (longer than one
+#             capture, zoomed in, with DevTools open): the saved PNGs have the page's bands
+#             in place; Esc, a tab switch and a new address cancel
 #   settings  ⌘, is Settings… and ⇧⌘, Edit Profile…; the Settings window opens, its Advanced
 #             page opens chrome://version in the browser window, and Esc closes it
 #   fedcm    a page on http://localhost asks a local identity provider (scripts/fedcm-idp.py)
@@ -356,6 +359,11 @@ if want download; then
     run_app download download.html download "Usun Download Started" "$WORK/download" download.html
   ls "$WORK/downloads"
   [ "$(ls "$WORK/downloads" | wc -l | tr -d ' ')" = 2 ] || { echo "Expected exactly 2 downloaded files" >&2; exit 1; }
+fi
+if want screenshot; then
+  mkdir -p "$WORK/screenshots"
+  USUN_DOWNLOADS_DIR="${SMOKE_SCREENSHOTS:-$WORK/screenshots}" \
+    run_app screenshot screenshot.html screenshot "Usun Screenshot Ready" "$WORK/screenshot" screenshot.html 60
 fi
 # H.264/AAC: only with the codec build of CEF (scripts/build-cef-codecs.sh).
 if want codecs; then

@@ -63,6 +63,9 @@ enum MainMenu {
         view.addItem(item("Zoom Out", #selector(BrowserWindowController.usunZoomOut(_:)), "-"))
         view.addItem(item("Actual Size", #selector(BrowserWindowController.usunResetZoom(_:)), "0"))
         view.addItem(.separator())
+        // ⇧⌘2, as in Arc: beside macOS's own ⇧⌘3, ⇧⌘4 and ⇧⌘5.
+        view.addItem(item("Capture Page…", #selector(BrowserWindowController.usunCapturePage(_:)), "2", [.command, .shift]))
+        view.addItem(.separator())
         let developer = NSMenu(title: "Developer")
         // While a DevTools window is key, AppDelegate's usunToggleDevTools(_:) closes it.
         developer.addItem(item("Inspect", #selector(BrowserWindowController.usunToggleDevTools(_:)), "i", [.command, .option]))

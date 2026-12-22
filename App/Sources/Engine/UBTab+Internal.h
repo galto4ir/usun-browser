@@ -7,6 +7,10 @@ class UBDevToolsClient;
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// UBTab's own protocol calls (screenshots) have ids from here on. DevTools open on the page
+/// leaves their replies alone: they are megabytes long.
+constexpr int kTabMessageIDBase = (1 << 30) + (1 << 29);
+
 /// Callbacks from UBTabClient (CEF's UI thread = the main thread).
 @interface UBPermissionRequest ()
 - (instancetype)initWithKinds:(UBPermissionKind)kinds
@@ -37,6 +41,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// An extension's page in this tab opens `url`: a web page, or one of its own.
 - (void)extensionPageOpensURL:(NSString*)url;
 - (void)browserClosed;
+/// The reply to protocol call `number` (its whole message), or nil for every open call: the
+/// protocol's agent went away.
+- (void)protocolReply:(nullable NSData*)message number:(int)number;
 /// Called by UBEngine just before CefShutdown for a tab whose browser never reported
 /// closing: drops the CEF objects so nothing is released after libcef is torn down.
 - (void)releaseEngineObjects;

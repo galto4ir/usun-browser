@@ -7,8 +7,11 @@
 #import "../../Helper/UBLoginOrigin.h"
 #import "../../Helper/UBRendererIPC.h"
 
+#import <ImageIO/ImageIO.h>
+
 #include <signal.h>
 #include "UBBlocker.h"
+#include "include/cef_devtools_message_observer.h"
 #include "include/cef_image.h"
 #include "include/cef_values.h"
 
@@ -66,6 +69,35 @@ class UBFaviconCallback : public CefDownloadImageCallback {
  private:
   __weak UBTab* tab_;
   IMPLEMENT_REFCOUNTING(UBFaviconCallback);
+};
+
+/// Hands the replies to UBTab's own protocol calls (ids from kTabMessageIDBase) to the tab.
+class UBTabProtocolObserver : public CefDevToolsMessageObserver {
+ public:
+  explicit UBTabProtocolObserver(UBTab* tab) : tab_(tab) {}
+
+  bool OnDevToolsMessage(CefRefPtr<CefBrowser> browser, const void* message, size_t size) override {
+    static constexpr char kPrefix[] = "{\"id\":";
+    constexpr size_t prefix = sizeof(kPrefix) - 1;
+    const char* text = static_cast<const char*>(message);
+    if (size <= prefix || strncmp(text, kPrefix, prefix) != 0) return false;
+    const int number = (int)strtol(text + prefix, nullptr, 10);
+    if (number < kTabMessageIDBase) return false;
+    // Not from inside this callback: the answer may send the next call.
+    Post([NSData dataWithBytes:message length:size], number);
+    return true;
+  }
+
+  void OnDevToolsAgentDetached(CefRefPtr<CefBrowser> browser) override { Post(nil, 0); }
+
+ private:
+  void Post(NSData* message, int number) {
+    __weak UBTab* tab = tab_;
+    dispatch_async(dispatch_get_main_queue(), ^{ [tab protocolReply:message number:number]; });
+  }
+
+  __weak UBTab* tab_;
+  IMPLEMENT_REFCOUNTING(UBTabProtocolObserver);
 };
 
 /// Automatic picture-in-picture (see enterPictureInPicture), in the main frame.
@@ -177,6 +209,10 @@ constexpr char kClosePictureInPictureScript[] =
   BOOL _autoEnterPending;         // asked, the page hasn't entered yet
   BOOL _autoEnterCancelled;       // and since then the user came back: leave once it enters
   CefRefPtr<CefUnresponsiveProcessCallback> _unresponsive;  // while not responding
+  /// Our open protocol calls, by id, and the observer that hears their replies meanwhile.
+  NSMutableDictionary<NSNumber*, void (^)(NSData* _Nullable)>* _protocolCalls;
+  CefRefPtr<CefRegistration> _protocolRegistration;
+  int _lastProtocolCall;
 }
 
 @synthesize url = _url;
@@ -307,6 +343,119 @@ static NSString* EngineURL(NSString* url) {
   if (_browser) {
     _browser->GetHost()->Zoom(ToCefZoomCommand(command));
   }
+}
+
+#pragma mark - Screenshots
+
+/// Sends a protocol call; `reply` gets its whole answer, or nil if none came.
+- (void)call:(NSString*)method params:(NSDictionary*)params reply:(void (^)(NSData* _Nullable message))reply {
+  if (!_browser || _closing) {
+    dispatch_async(dispatch_get_main_queue(), ^{ reply(nil); });
+    return;
+  }
+  if (!_protocolCalls) {
+    _protocolCalls = [NSMutableDictionary dictionary];
+  }
+  if (!_protocolRegistration) {
+    _protocolRegistration = _browser->GetHost()->AddDevToolsMessageObserver(new UBTabProtocolObserver(self));
+  }
+  const int number = kTabMessageIDBase + ++_lastProtocolCall;
+  _protocolCalls[@(number)] = [reply copy];
+  NSData* message = [NSJSONSerialization dataWithJSONObject:@{@"id" : @(number), @"method" : method, @"params" : params}
+                                                    options:0
+                                                      error:nil];
+  _browser->GetHost()->SendDevToolsMessage(message.bytes, message.length);
+  // A hung page never answers.
+  __weak UBTab* weakSelf = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    [weakSelf protocolReply:nil number:number];
+  });
+}
+
+- (void)protocolReply:(NSData*)message number:(int)number {
+  NSArray<void (^)(NSData*)>* replies = nil;
+  if (number == 0) {
+    replies = _protocolCalls.allValues;
+    [_protocolCalls removeAllObjects];
+  } else if (void (^reply)(NSData*) = _protocolCalls[@(number)]) {
+    replies = @[ reply ];
+    [_protocolCalls removeObjectForKey:@(number)];
+  }
+  if (_protocolCalls.count == 0) {
+    _protocolRegistration = nullptr;
+  }
+  for (void (^reply)(NSData*) in replies) {
+    reply(message);
+  }
+}
+
+- (void)measurePage:(void (^)(NSSize))completion {
+  [self call:@"Page.getLayoutMetrics" params:@{} reply:^(NSData* message) {
+    id parsed = message ? [NSJSONSerialization JSONObjectWithData:message options:0 error:nil] : nil;
+    NSDictionary* result = [parsed isKindOfClass:NSDictionary.class] ? parsed[@"result"] : nil;
+    const double zoom = [result[@"cssVisualViewport"][@"zoom"] doubleValue] ?: 1;
+    completion(NSMakeSize([result[@"cssContentSize"][@"width"] doubleValue] * zoom,
+                          [result[@"cssContentSize"][@"height"] doubleValue] * zoom));
+  }];
+}
+
+- (void)scrollPageTo:(NSPoint)position completion:(void (^)(NSPoint))completion {
+  // The timer: a page whose window is covered gets no animation frames.
+  NSString* script = [NSString stringWithFormat:
+      @"(async () => {"
+       "  const old = [scrollX, scrollY];"
+       "  scrollTo({left: %f, top: %f, behavior: 'instant'});"
+       "  await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); setTimeout(done, 300); });"
+       "  return old;"
+       "})()", position.x, position.y];
+  [self call:@"Runtime.evaluate"
+      params:@{@"expression" : script, @"awaitPromise" : @YES, @"returnByValue" : @YES}
+       reply:^(NSData* message) {
+         id parsed = message ? [NSJSONSerialization JSONObjectWithData:message options:0 error:nil] : nil;
+         id old = [parsed isKindOfClass:NSDictionary.class] ? parsed[@"result"][@"result"][@"value"] : nil;
+         const BOOL valid = [old isKindOfClass:NSArray.class] && [old count] == 2;
+         completion(valid ? NSMakePoint([old[0] doubleValue], [old[1] doubleValue]) : NSZeroPoint);
+       }];
+}
+
+- (void)captureWithParams:(NSDictionary*)params completion:(void (^)(CGImageRef _Nullable))completion {
+  NSMutableDictionary* all = [@{@"format" : @"png", @"optimizeForSpeed" : @YES} mutableCopy];
+  [all addEntriesFromDictionary:params];
+  [self call:@"Page.captureScreenshot" params:all reply:^(NSData* message) {
+    if (!message) {
+      completion(nil);
+      return;
+    }
+    // Megabytes of base64 and PNG: not on the main thread.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      id parsed = [NSJSONSerialization JSONObjectWithData:message options:0 error:nil];
+      NSString* text = [parsed isKindOfClass:NSDictionary.class] ? parsed[@"result"][@"data"] : nil;
+      NSData* png = text ? [[NSData alloc] initWithBase64EncodedString:text options:0] : nil;
+      id image = nil;
+      if (png) {
+        if (CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)png, nullptr)) {
+          NSDictionary* options = @{(__bridge NSString*)kCGImageSourceShouldCacheImmediately : @YES};
+          image = CFBridgingRelease(CGImageSourceCreateImageAtIndex(source, 0, (__bridge CFDictionaryRef)options));
+          CFRelease(source);
+        }
+      } else {
+        NSLog(@"Usun: the page could not be captured: %@", parsed[@"error"][@"message"]);
+      }
+      dispatch_async(dispatch_get_main_queue(), ^{ completion((__bridge CGImageRef)image); });
+    });
+  }];
+}
+
+- (void)captureVisiblePage:(void (^)(CGImageRef _Nullable))completion {
+  [self captureWithParams:@{} completion:completion];
+}
+
+- (void)capturePageRect:(NSRect)rect scale:(double)scale completion:(void (^)(CGImageRef _Nullable))completion {
+  NSDictionary* clip = @{
+    @"x" : @(NSMinX(rect)), @"y" : @(NSMinY(rect)),
+    @"width" : @(NSWidth(rect)), @"height" : @(NSHeight(rect)), @"scale" : @(scale)
+  };
+  [self captureWithParams:@{@"clip" : clip, @"captureBeyondViewport" : @YES} completion:completion];
 }
 
 #pragma mark - DevTools
@@ -591,6 +740,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 }
 
 - (void)browserClosed {
+  [self protocolReply:nil number:0];
   [_pictureInPictureFrames removeAllObjects];
   _browser = nullptr;
   _rendererPID = 0;
@@ -616,6 +766,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 }
 
 - (void)releaseEngineObjects {
+  [self protocolReply:nil number:0];
   _unresponsive = nullptr;
   _browser = nullptr;
   _devTools = nullptr;
@@ -1076,6 +1227,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
 }
 
 - (void)rendererTerminatedWithStatus:(int)status code:(int)code {
+  [self protocolReply:nil number:0];
   _terminationStatus = status;
   _terminationCode = code;
   _rendererPID = 0;

@@ -30,6 +30,7 @@ default, with no lists downloaded behind your back.
 - **Split view:** up to four tabs side by side (⌘D).
 - A command bar (⌘T / ⌘L) over open and archived tabs, bookmarks and history.
 - **History page** (⌘Y), a **Library** for downloads and media (⇧⌘J), and **Settings** (⌘,).
+- **Screenshots** of an area, the visible page or the full page (⇧⌘2), copied and saved.
 - **Ad and tracker blocking** by default, from lists that ship inside the app.
 - **Sleeping tabs** free memory after 15 minutes. A Task Manager (⇧Esc) shows what each tab uses.
 - **Automatic picture in picture** when you leave a playing video.
@@ -93,6 +94,7 @@ with `security find-identity -v -p codesigning`.
 | | Back / Forward | <kbd>⌘</kbd><kbd>[</kbd> / <kbd>⌘</kbd><kbd>]</kbd> |
 | | Reload | <kbd>⌘</kbd><kbd>R</kbd> |
 | | Zoom | <kbd>⌘</kbd><kbd>=</kbd> / <kbd>⌘</kbd><kbd>-</kbd> / <kbd>⌘</kbd><kbd>0</kbd> |
+| | Capture page (area, visible, full) | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>2</kbd> · View › Capture Page… |
 | | Inspect (DevTools, toggles) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>I</kbd> · right-click › Inspect |
 | | DevTools: docked ↔ separate window | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>D</kbd> · View › Developer › Dock to Right / Bottom / Left · DevTools' own ⋮ › Dock side |
 | | View source (new tab) | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>U</kbd> |

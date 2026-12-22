@@ -34,6 +34,9 @@ permission, no full page) and scroll-and-stitch (slow, repeats sticky headers).
 
 An area is cropped from the frozen picture, so what is captured is what was shown.
 
+A full page is captured scrolled to the top, unseen under the frozen picture, and scrolled
+back afterwards: a sticky header would otherwise be in the middle of the picture.
+
 A long page is captured in slices and joined. Above 100 megapixels it is captured at 1x
 instead of the screen's 2x; what still doesn't fit is cut off, and the thumbnail says so.
 

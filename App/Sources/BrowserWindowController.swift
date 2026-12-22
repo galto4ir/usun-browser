@@ -32,6 +32,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let splitContent = SplitContentView()
     /// Above the panes during a sidebar tab drag: dropping on a pane's edge splits there.
     private let dropOverlay = DropOverlayView()
+    /// Screenshots of the focused pane's page, drawn over the panes.
+    private(set) lazy var screenshots = ScreenshotController(container: webContainer)
     /// With no tabs: the start page, whose search and sites open a new tab.
     private let emptyModel = StartPageModel()
     private let emptyPanel: NSHostingView<StartPageView>
@@ -172,6 +174,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         session.onSwitch = { [weak self] state in self?.bind(state) }
         bind(session.current)
         // A profile's theme can change while it is shown (Edit Profile, the theme editor).
+        screenshots.onError = { [weak self] message, detail in self?.showProblem(message, detail: detail) }
+        screenshots.onEnd = { [weak self] in self?.focusPageSoon() }
         profilesSink = session.profiles.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.applyAppearance() }
         }
@@ -390,6 +394,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private func layOutPanes() {
         let state = self.state
+        // Another tab, or the same page elsewhere: a capture under way is not of it.
+        screenshots.shownPageChanged(to: state.selected)
         splitContent.show(layout: state.shownLayout, focusedID: state.selectedID) { state.model($0) }
         updatePictureInPicture()
     }
@@ -1042,6 +1048,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunZoomOut(_ sender: Any?) { state.selected?.tab?.zoom(.zoomOut) }
     @objc func usunResetZoom(_ sender: Any?) { state.selected?.tab?.zoom(.resetZoom) }
 
+    /// ⇧⌘2: freezes the focused pane's page to capture an area, what shows or all of it;
+    /// again: cancels.
+    @objc func usunCapturePage(_ sender: Any?) {
+        if screenshots.isCapturing { return screenshots.cancel() }
+        guard let model = state.selected else { return }
+        commandBar?.close()
+        screenshots.start(model)
+    }
+
     /// ⌥⌘I: opens DevTools for the selected tab, or closes them if they are open.
     @objc func usunToggleDevTools(_ sender: Any?) {
         guard let tab = state.selected?.tab else { return }
@@ -1256,6 +1271,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return tab?.tab?.canZoom(.zoomOut) ?? false
         case #selector(usunResetZoom(_:)):
             return tab?.tab?.canZoom(.resetZoom) ?? false
+        case #selector(usunCapturePage(_:)):
+            return tab.map(ScreenshotController.canCapture) ?? false
         case #selector(usunToggleDevTools(_:)):
             item.state = tab?.tab?.hasDevTools == true ? .on : .off
             return tab?.tab.map { !$0.isClosed } ?? false
@@ -1329,6 +1346,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         spaceObserver = nil
         TabDragTracker.shared.remove(self)
         commandBar?.close()
+        screenshots.cancel()
         profileMenu.commitOpenThemeEditor()
         cancelPendingFolderConfirmation()
         if let swipeMonitor {
