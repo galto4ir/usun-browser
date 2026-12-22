@@ -252,6 +252,8 @@ struct SidebarView: View, Equatable {
 /// row of the window's traffic lights (they are on the left).
 struct NavRow: View {
     @ObservedObject var state: WindowState
+    /// False in full screen, where macOS keeps them in its own bar: no gap for them then.
+    var hasTrafficLights = true
 
     private var selected: TabViewModel? { state.selected }
 
@@ -261,7 +263,7 @@ struct NavRow: View {
             NavButton(symbol: "sidebar.left", help: "Hide Sidebar (⌘S)", enabled: true) {
                 state.sidebarVisible.toggle()
             }
-            .padding(.leading, Theme.trafficLightsWidth)
+            .padding(.leading, hasTrafficLights ? Theme.trafficLightsWidth : 4)
             Spacer()
             NavButton(symbol: "chevron.left", help: "Back (⌘[)", enabled: selected?.canGoBack ?? false) {
                 selected?.tab?.goBack()

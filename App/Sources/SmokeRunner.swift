@@ -188,6 +188,27 @@ final class SmokeRunner {
             } else if title.hasPrefix("PIP-BLOCKED") {
                 fail("pip.html could not play: \(title)")
             }
+        case .windowFrame:
+            if dockStep == 0, title == config.expectedTitle {
+                dockStep = 1
+                Task { @MainActor [self] in
+                    if let problem = await windowFrameProblem() { return fail(problem) }
+                    finish(ok: true)
+                }
+            }
+        case .updateNotice:
+            if dockStep == 0, title == config.expectedTitle {
+                dockStep = 1
+                Task { @MainActor [self] in
+                    if let problem = await updateNoticeProblem() { return fail(problem) }
+                    finish(ok: true)
+                }
+            }
+        case .defaultBrowser:
+            if dockStep == 0, title == Self.firstPageTitle {
+                dockStep = 1
+                checkDefaultBrowser()
+            }
         case .screenshot:
             if dockStep == 0, title == config.expectedTitle, let window {
                 dockStep = 1
@@ -879,6 +900,112 @@ final class SmokeRunner {
                 self.state.select(firstID)
                 self.waitFor("smoke.html selected again", { self.state.list.all.count == tabCount }, timeout: 10) {
                     self.flushThenFinish()
+                }
+            }
+        }
+    }
+
+    /// window-frame: see SmokeConfig.
+    @MainActor
+    private func windowFrameProblem() async -> String? {
+        guard let window, let controller = window.windowController as? BrowserWindowController else { return "no window" }
+        window.setFrame(NSRect(x: 100, y: 100, width: 1000, height: 600), display: true)
+        /// A double-click `down` points under the window's top edge, right of the sidebar.
+        func doubleClick(down: CGFloat) async {
+            // Not as a posted event: macOS moves its place while the window's frame settles.
+            _ = controller.doubleClickedFrame(at: NSPoint(x: window.frame.width - 200, y: window.frame.height - down))
+            try? await Task.sleep(for: .seconds(0.6))
+        }
+        // "Minimize" and "None" (System Settings) leave no size to look at.
+        if !["Minimize", "None"].contains(TitlebarDoubleClick.action) {
+            for down in [CGFloat(1), 6] {
+                let before = window.frame
+                await doubleClick(down: down)
+                guard window.frame.width > before.width else { return "a double-click \(down) pt down left \(window.frame)" }
+                await doubleClick(down: down)
+                guard window.frame == before else { return "a second one left \(window.frame), not \(before)" }
+            }
+            let before = window.frame
+            await doubleClick(down: 20)
+            guard window.frame == before else { return "a double-click on the page resized the window" }
+        }
+        // Told, not done: real full screen would take the user's screen.
+        controller.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification))
+        if let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] {
+            try? await Task.sleep(for: .seconds(0.5))
+            WindowSnapshot.save(to: "\(dir)/full-screen.png")
+        }
+        controller.windowWillExitFullScreen(Notification(name: NSWindow.willExitFullScreenNotification))
+        return nil
+    }
+
+    /// update-notice: see SmokeConfig.
+    @MainActor
+    private func updateNoticeProblem() async -> String? {
+        let updates = UpdateChecker.shared
+        func answer(_ version: String) -> Data {
+            Data(#"{"tag_name": "v\#(version)", "html_url": "https://github.com/galto4ir/usun-browser/releases/tag/v\#(version)"}"#.utf8)
+        }
+        updates.receive(answer(updates.currentVersion))
+        guard updates.status == .upToDate, updates.notice == nil else { return "this version is announced as new" }
+        updates.receive(nil)
+        guard updates.status == .failed, updates.notice == nil else { return "no answer made a notice" }
+        updates.receive(answer("99.0.0"))
+        guard updates.notice?.version.description == "99.0.0" else { return "no notice of a newer version" }
+        if let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] {
+            try? await Task.sleep(for: .seconds(1.1))
+            WindowSnapshot.save(to: "\(dir)/update-notice-sweep.png")
+            try? await Task.sleep(for: .seconds(1.2))
+            WindowSnapshot.save(to: "\(dir)/update-notice.png")
+            SidebarWidthSetting.shared.preview(200)
+            try? await Task.sleep(for: .seconds(0.4))
+            WindowSnapshot.save(to: "\(dir)/update-notice-narrow.png")
+        }
+        updates.dismissNotice()
+        updates.load(from: session.profiles.store)
+        updates.receive(answer("99.0.0"))
+        guard updates.notice == nil, updates.available != nil else { return "the closed notice came back" }
+        if let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] {
+            try? await Task.sleep(for: .seconds(1))
+            WindowSnapshot.save(to: "\(dir)/update-notice-closed.png")
+        }
+        updates.receive(answer("99.1.0"))
+        guard updates.notice != nil else { return "the version after a closed notice is not announced" }
+        return nil
+    }
+
+    /// default-browser: see SmokeConfig.
+    private func checkDefaultBrowser() {
+        let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
+        guard Set(types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }) == ["http", "https"] else {
+            return fail("http and https are not declared")
+        }
+        /// As Launch Services delivers a clicked link.
+        func send(_ url: String) {
+            let event = NSAppleEventDescriptor(
+                eventClass: AEEventClass(kInternetEventClass), eventID: AEEventID(kAEGetURL),
+                targetDescriptor: NSAppleEventDescriptor(processIdentifier: getpid()),
+                returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+            event.setParam(NSAppleEventDescriptor(string: url), forKeyword: keyDirectObject)
+            do { _ = try event.sendEvent(options: .noReply, timeout: 5) } catch { fail("the link was not sent: \(error)") }
+        }
+        send("chrome://version")
+        send(secondPageURL.absoluteString)
+        waitFor("the link in a new tab", { self.state.selected?.tab?.title == self.config.expectedTitle }) {
+            guard self.state.list.all.count == 2 else { return self.fail("expected 2 tabs: \(self.state.list.all.map(\.url))") }
+            MainActor.assumeIsolated {
+                guard let delegate = NSApp.delegate as? AppDelegate,
+                      let controller = self.window?.windowController as? BrowserWindowController else { return self.fail("no window") }
+                delegate.askToBeDefault(on: controller)
+                guard let card = controller.defaultBrowserCard else { return self.fail("no question") }
+                guard !DefaultBrowserPrompt.isDue(in: self.session.profiles.store) else { return self.fail("it would ask again at once") }
+                self.waitFor("the question's size", { card.frame.height > 60 }) {
+                    if let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] {
+                        WindowSnapshot.save(to: "\(dir)/default-browser.png")
+                    }
+                    card.rootView.close()
+                    guard controller.defaultBrowserCard == nil else { return self.fail("Not Now left the question") }
+                    self.finish(ok: true)
                 }
             }
         }

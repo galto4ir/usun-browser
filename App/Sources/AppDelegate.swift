@@ -13,6 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var didFinishLaunching = false
     private var engineIsReady = false
     private var didOpenFirstWindow = false
+    /// Links that came before the first window (one of them may have launched Usun).
+    private var waitingLinks: [URL] = []
+    private var canOpenLinks = false
 
     init(paths: AppPaths) {
         self.paths = paths
@@ -24,6 +27,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         didFinishLaunching = true
         openFirstWindowIfReady()
         WindowSnapshot.scheduleIfAsked()
+    }
+
+    /// Links clicked in other apps, and web page files opened with Usun: new tabs in the
+    /// front window, on the Profile it shows.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let links = urls.filter(IncomingLink.isAllowed)
+        guard canOpenLinks else { return waitingLinks += links }
+        guard !links.isEmpty, !UBEngine.isQuitting else { return }
+        guard let controller = browserController ?? openMainWindow() else { return }
+        for link in links { controller.state.newTab(url: link) }
+        guard !SmokeRunner.isConfigured, let window = controller.window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     /// "About Usun Browser" menu item (reached through the responder chain).
@@ -66,6 +83,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } catch {
             NSLog("Usun: could not save the welcome state: %@", "\(error)")
         }
+        do {
+            try DefaultBrowserPrompt.launched(store: opened.store, isNewInstall: isNewInstall)
+        } catch {
+            NSLog("Usun: could not count this launch: %@", "\(error)")
+        }
         SearchSettings.shared.load(from: opened.store)
         SidebarWidthSetting.shared.load(from: opened.store)
         PictureInPictureSettings.shared.load(from: opened.store)
@@ -88,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         MainActor.assumeIsolated {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
             DownloadManager.shared.start()
+            UpdateChecker.shared.load(from: opened.store)
             DownloadManager.shared.openInNewTab = { [weak self] url in
                 if let url = URL(string: url) { self?.keyController?.state.newTab(url: url) }
             }
@@ -122,6 +145,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let restoring = [.sessionCheck, .profilesCheck, .importCheck, .splitViewCheck].contains(smoke?.scenario)
         guard let controller = openMainWindow(startURL: restoring ? nil : smoke?.url) else { return }
         if !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
+        canOpenLinks = true
+        let links = waitingLinks
+        waitingLinks = []
+        application(NSApp, open: links)
 
         // The first-launch welcome (smoke runs only in their welcome scenarios).
         let welcomeScenarios: [SmokeConfig.Scenario] = [.welcome, .welcomeFresh, .welcomeCheck]
@@ -133,6 +160,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             DispatchQueue.main.async { [weak controller] in
                 guard let url = CrashReporter.shared.askToReport(lastCrash) else { return }
                 controller?.state.newTab(url: url)
+            }
+        }
+        if smoke == nil {
+            // Once the window has settled, and not on top of anything else it asks.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak controller] in
+                MainActor.assumeIsolated {
+                    guard let self, let controller, let store = self.profileManager?.store, !UBEngine.isQuitting,
+                          DefaultBrowserPrompt.isDue(in: store), DefaultBrowser.shared.isInstalled,
+                          !DefaultBrowser.shared.isDefault, !controller.isShowingCard,
+                          controller.window?.attachedSheet == nil else { return }
+                    self.askToBeDefault(on: controller)
+                }
             }
         }
         if let backup = opened.backup {
@@ -147,6 +186,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             smokeRunner = runner
             runner.start()
         }
+    }
+
+    /// Asks in the window's corner whether Usun should be the default browser.
+    @MainActor
+    func askToBeDefault(on controller: BrowserWindowController) {
+        guard let store = profileManager?.store else { return }
+        do { try DefaultBrowserPrompt.asked(store: store) } catch {
+            // It couldn't be remembered: rather not ask than ask at every launch.
+            NSLog("Usun: could not save the default browser question: %@", "\(error)")
+            return
+        }
+        controller.showDefaultBrowserCard()
     }
 
     /// Opens the window whose tabs (of every profile) are saved and restored, on the

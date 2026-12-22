@@ -5,11 +5,25 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 ## Unreleased
 
 **Added**
+- Usun can be the Mac's default browser: links clicked in other apps, and .html files, open
+  in a new tab of the front window. Usun asks in the window's corner on its second launch,
+  and once more two weeks later at most. Settings › General has a button and shows the state.
+- New version card at the bottom of the sidebar. Download opens its page, ✕ hides it
+  until the next version. Usun asks GitHub at launch and once a day; Settings › General ›
+  Updates turns that off or checks now. Nothing is downloaded or installed by itself.
+- `make smoke`: `default-browser` and `update-notice` scenarios.
 - Screenshots: ⇧⌘2 (View › Capture Page…) freezes the page. Drag an area, or choose Visible
   Page or Full Page. The PNG is copied and saved to Downloads, and a thumbnail in the corner
   opens it, drags it into another app or shows it in Finder. In a split it captures the
   focused pane. No Screen Recording permission is needed.
 - `make smoke`: a `screenshot` scenario.
+
+- `USUN_PREVIEW_UPDATE=99.0.0` shows the new version notice, to look at it.
+
+**Fixed**
+- A double-click on the strip above the page resizes the window and puts it back, as on the
+  sidebar's top row.
+- Full screen: the sidebar button moves to the left edge, with no gap for the window buttons.
 
 **Known limits**
 - Full page: images a site loads only while scrolling can be blank, and a page longer than

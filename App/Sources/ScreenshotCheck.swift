@@ -26,6 +26,9 @@ final class ScreenshotCheck {
         guard let controller = window.windowController as? BrowserWindowController,
               let model = state.selected, let tab = model.tab else { throw Problem(text: "no window or tab") }
         let screenshots = controller.screenshots
+        // Room for the points looked at below, wherever the window came up.
+        window.setContentSize(NSSize(width: 1100, height: 800))
+        try await Task.sleep(for: .seconds(0.5))
         let scale = window.backingScaleFactor
         let page = tab.view.bounds.size
 
@@ -200,7 +203,8 @@ final class ScreenshotCheck {
         }
     }
 
-    /// The colour at `point`, `scale` pixels to its unit, is `rgb` (nearly: screens' profiles differ).
+    /// The colour at `point`, `scale` pixels to its unit, is `rgb`, nearly: Chromium draws in the screen's own
+    /// colours (the file has its profile), and many screens can't show pure sRGB green.
     private func expect(_ image: CGImage, at point: CGPoint, _ scale: CGFloat, _ rgb: UInt32, _ what: String) throws {
         var pixel: [UInt8] = [0, 0, 0, 0]
         guard let one = image.cropping(to: CGRect(x: (point.x * scale).rounded(), y: (point.y * scale).rounded(), width: 1, height: 1)),
@@ -209,7 +213,7 @@ final class ScreenshotCheck {
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Problem(text: "\(what): no pixel") }
         context.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         let expected = [rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF].map(Int.init)
-        guard zip(pixel, expected).allSatisfy({ abs(Int($0) - $1) < 60 }) else {
+        guard zip(pixel, expected).allSatisfy({ abs(Int($0) - $1) < 100 }) else {
             throw Problem(text: "\(what): colour \(pixel.prefix(3)), expected \(expected)")
         }
     }

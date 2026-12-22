@@ -32,6 +32,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let splitContent = SplitContentView()
     /// Above the panes during a sidebar tab drag: dropping on a pane's edge splits there.
     private let dropOverlay = DropOverlayView()
+    private(set) var defaultBrowserCard: NSHostingView<DefaultBrowserCard>?
     /// Screenshots of the focused pane's page, drawn over the panes.
     private(set) lazy var screenshots = ScreenshotController(container: webContainer)
     /// With no tabs: the start page, whose search and sites open a new tab.
@@ -75,6 +76,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var swipeMonitor: Any?
     private var clickMonitor: Any?
     private var undoMonitor: Any?
+    private var titlebarMonitor: Any?
     private let swipe = SidebarSwipeTracker()
     private var sidebarRevealedOverPage = false
     private var trafficLightsVisible = true
@@ -195,6 +197,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
                   id != SplitLayout.placeholderID, id != self.state.selectedID else { return event }
             self.state.select(id)
             return event
+        }
+        // A double-click on the strip above the page does what one on the sidebar's top row
+        // does. Seen here first: macOS takes half of that strip for resizing the window.
+        titlebarMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self, event.window === self.window, event.clickCount == 2,
+                  self.doubleClickedFrame(at: event.locationInWindow) else { return event }
+            return nil
         }
         // ⌘Z right after closing a tab takes the close back (WindowState.undoClose), before
         // the page or a text field sees it. Any other key hands ⌘Z back to them.
@@ -473,6 +482,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// A tab of any profile this window holds (a Profile switch leaves the old one's tabs).
     private func anyModel(_ id: String) -> TabViewModel? {
         session.states.values.lazy.compactMap { $0.model(id) }.first
+    }
+
+    /// The window's frame above the page card, but for the corner (a resize handle).
+    private func isOverTopStrip(_ point: NSPoint) -> Bool {
+        guard let window, !window.styleMask.contains(.fullScreen), window.attachedSheet == nil else { return false }
+        let page = webContainer.convert(webContainer.bounds, to: nil)
+        // The hidden sidebar, slid out over the page, has its own top row.
+        let left = sidebarRevealedOverPage ? max(page.minX, SidebarWidthSetting.shared.width) : page.minX
+        return point.y >= page.maxY && point.x >= left && point.x < page.maxX - 8
+    }
+
+    /// A double-click at `point` (window coordinates): on the strip above the page it
+    /// resizes the window; false anywhere else.
+    func doubleClickedFrame(at point: NSPoint) -> Bool {
+        guard let window, isOverTopStrip(point) else { return false }
+        TitlebarDoubleClick.perform(on: window)
+        return true
     }
 
     /// Whether a click lands on the panes themselves, not on something above them (the
@@ -1048,6 +1074,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunZoomOut(_ sender: Any?) { state.selected?.tab?.zoom(.zoomOut) }
     @objc func usunResetZoom(_ sender: Any?) { state.selected?.tab?.zoom(.resetZoom) }
 
+    /// "Make Usun your default browser?" in the corner of the content area.
+    func showDefaultBrowserCard() {
+        guard defaultBrowserCard == nil else { return }
+        let card = NSHostingView(rootView: DefaultBrowserCard { [weak self] in
+            self?.defaultBrowserCard?.removeFromSuperview()
+            self?.defaultBrowserCard = nil
+        })
+        card.appearance = NSAppearance(named: .darkAqua)
+        card.translatesAutoresizingMaskIntoConstraints = false
+        webContainer.addSubview(card)
+        NSLayoutConstraint.activate([
+            card.trailingAnchor.constraint(equalTo: webContainer.trailingAnchor, constant: -16),
+            card.bottomAnchor.constraint(equalTo: webContainer.bottomAnchor, constant: -16),
+        ])
+        defaultBrowserCard = card
+    }
+
     /// ⇧⌘2: freezes the focused pane's page to capture an area, what shows or all of it;
     /// again: cancels.
     @objc func usunCapturePage(_ sender: Any?) {
@@ -1327,7 +1370,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             window?.standardWindowButton(type)?.alphaValue = 1
         }
         trafficLightsVisible = true
+        sidebarHost?.rootView.hasTrafficLights = false
     }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { sidebarHost?.rootView.hasTrafficLights = true }
+    func windowWillExitFullScreen(_ notification: Notification) { sidebarHost?.rootView.hasTrafficLights = true }
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { sidebarHost?.rootView.hasTrafficLights = false }
 
     func windowDidExitFullScreen(_ notification: Notification) {
         setTrafficLights(visible: state.sidebarVisible || sidebarRevealedOverPage)
@@ -1356,6 +1404,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if let clickMonitor {
             NSEvent.removeMonitor(clickMonitor)
             self.clickMonitor = nil
+        }
+        if let titlebarMonitor {
+            NSEvent.removeMonitor(titlebarMonitor)
+            self.titlebarMonitor = nil
         }
         if let undoMonitor {
             NSEvent.removeMonitor(undoMonitor)

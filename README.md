@@ -30,6 +30,8 @@ default, with no lists downloaded behind your back.
 - **Split view:** up to four tabs side by side (⌘D).
 - A command bar (⌘T / ⌘L) over open and archived tabs, bookmarks and history.
 - **History page** (⌘Y), a **Library** for downloads and media (⇧⌘J), and **Settings** (⌘,).
+- **Default browser:** links from other apps open in Usun. Set it in Settings › General.
+- **New version notice** at the bottom of the sidebar, from GitHub Releases. You choose when to update.
 - **Screenshots** of an area, the visible page or the full page (⇧⌘2), copied and saved.
 - **Ad and tracker blocking** by default, from lists that ship inside the app.
 - **Sleeping tabs** free memory after 15 minutes. A Task Manager (⇧Esc) shows what each tab uses.
