@@ -277,6 +277,13 @@ typedef NS_ENUM(NSInteger, UBConnection) {
 /// Scrolls the page to `position` (its own pixels) at once; `completion` gets where it was,
 /// once the page has drawn itself there.
 - (void)scrollPageTo:(NSPoint)position completion:(void (^)(NSPoint previous))completion;
+/// Scrolls down from `top` (the page's own pixels) a few windowfuls, stopping at each, so the
+/// page loads and shows what it keeps until it is scrolled to. `completion` gets where to go
+/// on from; negative at the page's end, or if the page doesn't answer.
+- (void)revealPageFrom:(double)top completion:(void (^)(double next))completion;
+/// Waits (3 seconds at most) until the page's images are loaded and its animations over, but
+/// for the endless ones.
+- (void)settlePage:(void (^)(void))completion;
 
 #pragma mark DevTools
 

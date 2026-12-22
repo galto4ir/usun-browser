@@ -136,6 +136,7 @@ final class ScreenshotController {
             // From the top, unseen under the frozen picture: a header that sticks to the window
             // would otherwise be in the middle of the page. Then back, also if cancelled.
             let position = await Self.scroll(tab, to: .zero)
+            await Self.reveal(tab) { self?.run == run }
             let result = await Self.wholePage(of: tab, pixelRatio: ratio) { self?.run == run }
             if position != .zero { _ = await Self.scroll(tab, to: position) }
             guard let self, self.run == run else { return }
@@ -151,6 +152,20 @@ final class ScreenshotController {
 
     private static func scroll(_ tab: UBTab, to position: NSPoint) async -> NSPoint {
         await withCheckedContinuation { done in tab.scrollPage(to: position) { done.resume(returning: $0) } }
+    }
+
+    /// Scrolls through the page and back to its top: many sites fade parts in, or load their
+    /// pictures, only once they are scrolled to.
+    private static func reveal(_ tab: UBTab, isWanted: () -> Bool) async {
+        // An endless feed has no end to reach.
+        let deadline = Date().addingTimeInterval(20)
+        var top = 0.0
+        while top >= 0, isWanted(), Date() < deadline {
+            top = await withCheckedContinuation { done in tab.revealPage(from: top) { done.resume(returning: $0) } }
+        }
+        guard isWanted() else { return }
+        _ = await scroll(tab, to: .zero)
+        await withCheckedContinuation { done in tab.settlePage { done.resume() } }
     }
 
     /// The whole page in one picture; nil if a part couldn't be captured or it is no longer wanted.
@@ -184,6 +199,22 @@ final class ScreenshotController {
             context.draw(part, in: CGRect(x: 0, y: top, width: part.width, height: part.height))
         }
         return context.makeImage()
+    }
+
+    /// For development (WindowSnapshot).
+    func saveFullPage(of model: TabViewModel, to file: URL) {
+        start(model, mode: .fullPage)
+        Task { [weak self] in
+            while let self, self.isCapturing {
+                if let page = self.wholePage {
+                    try? Self.png(page.image, scale: page.scale)?.write(to: file)
+                    try? await Task.sleep(for: .milliseconds(300))
+                    WindowSnapshot.save(to: file.deletingPathExtension().path + "-window.png")
+                    return self.cancel()
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
     }
 
     // MARK: Copy and save

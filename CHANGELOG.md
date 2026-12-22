@@ -4,6 +4,20 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**Fixed**
+- Full-page screenshots had empty areas on sites that fade parts in, or load pictures, as you
+  scroll. Usun now scrolls through the page first, unseen, and waits for images and animations.
+  It takes a few seconds longer; an endless feed is scrolled for 20 seconds at most.
+
+
+**Better**
+- The full-page preview has a blue border, and the page behind it is almost hidden, so it is
+  clear what the picture is.
+
+**Development**
+- `USUN_SNAPSHOT_REVEAL=full-page` saves the full-page screenshot of the shown page, and the
+  window with its preview.
+
 ## [0.3.1] - 2026-12-22
 
 Better screenshots.
