@@ -18,6 +18,9 @@ final class UpdateChecker: ObservableObject {
     @Published private var dismissed: String?
 
     let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    /// For development: USUN_PREVIEW_UPDATE=99.0.0 shows the notice of that made-up version.
+    /// GitHub isn't asked, and closing the notice isn't remembered.
+    private let preview = ProcessInfo.processInfo.environment["USUN_PREVIEW_UPDATE"].flatMap(AppVersion.init)
     private var store: BrowserStore?
     private var schedule: Task<Void, Never>?
 
@@ -40,6 +43,7 @@ final class UpdateChecker: ObservableObject {
     func dismissNotice() {
         guard let available else { return }
         dismissed = available.version.description
+        guard preview == nil else { return }
         save(SettingKey.dismissedUpdate, available.version.description)
     }
 
@@ -47,6 +51,10 @@ final class UpdateChecker: ObservableObject {
         schedule?.cancel()
         schedule = nil
         guard isEnabled, !SmokeRunner.isConfigured else { return }
+        if preview != nil {
+            Task { await check() }
+            return
+        }
         schedule = Task { [weak self] in
             // Not while the window and its tabs load.
             try? await Task.sleep(for: .seconds(5))
@@ -59,6 +67,10 @@ final class UpdateChecker: ObservableObject {
 
     func check() async {
         guard status != .checking else { return }
+        if let preview {
+            let page = "https://github.com/galto4ir/usun-browser/releases/latest"
+            return receive(Data(#"{"tag_name": "\#(preview)", "html_url": "\#(page)"}"#.utf8))
+        }
         status = .checking
         var request = URLRequest(url: AppRelease.latestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")

@@ -4,7 +4,7 @@ import Foundation
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
 /// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check,
-/// devtools, devtools-dock, devtools-close, passwords, sidebar-drag, command-bar, blocking, import, import-check, welcome, welcome-check, welcome-fresh, split-view-write, split-view-check, screenshot, default-browser, update-notice or bench; default page),
+/// devtools, devtools-dock, devtools-close, passwords, sidebar-drag, command-bar, blocking, import, import-check, welcome, welcome-check, welcome-fresh, split-view-write, split-view-check, screenshot, default-browser, update-notice, window-frame or bench; default page),
 /// USUN_SMOKE_HOLD (seconds to stay open after writing the result, default 0).
 /// The import scenario also reads USUN_SMOKE_IMPORT_ROOT (a made-up stand-in for
 /// ~/Library/Application Support) and USUN_SMOKE_IMPORT_PASSWORD (its Safe Storage password).
@@ -142,6 +142,10 @@ public struct SmokeConfig: Sendable, Equatable {
         /// New version notice: made-up GitHub answers (nothing is sent) of this version, no
         /// release and a far newer one; only the last shows a notice, and closing it lasts.
         case updateNotice = "update-notice"
+        /// The window's frame: a double-click on the strip above the page resizes the window as
+        /// one on a title bar does, a second one puts it back, one on the page does nothing;
+        /// in full screen the sidebar's top row leaves no gap for the traffic lights.
+        case windowFrame = "window-frame"
         /// Screenshots: screenshot.html (coloured bands, a sticky header, scrolled down) is
         /// captured as it shows, by dragging an area and as a full page (also zoomed in and
         /// with DevTools open); the files in USUN_DOWNLOADS_DIR must have the right sizes and

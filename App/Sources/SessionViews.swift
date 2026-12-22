@@ -33,6 +33,8 @@ struct SessionSidebar: View {
     /// itself, opaque. Set by the window controller; SwiftUI misses the change otherwise,
     /// the sidebar being off-screen when it happens.
     var opaque = false
+    /// Off in full screen (NavRow). Set by the window controller too.
+    var hasTrafficLights = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -40,7 +42,7 @@ struct SessionSidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            NavRow(state: session.current)
+            NavRow(state: session.current, hasTrafficLights: hasTrafficLights)
                 .frame(height: Theme.titlebarRowHeight)
                 .padding(.trailing, 2)
                 .background(TitlebarArea())

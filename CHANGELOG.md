@@ -18,6 +18,13 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   focused pane. No Screen Recording permission is needed.
 - `make smoke`: a `screenshot` scenario.
 
+- `USUN_PREVIEW_UPDATE=99.0.0` shows the new version notice, to look at it.
+
+**Fixed**
+- A double-click on the strip above the page resizes the window and puts it back, as on the
+  sidebar's top row.
+- Full screen: the sidebar button moves to the left edge, with no gap for the window buttons.
+
 **Known limits**
 - Full page: images a site loads only while scrolling can be blank, and a page longer than
   100 megapixels at 1x is cut off (the thumbnail says so).

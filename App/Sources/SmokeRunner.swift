@@ -188,6 +188,14 @@ final class SmokeRunner {
             } else if title.hasPrefix("PIP-BLOCKED") {
                 fail("pip.html could not play: \(title)")
             }
+        case .windowFrame:
+            if dockStep == 0, title == config.expectedTitle {
+                dockStep = 1
+                Task { @MainActor [self] in
+                    if let problem = await windowFrameProblem() { return fail(problem) }
+                    finish(ok: true)
+                }
+            }
         case .updateNotice:
             if dockStep == 0, title == config.expectedTitle {
                 dockStep = 1
@@ -895,6 +903,40 @@ final class SmokeRunner {
                 }
             }
         }
+    }
+
+    /// window-frame: see SmokeConfig.
+    @MainActor
+    private func windowFrameProblem() async -> String? {
+        guard let window, let controller = window.windowController as? BrowserWindowController else { return "no window" }
+        window.setFrame(NSRect(x: 100, y: 100, width: 1000, height: 600), display: true)
+        /// A double-click `down` points under the window's top edge, right of the sidebar.
+        func doubleClick(down: CGFloat) async {
+            // Not as a posted event: macOS moves its place while the window's frame settles.
+            _ = controller.doubleClickedFrame(at: NSPoint(x: window.frame.width - 200, y: window.frame.height - down))
+            try? await Task.sleep(for: .seconds(0.6))
+        }
+        // "Minimize" and "None" (System Settings) leave no size to look at.
+        if !["Minimize", "None"].contains(TitlebarDoubleClick.action) {
+            for down in [CGFloat(1), 6] {
+                let before = window.frame
+                await doubleClick(down: down)
+                guard window.frame.width > before.width else { return "a double-click \(down) pt down left \(window.frame)" }
+                await doubleClick(down: down)
+                guard window.frame == before else { return "a second one left \(window.frame), not \(before)" }
+            }
+            let before = window.frame
+            await doubleClick(down: 20)
+            guard window.frame == before else { return "a double-click on the page resized the window" }
+        }
+        // Told, not done: real full screen would take the user's screen.
+        controller.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification))
+        if let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] {
+            try? await Task.sleep(for: .seconds(0.5))
+            WindowSnapshot.save(to: "\(dir)/full-screen.png")
+        }
+        controller.windowWillExitFullScreen(Notification(name: NSWindow.willExitFullScreenNotification))
+        return nil
     }
 
     /// update-notice: see SmokeConfig.
