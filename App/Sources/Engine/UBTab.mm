@@ -1,4 +1,5 @@
 #import "UBTab+Internal.h"
+#import "UBDownloads+Internal.h"
 #import "UBDevToolsClient.h"
 #import "UBEngine+Internal.h"
 #import "UBProfileContext+Internal.h"
@@ -805,6 +806,7 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   _client = nullptr;
   _isClosed = YES;
   [UBEngine tabDidClose:self];
+  [UBDownloads.shared tabClosed:self];
   id<UBTabDelegate> delegate = self.delegate;
   if ([delegate respondsToSelector:@selector(tabDidClose:)]) {
     [delegate tabDidClose:self];

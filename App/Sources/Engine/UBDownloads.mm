@@ -24,6 +24,8 @@ namespace {
 struct Entry {
   CefRefPtr<CefDownloadItemCallback> callback;
   __weak UBTab* tab = nil;
+  NSString* path = nil;  // where it is saved, as chosen when it started
+  UBDownloadItem* last = nil;  // as last reported
   UBDownloadState state = UBDownloadStateInProgress;
 };
 std::map<uint32_t, Entry> g_entries;
@@ -56,6 +58,7 @@ class UBDownloadHandler : public CefDownloadHandler {
     }
     Entry& entry = g_entries[download_item->GetId()];
     entry.tab = TabForBrowser(browser);
+    entry.path = path;
     callback->Continue(path.UTF8String, false);
     return true;
   }
@@ -65,13 +68,19 @@ class UBDownloadHandler : public CefDownloadHandler {
                          CefRefPtr<CefDownloadItemCallback> callback) override {
     const uint32_t identifier = download_item->GetId();
     auto found = g_entries.find(identifier);
-    // Updates before OnBeforeDownload chose a path (or for one it cancelled) say nothing yet.
-    if (found == g_entries.end() || download_item->GetFullPath().empty()) {
+    // Before OnBeforeDownload chose a path, or after cancel:.
+    if (found == g_entries.end()) {
+      return;
+    }
+    // Chromium has no path yet, or no longer: it forgets the path of a download it cancelled
+    // or gave up, and that news must get through.
+    const bool ended = download_item->IsCanceled() || download_item->IsInterrupted();
+    if (download_item->GetFullPath().empty() && !ended) {
       return;
     }
     UBDownloadItem* item = [[UBDownloadItem alloc] init];
     item.identifier = identifier;
-    item.path = ToNSString(download_item->GetFullPath());
+    item.path = found->second.path;
     item.url = ToNSString(download_item->GetURL());
     item.originalURL = ToNSString(download_item->GetOriginalUrl());
     item.receivedBytes = download_item->GetReceivedBytes();
@@ -91,6 +100,7 @@ class UBDownloadHandler : public CefDownloadHandler {
     }
     Entry& entry = found->second;
     entry.state = item.state;
+    entry.last = item;
     if (IsActive(item.state)) {
       entry.callback = callback;
     } else {
@@ -142,7 +152,10 @@ CefRefPtr<CefDownloadHandler> UBSharedDownloadHandler() {
 }
 
 - (void)cancel:(uint32_t)identifier {
-  if (auto callback = [self callbackFor:identifier]) callback->Cancel();
+  // Forgotten first: updates still on their way don't bring it back.
+  auto callback = [self callbackFor:identifier];
+  g_entries.erase(identifier);
+  if (callback) callback->Cancel();
 }
 
 - (BOOL)retry:(uint32_t)identifier url:(NSString*)url {
@@ -162,6 +175,29 @@ CefRefPtr<CefDownloadHandler> UBSharedDownloadHandler() {
     if (IsActive(entry.state)) count++;
   }
   return count;
+}
+
+- (BOOL)isDownloadingFromTab:(UBTab*)tab {
+  for (const auto& [identifier, entry] : g_entries) {
+    if (IsActive(entry.state) && entry.tab == tab) return YES;
+  }
+  return NO;
+}
+
+- (void)tabClosed:(UBTab*)tab {
+  NSMutableArray<UBDownloadItem*>* stopped = [NSMutableArray array];
+  for (auto& [identifier, entry] : g_entries) {
+    if (!IsActive(entry.state) || entry.tab != tab) continue;
+    entry.state = UBDownloadStateFailed;
+    entry.callback = nullptr;
+    if (entry.last) {
+      entry.last.state = UBDownloadStateFailed;
+      [stopped addObject:entry.last];
+    }
+  }
+  for (UBDownloadItem* item in stopped) {
+    [self.delegate downloadDidUpdate:item];
+  }
 }
 
 - (void)cancelAll {

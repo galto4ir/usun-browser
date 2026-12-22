@@ -42,6 +42,7 @@ enum WindowSnapshot {
         }
         // "peek": the newest downloads, as when the Library button is hovered.
         if reveal == "peek" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { DownloadManager.shared.addPreviewDownload() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 guard let controller = NSApp.windows.first(where: { $0.isVisible })?.windowController
                     as? BrowserWindowController else { return }

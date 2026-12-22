@@ -164,12 +164,11 @@ final class DownloadManager: NSObject, ObservableObject, UBDownloadsDelegate {
     func pause(_ download: ActiveDownload) { UBDownloads.shared.pause(download.id) }
     func resume(_ download: ActiveDownload) { UBDownloads.shared.resume(download.id) }
 
+    /// Cancels a running download, removes a failed one: gone from the list at once, without
+    /// waiting for Chromium to say so.
     func cancel(_ download: ActiveDownload) {
-        if download.isFailed {
-            active.removeAll { $0.id == download.id }
-        } else {
-            UBDownloads.shared.cancel(download.id)
-        }
+        active.removeAll { $0.id == download.id }
+        UBDownloads.shared.cancel(download.id)
     }
 
     func retry(_ download: ActiveDownload) {
