@@ -418,6 +418,52 @@ static NSString* EngineURL(NSString* url) {
        }];
 }
 
+- (void)revealPageFrom:(double)top completion:(void (^)(double))completion {
+  // Steps shorter than the window, so every part is once well inside it.
+  NSString* script = [NSString stringWithFormat:
+      @"(async () => {"
+       "  const wait = (ms) => new Promise((done) => setTimeout(done, ms));"
+       "  let top = %f;"
+       "  for (let i = 0; i < 6; i++) {"
+       "    scrollTo({left: 0, top, behavior: 'instant'});"
+       "    await wait(80);"
+       // Two frames drawn here, or the page never learns this part was in view. The timer as
+       // above; after it, the frame may still come.
+       "    await Promise.race([new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))), wait(1000)]);"
+       "    await wait(20);"
+       "    if (top + innerHeight >= document.documentElement.scrollHeight - 1) return -1;"
+       "    top += Math.max(innerHeight * 0.7, 100);"
+       "  }"
+       "  return top;"
+       "})()", top];
+  [self call:@"Runtime.evaluate"
+      params:@{@"expression" : script, @"awaitPromise" : @YES, @"returnByValue" : @YES}
+       reply:^(NSData* message) {
+         id parsed = message ? [NSJSONSerialization JSONObjectWithData:message options:0 error:nil] : nil;
+         id next = [parsed isKindOfClass:NSDictionary.class] ? parsed[@"result"][@"result"][@"value"] : nil;
+         completion([next isKindOfClass:NSNumber.class] ? [next doubleValue] : -1);
+       }];
+}
+
+- (void)settlePage:(void (^)(void))completion {
+  // The half second first: scripts start some animations late, or run them without the
+  // browser knowing.
+  NSString* script =
+      @"(async () => {"
+       "  const wait = (ms) => new Promise((done) => setTimeout(done, ms));"
+       "  await wait(500);"
+       "  const images = [...document.images].filter((image) => !image.complete && image.currentSrc)"
+       "    .map((image) => new Promise((done) => { image.addEventListener('load', done); image.addEventListener('error', done); }));"
+       "  const moving = document.getAnimations().filter((animation) => animation.playState === 'running'"
+       "    && animation.timeline instanceof DocumentTimeline && isFinite(animation.effect?.getComputedTiming().endTime))"
+       "    .map((animation) => animation.finished);"
+       "  await Promise.race([Promise.allSettled([...images, ...moving]), wait(2500)]);"
+       "})()";
+  [self call:@"Runtime.evaluate"
+      params:@{@"expression" : script, @"awaitPromise" : @YES, @"returnByValue" : @YES}
+       reply:^(NSData* message) { completion(); }];
+}
+
 - (void)captureWithParams:(NSDictionary*)params completion:(void (^)(CGImageRef _Nullable))completion {
   NSMutableDictionary* all = [@{@"format" : @"png", @"optimizeForSpeed" : @YES} mutableCopy];
   [all addEntriesFromDictionary:params];

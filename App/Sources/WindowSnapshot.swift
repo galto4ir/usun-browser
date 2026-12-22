@@ -54,6 +54,15 @@ enum WindowSnapshot {
                 MainActor.assumeIsolated { TaskManagerWindowController.shared.show() }
             }
         }
+        // "full-page": the shown page's full-page screenshot, saved as <path>.
+        if reveal == "full-page" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                guard let controller = NSApp.windows.lazy.compactMap({ $0.windowController as? BrowserWindowController }).first,
+                      let model = controller.state.selected else { return }
+                controller.screenshots.saveFullPage(of: model, to: URL(fileURLWithPath: path))
+            }
+            return
+        }
         // "settings" or "settings-<section>": the Settings window, saved as <path>-settings.png.
         if let reveal, reveal.hasPrefix("settings") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
