@@ -264,7 +264,7 @@ if want extensions; then
     sleep 0.25
   done
   EXTRA_ARGS="--load-extension=$ROOT/tests/Fixtures/extension" \
-    run_app extensions "http://localhost:$port/smoke.html" extensions "Usun Smoke OK" "$WORK/extensions" smoke.html
+    run_app extensions "http://localhost:$port/smoke.html" extensions "Usun Smoke OK" "$WORK/extensions" "tab-two.html?welcome"
   kill "$SERVER_PID" 2>/dev/null || true
   wait "$SERVER_PID" 2>/dev/null || true
   SERVER_PID=""

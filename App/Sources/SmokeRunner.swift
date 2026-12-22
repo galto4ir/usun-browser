@@ -512,8 +512,16 @@ final class SmokeRunner {
             guard UBExtensionWindow.openTitles == ["Extensions"] else { return }
             guard let first = state.list.today.first(where: { $0.url == config.url.absoluteString }) else { return fail("the first tab is gone") }
             state.select(first.id)
-        case 5:
+        case 5:  // a window Chrome opens by itself: its page becomes a tab here
             guard title == config.expectedTitle else { return }
+            stepStarted = Date()
+            UBExtensionWindow.smokeOpenStray(secondPageURL.absoluteString + "?welcome", profile: state.profile)
+        case 6:
+            if Date().timeIntervalSince(stepStarted) > 0.5,
+               NSApp.windows.contains(where: { $0.isVisible && $0.className == "BrowserNativeWidgetWindow" }) {
+                return fail("a window of Chrome's is on screen")
+            }
+            guard selected.url.hasSuffix("?welcome"), Date().timeIntervalSince(stepStarted) > 1 else { return }
             finish(ok: true)
             return
         default:
