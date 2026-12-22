@@ -953,13 +953,22 @@ final class SmokeRunner {
         updates.receive(answer("99.0.0"))
         guard updates.notice?.version.description == "99.0.0" else { return "no notice of a newer version" }
         if let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] {
-            try? await Task.sleep(for: .seconds(0.7))
+            try? await Task.sleep(for: .seconds(1.1))
+            WindowSnapshot.save(to: "\(dir)/update-notice-sweep.png")
+            try? await Task.sleep(for: .seconds(1.2))
             WindowSnapshot.save(to: "\(dir)/update-notice.png")
+            SidebarWidthSetting.shared.preview(200)
+            try? await Task.sleep(for: .seconds(0.4))
+            WindowSnapshot.save(to: "\(dir)/update-notice-narrow.png")
         }
         updates.dismissNotice()
         updates.load(from: session.profiles.store)
         updates.receive(answer("99.0.0"))
         guard updates.notice == nil, updates.available != nil else { return "the closed notice came back" }
+        if let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] {
+            try? await Task.sleep(for: .seconds(1))
+            WindowSnapshot.save(to: "\(dir)/update-notice-closed.png")
+        }
         updates.receive(answer("99.1.0"))
         guard updates.notice != nil else { return "the version after a closed notice is not announced" }
         return nil

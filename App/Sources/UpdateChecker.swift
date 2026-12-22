@@ -99,49 +99,113 @@ final class UpdateChecker: ObservableObject {
     }
 }
 
-/// "Usun 0.3.0 is available", at the foot of the sidebar. A click opens its download page; ✕
-/// (under the pointer) closes it until the next version.
+/// "Usun 0.3.0 is here", a small piece of deep space at the foot of the sidebar (the same on
+/// every theme). It rises in with one sweep of light; nothing in it moves after that, so it
+/// costs nothing while it waits. A click opens the download page; ✕ closes it until the next
+/// version.
 struct UpdateNotice: View {
     let open: (URL) -> Void
     @ObservedObject private var updates = UpdateChecker.shared
-    @Environment(\.themePalette) private var palette
-    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let release = updates.notice {
-            HStack(spacing: 4) {
-                Button { open(release.page) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.down.circle.fill")
-                            .font(.system(size: 14, weight: .medium))
-                        Text("Usun \(release.version.description) is available")
-                            .font(Theme.ui(12, .medium)).lineLimit(1).truncationMode(.tail)
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Open the download page")
-                .pointingHandCursor()
-                Button { updates.dismissNotice() } label: {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
-                        .frame(width: 18, height: 18).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .opacity(hovering ? 1 : 0)
-                .help("Hide until the next version")
-                .accessibilityLabel("Hide")
+        ZStack {
+            if let release = updates.notice {
+                UpdateCard(version: release.version.description, open: { open(release.page) }, close: updates.dismissNotice)
+                    .id(release.version.description)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 6)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
-            .foregroundColor(palette.primaryText.color)
-            .padding(.leading, 8).padding(.trailing, 6)
-            .frame(height: 32)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(hovering ? palette.selection.color : palette.hover.color)
-            )
-            .padding(.horizontal, 4)
-            .onHover { hovering = $0 }
         }
+        .animation(reduceMotion ? Theme.crossFade : .spring(response: 0.5, dampingFraction: 0.75), value: updates.notice)
+    }
+}
+
+private struct UpdateCard: View {
+    let version: String
+    let open: () -> Void
+    let close: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+    @State private var swept = false
+
+    private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
+                    .shadow(color: Theme.astralBlue.opacity(0.6), radius: hovering ? 10 : 6)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("New version").font(Theme.ui(11, .medium)).foregroundStyle(Theme.astralBlue)
+                    // The narrowest sidebar has room for the name only.
+                    ViewThatFits(in: .horizontal) {
+                        Text("Usun \(version) is here")
+                        Text("Usun \(version)")
+                    }
+                    .font(Theme.display(13)).foregroundStyle(Theme.foreground).lineLimit(1)
+                }
+                Spacer(minLength: 12)  // the ✕
+            }
+            Button(action: open) {
+                Label("Download", systemImage: "arrow.down")
+                    .font(Theme.ui(12.5, .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 30)
+                    .background(Capsule().fill(Theme.signature).brightness(hovering ? 0.06 : 0))
+                    .shadow(color: Theme.cosmicViolet.opacity(hovering ? 0.8 : 0.45), radius: hovering ? 10 : 6, y: 2)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Open the download page")
+            .pointingHandCursor()
+        }
+        .padding(12)
+        .background { sky }
+        .overlay { if !reduceMotion { sweep } }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.signature.opacity(hovering ? 1 : 0.7), lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            CloseGlyph(help: "Hide until the next version", action: close)
+                .accessibilityLabel("Hide").padding(5)
+        }
+        .shadow(color: Theme.cosmicViolet.opacity(0.35), radius: 8)
+        .environment(\.colorScheme, .dark)
+        .animation(.easeOut(duration: 0.2), value: hovering)
+        .onHover { hovering = $0 }
+        .onAppear { withAnimation(.easeInOut(duration: 1.1).delay(0.45)) { swept = true } }
+    }
+
+    /// Deep Space, lit from two corners, with a few stars.
+    private var sky: some View {
+        ZStack {
+            Theme.background
+            RadialGradient(colors: [Theme.nebulaPurple.opacity(0.55), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 190)
+            RadialGradient(colors: [Theme.astralBlue.opacity(0.35), .clear], center: .topLeading, startRadius: 0, endRadius: 130)
+            Canvas { context, size in
+                for (x, y, side) in Self.stars {
+                    context.fill(Path(ellipseIn: CGRect(x: x * size.width, y: y * size.height, width: side, height: side)),
+                                 with: .color(.white.opacity(0.35 + side * 0.2)))
+                }
+            }
+        }
+    }
+
+    /// Where the stars are, as shares of the card, and their size in points.
+    private static let stars: [(CGFloat, CGFloat, CGFloat)] = [
+        (0.06, 0.62, 1), (0.30, 0.08, 1.5), (0.44, 0.52, 1), (0.58, 0.10, 1), (0.70, 0.50, 1.5),
+        (0.78, 0.16, 1), (0.88, 0.44, 2), (0.95, 0.60, 1), (0.03, 0.10, 1), (0.52, 0.94, 1),
+    ]
+
+    private var sweep: some View {
+        GeometryReader { card in
+            LinearGradient(colors: [.clear, .white.opacity(0.28), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 70, height: card.size.height * 2)
+                .rotationEffect(.degrees(20))
+                .offset(x: swept ? card.size.width + 80 : -150, y: -card.size.height / 2)
+        }
+        .allowsHitTesting(false)
     }
 }
 

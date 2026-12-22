@@ -8,7 +8,7 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Usun can be the Mac's default browser: links clicked in other apps, and .html files, open
   in a new tab of the front window. Usun asks in the window's corner on its second launch,
   and once more two weeks later at most. Settings › General has a button and shows the state.
-- New version notice at the bottom of the sidebar. A click opens the download page, ✕ hides it
+- New version card at the bottom of the sidebar. Download opens its page, ✕ hides it
   until the next version. Usun asks GitHub at launch and once a day; Settings › General ›
   Updates turns that off or checks now. Nothing is downloaded or installed by itself.
 - `make smoke`: `default-browser` and `update-notice` scenarios.
