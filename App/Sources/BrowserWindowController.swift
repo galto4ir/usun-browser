@@ -32,6 +32,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let splitContent = SplitContentView()
     /// Above the panes during a sidebar tab drag: dropping on a pane's edge splits there.
     private let dropOverlay = DropOverlayView()
+    private(set) var defaultBrowserCard: NSHostingView<DefaultBrowserCard>?
     /// Screenshots of the focused pane's page, drawn over the panes.
     private(set) lazy var screenshots = ScreenshotController(container: webContainer)
     /// With no tabs: the start page, whose search and sites open a new tab.
@@ -1047,6 +1048,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunZoomIn(_ sender: Any?) { state.selected?.tab?.zoom(.zoomIn) }
     @objc func usunZoomOut(_ sender: Any?) { state.selected?.tab?.zoom(.zoomOut) }
     @objc func usunResetZoom(_ sender: Any?) { state.selected?.tab?.zoom(.resetZoom) }
+
+    /// "Make Usun your default browser?" in the corner of the content area.
+    func showDefaultBrowserCard() {
+        guard defaultBrowserCard == nil else { return }
+        let card = NSHostingView(rootView: DefaultBrowserCard { [weak self] in
+            self?.defaultBrowserCard?.removeFromSuperview()
+            self?.defaultBrowserCard = nil
+        })
+        card.appearance = NSAppearance(named: .darkAqua)
+        card.translatesAutoresizingMaskIntoConstraints = false
+        webContainer.addSubview(card)
+        NSLayoutConstraint.activate([
+            card.trailingAnchor.constraint(equalTo: webContainer.trailingAnchor, constant: -16),
+            card.bottomAnchor.constraint(equalTo: webContainer.bottomAnchor, constant: -16),
+        ])
+        defaultBrowserCard = card
+    }
 
     /// ⇧⌘2: freezes the focused pane's page to capture an area, what shows or all of it;
     /// again: cancels.

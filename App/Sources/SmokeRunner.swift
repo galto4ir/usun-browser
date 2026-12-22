@@ -188,6 +188,11 @@ final class SmokeRunner {
             } else if title.hasPrefix("PIP-BLOCKED") {
                 fail("pip.html could not play: \(title)")
             }
+        case .defaultBrowser:
+            if dockStep == 0, title == Self.firstPageTitle {
+                dockStep = 1
+                checkDefaultBrowser()
+            }
         case .screenshot:
             if dockStep == 0, title == config.expectedTitle, let window {
                 dockStep = 1
@@ -879,6 +884,43 @@ final class SmokeRunner {
                 self.state.select(firstID)
                 self.waitFor("smoke.html selected again", { self.state.list.all.count == tabCount }, timeout: 10) {
                     self.flushThenFinish()
+                }
+            }
+        }
+    }
+
+    /// default-browser: see SmokeConfig.
+    private func checkDefaultBrowser() {
+        let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
+        guard Set(types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }) == ["http", "https"] else {
+            return fail("http and https are not declared")
+        }
+        /// As Launch Services delivers a clicked link.
+        func send(_ url: String) {
+            let event = NSAppleEventDescriptor(
+                eventClass: AEEventClass(kInternetEventClass), eventID: AEEventID(kAEGetURL),
+                targetDescriptor: NSAppleEventDescriptor(processIdentifier: getpid()),
+                returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+            event.setParam(NSAppleEventDescriptor(string: url), forKeyword: keyDirectObject)
+            do { _ = try event.sendEvent(options: .noReply, timeout: 5) } catch { fail("the link was not sent: \(error)") }
+        }
+        send("chrome://version")
+        send(secondPageURL.absoluteString)
+        waitFor("the link in a new tab", { self.state.selected?.tab?.title == self.config.expectedTitle }) {
+            guard self.state.list.all.count == 2 else { return self.fail("expected 2 tabs: \(self.state.list.all.map(\.url))") }
+            MainActor.assumeIsolated {
+                guard let delegate = NSApp.delegate as? AppDelegate,
+                      let controller = self.window?.windowController as? BrowserWindowController else { return self.fail("no window") }
+                delegate.askToBeDefault(on: controller)
+                guard let card = controller.defaultBrowserCard else { return self.fail("no question") }
+                guard !DefaultBrowserPrompt.isDue(in: self.session.profiles.store) else { return self.fail("it would ask again at once") }
+                self.waitFor("the question's size", { card.frame.height > 60 }) {
+                    if let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] {
+                        WindowSnapshot.save(to: "\(dir)/default-browser.png")
+                    }
+                    card.rootView.close()
+                    guard controller.defaultBrowserCard == nil else { return self.fail("Not Now left the question") }
+                    self.finish(ok: true)
                 }
             }
         }
