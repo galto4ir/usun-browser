@@ -89,6 +89,7 @@ class UBTabClient : public CefClient,
                        const CefString& url) override;
   void OnTitleChange(CefRefPtr<CefBrowser> browser,
                      const CefString& title) override;
+  bool OnAutoResize(CefRefPtr<CefBrowser> browser, const CefSize& new_size) override;
   void OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
                           const std::vector<CefString>& icon_urls) override;
 

@@ -50,6 +50,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// tab of it stays awake; blocked, it gets nothing; the camera (a fake one) works
         /// once allowed; its cookies and storage are deleted; pass then.
         case permissions
+        /// Load `url` with tests/Fixtures/extension: it runs on the page and is listed; its
+        /// popup and service worker find the shown tab (not the newer one behind it), the
+        /// popup takes its content's size and opens the options page as a tab, then closes;
+        /// chrome://extensions opens in Chrome's window; quit closes that too.
+        case extensions
         /// Load `url`, then drag tabs and folders over the real sidebar (SidebarDragCheck):
         /// every drop does what its marker showed, and no marker stays; then pass.
         case sidebarDrag = "sidebar-drag"

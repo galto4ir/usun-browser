@@ -37,5 +37,15 @@
 /// that page (int), 3 title, 4 body, 5 tag (strings), 6 silent (bool).
 #define UB_NOTIFICATION_MESSAGE "usun.notification"
 
+/// Set in the extra_info of Usun's tabs (not Chrome's own windows): their extension pages
+/// get UBExtensionShim.h.
+#define UB_TAB_EXTRA_INFO_KEY "usun.tab"
+
+/// Browser → an extension popup's page: the shown tab's id (int), address and title.
+#define UB_EXTENSION_INFO_MESSAGE "usun.extension.info"
+
+/// An extension's page wants argument 0 (string) opened in a new tab.
+#define UB_EXTENSION_OPEN_MESSAGE "usun.extension.open"
+
 /// Browser → that frame: the notification 0 (int) got the event 1 ("show", "click"…).
 #define UB_NOTIFICATION_EVENT_MESSAGE "usun.notification.event"

@@ -85,6 +85,8 @@ final class SmokeConfigTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .devtoolsClose)
         env["USUN_SMOKE_SCENARIO"] = "passwords"
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .passwords)
+        env["USUN_SMOKE_SCENARIO"] = "extensions"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .extensions)
         env["USUN_SMOKE_SCENARIO"] = "permissions"
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .permissions)
         env["USUN_SMOKE_SCENARIO"] = "sidebar-drag"

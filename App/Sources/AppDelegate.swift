@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         SiteNotifications.shared.open = { [weak self] in self?.openNotifyingTab($0, profileID: $1, origin: $2) }
         SiteNotifications.shared.start()
+        ExtensionController.shared.openURL = { [weak self] in self?.openTab($0, profileID: $1) }
         startWatchingMemoryPressure()
         MainActor.assumeIsolated {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
@@ -206,10 +207,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
         if let model, windowControllers.contains(where: { $0.showNotifyingTab(model) }) { return }
         if windowControllers.isEmpty { openMainWindow() }
-        guard let controller = keyController, let url = URL(string: origin),
+        openTab(origin, profileID: profileID)
+    }
+
+    /// Opens `address` in a new tab of that profile, in the window used last.
+    private func openTab(_ address: String, profileID: String) {
+        guard let controller = keyController, let url = URL(string: address),
               controller.session.switchTo(profileID, requestsCommandBar: false) else { return }
-        controller.window?.makeKeyAndOrderFront(nil)
+        if !SmokeRunner.isConfigured { controller.window?.makeKeyAndOrderFront(nil) }
         controller.session.current.newTab(url: url)
+    }
+
+    /// Usun Browser › Extensions: the Web Store, or chrome://extensions, for the shown profile.
+    @objc func usunShowExtensionStore(_ sender: Any?) {
+        guard let state = keyController?.session.current else { return }
+        ExtensionController.shared.showStore(state.profile, profileID: state.profileRecord.id)
+    }
+
+    @objc func usunManageExtensions(_ sender: Any?) {
+        guard let state = keyController?.session.current else { return }
+        ExtensionController.shared.showManager(state.profile, profileID: state.profileRecord.id)
     }
 
     /// Every loaded tab of every window, with its profile's name (the Task Manager's list).

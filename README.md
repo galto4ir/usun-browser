@@ -131,6 +131,17 @@ use the camera, microphone, location or clipboard asks once; Settings › Privac
 answers. Notifications arrive only while the site's tab is open and loaded in Usun: push
 messages to a closed tab or a closed Usun are not supported, nor is sharing the screen.
 
+## Chrome extensions
+
+Click the puzzle piece in the address pill, then Chrome Web Store, and choose Add to Chrome: the
+extension is added to the current Profile. The puzzle piece also opens each extension's popup;
+Manage extensions turns them off or removes them. Tried: Dark Reader, uBlock Origin Lite,
+Bitwarden, React Developer Tools and Google Translate (their popups).
+
+Usun's tabs are not Chrome tabs, so some things don't work: side panels, tab managers, tab
+groups, an extension's keyboard shortcuts, buttons without a popup, and "only when clicked"
+site access. An extension's background part finds the shown tab only once its popup was opened.
+
 ## Passwords
 
 Click an empty login field and Usun lists the logins saved for that site; pick one to fill

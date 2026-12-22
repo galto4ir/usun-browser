@@ -75,6 +75,10 @@ enum WindowSnapshot {
                     panel.orderFront(nil)
                     panels.append(("site-\(page.rawValue)", panel))
                 }
+                let list = PasswordPanel(content: ExtensionList(model: model, context: state.profile, close: {}))
+                list.setFrameOrigin(NSPoint(x: -4000, y: 0))
+                list.orderFront(nil)
+                panels.append(("extensions", list))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     for (name, panel) in panels {
                         guard let view = panel?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }

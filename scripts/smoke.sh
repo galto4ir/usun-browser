@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -32,6 +32,9 @@
 #             the click, which brings its tab back; it stays awake; the camera (a fake one)
 #             blocked, then allowed; blocked notifications; its site data deleted. Nothing
 #             reaches macOS's Notification Center or its camera question
+#   extensions  tests/Fixtures/extension runs on a page and is listed; its popup and service
+#             worker find the shown tab, it opens its options as a tab; chrome://extensions
+#             opens in Chrome's window, and quitting closes it
 #   sidebar-drag  120 random drags of tabs and folders over the real sidebar (no mouse is
 #             moved): each drop does what its marker showed, a closed folder springs open,
 #             and no marker stays, however the drag ends
@@ -247,6 +250,21 @@ if want permissions; then
   done
   EXTRA_ARGS="--use-fake-device-for-media-stream" \
     run_app permissions "http://localhost:$port/permissions.html" permissions "Usun Tab Two" "$WORK/permissions" permissions.html
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=""
+fi
+if want extensions; then
+  # Loaded from its folder: the Web Store needs the network and a click on Chrome's question.
+  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 -I -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT/tests/Fixtures" >/dev/null 2>&1 &
+  SERVER_PID=$!
+  for _ in $(seq 1 20); do
+    curl -sf "http://localhost:$port/smoke.html" >/dev/null && break
+    sleep 0.25
+  done
+  EXTRA_ARGS="--load-extension=$ROOT/tests/Fixtures/extension" \
+    run_app extensions "http://localhost:$port/smoke.html" extensions "Usun Smoke OK" "$WORK/extensions" smoke.html
   kill "$SERVER_PID" 2>/dev/null || true
   wait "$SERVER_PID" 2>/dev/null || true
   SERVER_PID=""

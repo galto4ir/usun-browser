@@ -5,6 +5,13 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 ## Unreleased
 
 **Added**
+- Chrome extensions, per Profile. "Add to Chrome" works in the real Chrome Web Store, which
+  opens in a window of its own (Usun Browser › Chrome Web Store); Manage Extensions there turns
+  them off, removes and updates them. Links to other sites open as Usun tabs.
+- The puzzle piece in the address pill lists the Profile's extensions and opens their popups.
+  Chromium doesn't tell extensions which Usun tab is shown, so Usun does, in their pages and,
+  once a popup has been opened, in their service worker.
+- Settings › Extensions.
 - Website notifications: a site asks once, then its notifications show as macOS ones. A click
   opens the tab that sent it, in its Profile. A tab whose site may notify doesn't go to sleep.
 - Camera, microphone, location and clipboard: sites can ask for them (before, requests were
@@ -44,7 +51,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   nothing before (only closing the tab closed them). Smoke run `devtools-close` checks all three.
 
 **Tests**
-- 471 unit tests. New smoke run `permissions` (ask, notify, click, stay awake, block, camera,
+- 473 unit tests. New smoke run `extensions` (listed, popup and worker find the shown tab,
+  options page, Chrome's window). New smoke run `permissions` (ask, notify, click, stay awake, block, camera,
   delete site data). New smoke run `passwords` (save, fill, refused on another site, update);
   `import` checks decrypted passwords.
 - `SidebarStressTests`: some 9,600 random moves, folder and split changes checked against a

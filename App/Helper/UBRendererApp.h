@@ -50,6 +50,15 @@ class UBRendererApp : public CefApp, public CefRenderProcessHandler, public CefL
   /// Replaces the page's Notification (UBNotificationScript.h) before its scripts run.
   void InstallNotifications(CefRefPtr<CefFrame> frame);
 
+  /// chrome-extension: pages: see UBExtensionShim.h.
+  void InstallExtensionShim(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame);
+
+  struct ExtensionInfo {
+    int tab_id = 0;
+    CefString url, title;
+  };
+  std::set<int> tab_browsers_;
+  std::map<int, ExtensionInfo> extension_info_;
   std::set<int> devtools_browsers_;
   /// By frame: what fires an event on one of its page's notifications.
   std::map<std::string, std::pair<CefRefPtr<CefV8Context>, CefRefPtr<CefV8Value>>> notifications_;

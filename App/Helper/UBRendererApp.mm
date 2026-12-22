@@ -1,6 +1,7 @@
 #import "UBRendererApp.h"
 #import "UBDevToolsIPC.h"
 #import "UBLoginOrigin.h"
+#import "UBExtensionShim.h"
 #import "UBLoginScripts.h"
 #import "UBNotificationScript.h"
 #import "UBRendererIPC.h"
@@ -90,9 +91,14 @@ void UBRendererApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser,
       extra_info->GetBool(UB_DEVTOOLS_EXTRA_INFO_KEY)) {
     devtools_browsers_.insert(browser->GetIdentifier());
   }
+  if (extra_info && extra_info->HasKey(UB_TAB_EXTRA_INFO_KEY)) {
+    tab_browsers_.insert(browser->GetIdentifier());
+  }
 }
 
 void UBRendererApp::OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) {
+  tab_browsers_.erase(browser->GetIdentifier());
+  extension_info_.erase(browser->GetIdentifier());
   devtools_browsers_.erase(browser->GetIdentifier());
 }
 
@@ -102,6 +108,7 @@ void UBRendererApp::OnLoadStart(CefRefPtr<CefBrowser> browser,
   // Not in OnContextCreated: Chromium adds Notification to the page only after that.
   if (!devtools_browsers_.contains(browser->GetIdentifier())) {
     InstallNotifications(frame);
+    InstallExtensionShim(browser, frame);
   }
   if (!frame->IsMain() || devtools_browsers_.contains(browser->GetIdentifier())) {
     return;
@@ -301,6 +308,11 @@ bool UBRendererApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
     FillLogin(frame, message->GetArgumentList());
     return true;
   }
+  if (source_process == PID_BROWSER && message->GetName() == UB_EXTENSION_INFO_MESSAGE) {
+    CefRefPtr<CefListValue> list = message->GetArgumentList();
+    extension_info_[browser->GetIdentifier()] = {list->GetInt(0), list->GetString(1), list->GetString(2)};
+    return true;
+  }
   if (source_process == PID_BROWSER && message->GetName() == UB_NOTIFICATION_EVENT_MESSAGE && frame) {
     auto found = notifications_.find(frame->GetIdentifier().ToString());
     if (found != notifications_.end()) {
@@ -330,6 +342,65 @@ bool UBRendererApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
     frame->SendProcessMessage(PID_BROWSER, CefProcessMessage::Create(UB_MEDIA_PLAYING_MESSAGE));
   }
   return true;
+}
+
+namespace {
+
+/// The shim's `open`.
+class UBExtensionOpenHandler : public CefV8Handler {
+ public:
+  explicit UBExtensionOpenHandler(CefRefPtr<CefFrame> frame) : frame_(frame) {}
+  UBExtensionOpenHandler(const UBExtensionOpenHandler&) = delete;
+  UBExtensionOpenHandler& operator=(const UBExtensionOpenHandler&) = delete;
+
+  bool Execute(const CefString& name, CefRefPtr<CefV8Value> object, const CefV8ValueList& arguments,
+               CefRefPtr<CefV8Value>& retval, CefString& exception) override {
+    if (frame_->IsValid() && arguments.size() == 1 && arguments[0]->IsString()) {
+      CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(UB_EXTENSION_OPEN_MESSAGE);
+      message->GetArgumentList()->SetString(0, arguments[0]->GetStringValue());
+      frame_->SendProcessMessage(PID_BROWSER, message);
+    }
+    return true;
+  }
+
+ private:
+  CefRefPtr<CefFrame> frame_;
+  IMPLEMENT_REFCOUNTING(UBExtensionOpenHandler);
+};
+
+}  // namespace
+
+void UBRendererApp::InstallExtensionShim(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) {
+  if (!frame->IsMain() || !tab_browsers_.contains(browser->GetIdentifier()) ||
+      frame->GetURL().ToString().rfind("chrome-extension://", 0) != 0) {
+    return;
+  }
+  CefRefPtr<CefV8Context> context = frame->GetV8Context();
+  if (!context || !context->Enter()) {
+    return;
+  }
+  CefRefPtr<CefV8Value> install, symbol;
+  CefRefPtr<CefV8Exception> exception;
+  if (context->Eval(kExtensionShim, CefString(), 0, install, exception) && install && install->IsFunction()) {
+    const auto found = extension_info_.find(browser->GetIdentifier());
+    const ExtensionInfo known = found == extension_info_.end() ? ExtensionInfo() : found->second;
+    CefRefPtr<CefV8Value> info = CefV8Value::CreateObject(nullptr, nullptr);
+    info->SetValue("id", CefV8Value::CreateInt(known.tab_id), V8_PROPERTY_ATTRIBUTE_NONE);
+    info->SetValue("url", CefV8Value::CreateString(known.url), V8_PROPERTY_ATTRIBUTE_NONE);
+    info->SetValue("popup", CefV8Value::CreateBool(extension_info_.contains(browser->GetIdentifier())), V8_PROPERTY_ATTRIBUTE_NONE);
+    info->SetValue("title", CefV8Value::CreateString(known.title), V8_PROPERTY_ATTRIBUTE_NONE);
+    CefRefPtr<CefV8Value> find = install->ExecuteFunction(
+        nullptr, {info, CefV8Value::CreateFunction("open", new UBExtensionOpenHandler(frame))});
+    // Where the browser process finds it (UBExtensionPopup).
+    if (find && find->IsFunction() &&
+        context->Eval("((f) => { globalThis[Symbol.for('usun.find')] = f; })", CefString(), 0, symbol, exception) &&
+        symbol && symbol->IsFunction()) {
+      symbol->ExecuteFunction(nullptr, {find});
+    }
+  } else if (exception) {
+    LOG(ERROR) << "Usun: the extension script failed: " << exception->GetMessage().ToString();
+  }
+  context->Exit();
 }
 
 void UBRendererApp::InstallNotifications(CefRefPtr<CefFrame> frame) {
