@@ -208,6 +208,8 @@ final class ScreenshotController {
             while let self, self.isCapturing {
                 if let page = self.wholePage {
                     try? Self.png(page.image, scale: page.scale)?.write(to: file)
+                    try? await Task.sleep(for: .milliseconds(300))
+                    WindowSnapshot.save(to: file.deletingPathExtension().path + "-window.png")
                     return self.cancel()
                 }
                 try? await Task.sleep(for: .milliseconds(100))

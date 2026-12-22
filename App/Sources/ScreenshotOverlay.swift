@@ -67,7 +67,11 @@ final class ScreenshotOverlay: NSView {
         outline.fillColor = nil
         outline.strokeColor = NSColor.white.cgColor
         outline.lineWidth = 1
-        preview.contentsGravity = .resizeAspect
+        preview.contentsGravity = .resize
+        // Seen on any page: a dark one's picture would melt into a dark backdrop.
+        preview.borderWidth = 2
+        preview.borderColor = NSColor(Theme.astralBlue).cgColor
+        preview.isHidden = true
         preview.shadowOpacity = 0.5
         preview.shadowRadius = 16
         preview.shadowOffset = .zero
@@ -142,8 +146,20 @@ final class ScreenshotOverlay: NSView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         for part in [picture, shade, outline] { part.frame = bounds }
-        preview.frame = CGRect(origin: CGPoint(x: 24, y: 24), size: previewRoom)
-        shade.fillColor = NSColor.black.withAlphaComponent(isDrawing ? 0.4 : 0.65).cgColor
+        if case .fullPage(let image, _) = phase {
+            // As large as fits, centred; the border goes around the picture, not over it.
+            let room = previewRoom
+            let scale = min(room.width / CGFloat(image.width), room.height / CGFloat(image.height))
+            let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+            preview.frame = CGRect(x: 24 + (room.width - size.width) / 2, y: 24 + (room.height - size.height) / 2,
+                                   width: size.width, height: size.height).integral.insetBy(dx: -2, dy: -2)
+            preview.isHidden = false
+            // The page behind only just shows, or it reads as part of the picture.
+            shade.fillColor = NSColor(Theme.panel).withAlphaComponent(0.94).cgColor
+        } else {
+            preview.isHidden = true
+            shade.fillColor = NSColor.black.withAlphaComponent(isDrawing ? 0.4 : 0.65).cgColor
+        }
         let path = CGMutablePath()
         path.addRect(bounds)
         if let selection { path.addRect(selection) }
