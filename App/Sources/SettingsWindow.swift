@@ -180,7 +180,7 @@ struct SettingsView: View {
     private var page: some View {
         switch model.section {
         case .general: GeneralPage(actions: model.actions)
-        case .privacy: PrivacyPage(actions: model.actions)
+        case .privacy: PrivacyPage(actions: model.actions, manager: model.profiles)
         case .passwords: PasswordsPage(manager: model.profiles)
         case .performance: PerformancePage(actions: model.actions)
         case .profiles: ProfilesPage(manager: model.profiles, actions: model.actions)
@@ -383,6 +383,7 @@ private struct GeneralPage: View {
 
 private struct PrivacyPage: View {
     let actions: SettingsWindowController.Actions
+    let manager: ProfileManager?
     @ObservedObject private var blocking = ContentBlockingSettings.shared
 
     var body: some View {
@@ -409,6 +410,7 @@ private struct PrivacyPage: View {
                     .padding(.leading, 4)
                     .padding(.top, -14)
             }
+            if let manager { SitePermissionList(manager: manager) }
             SettingsGroup(title: "History") {
                 SettingsRow(title: "History", detail: "The pages you visited in the current Profile (⌘Y).") {
                     PillButton(title: "Show History", action: actions.showHistory)

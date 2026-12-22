@@ -61,6 +61,30 @@ enum WindowSnapshot {
                 (NSApp.delegate as? AppDelegate)?.showSettings(section ?? .general)
             }
         }
+        // "site": the site panel's pages and the shown permission question, saved as
+        // <path>-site-<page>.png and <path>-question.png.
+        if reveal == "site" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                guard let window = NSApp.windows.first(where: { $0.windowController is BrowserWindowController }),
+                      let state = (window.windowController as? BrowserWindowController)?.state,
+                      let model = state.selected else { return }
+                var panels = [("question", window.childWindows?.first { $0 is PasswordPanel })]
+                for page in SiteInfoPanel.Page.allCases {
+                    let panel = PasswordPanel(content: SiteInfoPanel(model: model, context: state.profile, close: {}, page: page))
+                    panel.setFrameOrigin(NSPoint(x: -4000, y: 0))
+                    panel.orderFront(nil)
+                    panels.append(("site-\(page.rawValue)", panel))
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    for (name, panel) in panels {
+                        guard let view = panel?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                        view.cacheDisplay(in: view.bounds, to: rep)
+                        let url = URL(fileURLWithPath: (path as NSString).deletingPathExtension + "-\(name).png")
+                        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+                    }
+                }
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
             if let reveal, reveal.hasPrefix("settings"),
                let view = SettingsWindowController.shared.window?.contentView,

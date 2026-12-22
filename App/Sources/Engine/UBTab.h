@@ -52,6 +52,56 @@ typedef NS_ENUM(NSInteger, UBLoginEventKind) {
 @property(nonatomic, readonly) BOOL showsPassword;
 @end
 
+typedef NS_OPTIONS(NSUInteger, UBPermissionKind) {
+  UBPermissionKindNotifications = 1 << 0,
+  UBPermissionKindCamera = 1 << 1,
+  UBPermissionKindMicrophone = 1 << 2,
+  UBPermissionKindLocation = 1 << 3,
+  UBPermissionKindClipboard = 1 << 4,
+};
+
+typedef NS_ENUM(NSInteger, UBPermissionAnswer) {
+  UBPermissionAnswerAllow,
+  UBPermissionAnswerDeny,
+  /// Not now: the page may ask again.
+  UBPermissionAnswerDismiss,
+};
+
+/// A page asks to use something. It waits for one `answer:`; released without one, it is
+/// dismissed.
+@interface UBPermissionRequest : NSObject
+@property(nonatomic, readonly) UBPermissionKind kinds;
+/// The address of the site that asks (from the engine).
+@property(nonatomic, readonly, copy) NSString* origin;
+@property(nonatomic, readonly) BOOL isAnswered;
+- (void)answer:(UBPermissionAnswer)answer;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+/// A page's `new Notification(…)`, or its close().
+@interface UBPageNotification : NSObject
+@property(nonatomic, readonly) BOOL isClose;
+/// The address of its frame (from the engine), and the frame for sendNotificationEvent:….
+@property(nonatomic, readonly, copy) NSString* url;
+@property(nonatomic, readonly, copy) NSString* frameID;
+@property(nonatomic, readonly) NSInteger number;
+@property(nonatomic, readonly, copy) NSString* title;
+@property(nonatomic, readonly, copy) NSString* body;
+@property(nonatomic, readonly, copy) NSString* tag;
+@property(nonatomic, readonly) BOOL silent;
+@end
+
+typedef NS_ENUM(NSInteger, UBConnection) {
+  /// Not a web page, or nothing loaded.
+  UBConnectionNone,
+  UBConnectionSecure,
+  /// Encrypted, but parts of the page came unencrypted.
+  UBConnectionMixed,
+  UBConnectionNotSecure,
+  /// The certificate has a problem.
+  UBConnectionBadCertificate,
+};
+
 @protocol UBTabDelegate <NSObject>
 /// Called on the main thread whenever url, title, loading, history, favicon or crash
 /// state changes.
@@ -89,6 +139,11 @@ typedef NS_ENUM(NSInteger, UBLoginEventKind) {
 - (void)tab:(UBTab*)tab didCommitURL:(NSString*)url;
 /// Something happened with a login form in the page (http and https frames only).
 - (void)tab:(UBTab*)tab loginEvent:(UBLoginEvent*)event;
+/// The page asks for a permission; answer the request now or later.
+- (void)tab:(UBTab*)tab requestsPermission:(UBPermissionRequest*)request;
+/// That request needs no answer any more (its page went away).
+- (void)tab:(UBTab*)tab permissionRequestEnded:(UBPermissionRequest*)request;
+- (void)tab:(UBTab*)tab notification:(UBPageNotification*)notification;
 @end
 
 /// One Chromium browser. Put `view` in a window; it fills whatever frame you give it.
@@ -157,6 +212,17 @@ typedef NS_ENUM(NSInteger, UBLoginEventKind) {
 /// Closes the picture-in-picture window and pauses its video, like the window's own close
 /// button.
 - (void)closePictureInPicture;
+
+/// How the shown page came over the network, and who issued its certificate (or nil).
+@property(nonatomic, readonly) UBConnection connection;
+@property(nonatomic, readonly, copy, nullable) NSString* certificateIssuer;
+
+/// Tells the page about its notification `number`: "show", "click", "close" or "error".
+- (void)sendNotificationEvent:(NSString*)event number:(NSInteger)number frameID:(NSString*)frameID;
+
+/// Deletes what `origin` stored in this profile (local storage, databases, caches, service
+/// workers). Its cookies: UBProfileContext. False if there is no page to ask through.
+- (BOOL)clearStorageForOrigin:(NSString*)origin;
 
 /// The main frame's id ("" without a page). For tests.
 @property(nonatomic, readonly, copy) NSString* mainFrameID;

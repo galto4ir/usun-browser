@@ -110,6 +110,73 @@ bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
   return true;  // cancel the native popup
 }
 
+bool UBTabClient::OnRequestMediaAccessPermission(CefRefPtr<CefBrowser> browser,
+                                                 CefRefPtr<CefFrame> frame,
+                                                 const CefString& requesting_origin,
+                                                 uint32_t requested_permissions,
+                                                 CefRefPtr<CefMediaAccessCallback> callback) {
+  UBPermissionKind kinds = 0;
+  if (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE) kinds |= UBPermissionKindMicrophone;
+  if (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE) kinds |= UBPermissionKindCamera;
+  const uint32_t devices = CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE | CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE;
+  if (!IsOwnBrowser(browser) || kinds == 0 || (requested_permissions & ~devices) != 0) {
+    return false;  // sharing the screen: refused, as there is no way yet to choose what to share
+  }
+  [tab_ requestPermission:[[UBPermissionRequest alloc]
+                              initWithKinds:kinds
+                                     origin:ToNSString(requesting_origin)
+                                   promptID:0
+                                     answer:^(UBPermissionAnswer answer) {
+                                       if (answer == UBPermissionAnswerAllow) {
+                                         callback->Continue(requested_permissions);
+                                       } else {
+                                         callback->Cancel();
+                                       }
+                                     }]];
+  return true;
+}
+
+bool UBTabClient::OnShowPermissionPrompt(CefRefPtr<CefBrowser> browser,
+                                         uint64_t prompt_id,
+                                         const CefString& requesting_origin,
+                                         uint32_t requested_permissions,
+                                         CefRefPtr<CefPermissionPromptCallback> callback) {
+  const std::pair<uint32_t, UBPermissionKind> known[] = {
+      {CEF_PERMISSION_TYPE_NOTIFICATIONS, UBPermissionKindNotifications},
+      {CEF_PERMISSION_TYPE_CAMERA_STREAM, UBPermissionKindCamera},
+      {CEF_PERMISSION_TYPE_MIC_STREAM, UBPermissionKindMicrophone},
+      {CEF_PERMISSION_TYPE_GEOLOCATION, UBPermissionKindLocation},
+      {CEF_PERMISSION_TYPE_CLIPBOARD, UBPermissionKindClipboard},
+  };
+  UBPermissionKind kinds = 0;
+  uint32_t rest = requested_permissions;
+  for (const auto& [type, kind] : known) {
+    if (requested_permissions & type) kinds |= kind;
+    rest &= ~type;
+  }
+  if (!IsOwnBrowser(browser) || kinds == 0 || rest != 0) {
+    return false;  // something Usun has no question for: not granted
+  }
+  [tab_ requestPermission:[[UBPermissionRequest alloc]
+                              initWithKinds:kinds
+                                     origin:ToNSString(requesting_origin)
+                                   promptID:prompt_id
+                                     answer:^(UBPermissionAnswer answer) {
+                                       callback->Continue(answer == UBPermissionAnswerAllow  ? CEF_PERMISSION_RESULT_ACCEPT
+                                                          : answer == UBPermissionAnswerDeny ? CEF_PERMISSION_RESULT_DENY
+                                                                                             : CEF_PERMISSION_RESULT_DISMISS);
+                                     }]];
+  return true;
+}
+
+void UBTabClient::OnDismissPermissionPrompt(CefRefPtr<CefBrowser> browser,
+                                            uint64_t prompt_id,
+                                            cef_permission_request_result_t result) {
+  if (IsOwnBrowser(browser)) {
+    [tab_ permissionPromptEnded:prompt_id];
+  }
+}
+
 bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                            CefRefPtr<CefFrame> frame,
                                            CefProcessId source_process,
@@ -119,6 +186,20 @@ bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
   }
   if (message->GetName() == UB_MEDIA_PLAYING_MESSAGE) {
     [tab_ framePlaysMedia];
+    return true;
+  }
+  if (message->GetName() == UB_NOTIFICATION_MESSAGE) {
+    CefRefPtr<CefListValue> list = message->GetArgumentList();
+    if (list->GetSize() == 7) {
+      [tab_ pageNotification:ToNSString(list->GetString(0))
+                         url:ToNSString(list->GetString(1))
+                     frameID:ToNSString(frame->GetIdentifier())
+                      number:list->GetInt(2)
+                       title:ToNSString(list->GetString(3))
+                        body:ToNSString(list->GetString(4))
+                         tag:ToNSString(list->GetString(5))
+                      silent:list->GetBool(6)];
+    }
     return true;
   }
   if (message->GetName() == UB_LOGIN_EVENT_MESSAGE) {

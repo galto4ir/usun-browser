@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -28,6 +28,10 @@
 #   passwords  on a local web server: a login is offered and saved, then offered and filled on
 #             the same site; the same page on another host gets nothing; a changed password
 #             updates it; the database never holds a password in the clear
+#   permissions  on a local web server: a page asks for notifications, shows one and hears of
+#             the click, which brings its tab back; it stays awake; the camera (a fake one)
+#             blocked, then allowed; blocked notifications; its site data deleted. Nothing
+#             reaches macOS's Notification Center or its camera question
 #   sidebar-drag  120 random drags of tabs and folders over the real sidebar (no mouse is
 #             moved): each drop does what its marker showed, a closed folder springs open,
 #             and no marker stays, however the drag ends
@@ -232,6 +236,20 @@ if want passwords; then
     echo "A saved password is stored or logged in the clear (passwords)" >&2
     exit 1
   fi
+fi
+if want permissions; then
+  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 -I -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT/tests/Fixtures" >/dev/null 2>&1 &
+  SERVER_PID=$!
+  for _ in $(seq 1 20); do
+    curl -sf "http://localhost:$port/permissions.html" >/dev/null && break
+    sleep 0.25
+  done
+  EXTRA_ARGS="--use-fake-device-for-media-stream" \
+    run_app permissions "http://localhost:$port/permissions.html" permissions "Usun Tab Two" "$WORK/permissions" permissions.html
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=""
 fi
 if want sidebar-drag; then
   run_app sidebar-drag smoke.html sidebar-drag "Usun Smoke OK" "$WORK/sidebar-drag" smoke.html 60

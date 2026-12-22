@@ -19,6 +19,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     @Published private(set) var isUnresponsive = false
     /// Requests the engine blocked on the current page (the address pill's shield).
     @Published private(set) var blockedCount = 0
+    /// How the page came over the network (the address pill's lock).
+    @Published private(set) var connection = UBConnection.none
     /// One of the page's videos plays in the picture-in-picture window (the sidebar lists it).
     @Published private(set) var isInPictureInPicture = false {
         didSet { PictureInPictureTracker.shared.update(self, inPictureInPicture: isInPictureInPicture) }
@@ -102,6 +104,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     func unload() {
         guard let tab else { return }
         PasswordController.shared.tabEnded(self)
+        PermissionController.shared.pageLeft(self)
         tab.delegate = nil
         if !tab.isClosed { tab.close() }
         self.tab = nil
@@ -115,6 +118,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         if canGoForward { canGoForward = false }
         if isCrashed { isCrashed = false }
         if blockedCount != 0 { blockedCount = 0 }
+        if connection != .none { connection = .none }
         devToolsRevision += 1
     }
 
@@ -204,6 +208,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         if favicon !== shown { favicon = shown }
         if isCrashed != tab.isCrashed { isCrashed = tab.isCrashed }
         if isUnresponsive != tab.isUnresponsive { isUnresponsive = tab.isUnresponsive }
+        let connection = tab.connection
+        if self.connection != connection { self.connection = connection }
         if blockedCount != tab.blockedCount { blockedCount = tab.blockedCount }
         if isInPictureInPicture != tab.isInPictureInPicture { isInPictureInPicture = tab.isInPictureInPicture }
         let titleChanged = tab.title != lastTitle
@@ -219,6 +225,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         guard !url.isEmpty, url != visitedURL else { return }
         visitedURL = url
         PasswordController.shared.hidePicker(of: self)
+        PermissionController.shared.pageLeft(self, for: url)
         onVisit?(self, url)
     }
 
@@ -226,8 +233,21 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         PasswordController.shared.handle(event, in: self)
     }
 
+    func tab(_ tab: UBTab, requestsPermission request: UBPermissionRequest) {
+        PermissionController.shared.handle(request, in: self)
+    }
+
+    func tab(_ tab: UBTab, permissionRequestEnded request: UBPermissionRequest) {
+        PermissionController.shared.ended(request)
+    }
+
+    func tab(_ tab: UBTab, notification: UBPageNotification) {
+        SiteNotifications.shared.handle(notification, in: self)
+    }
+
     func tabDidClose(_ tab: UBTab) {
         PasswordController.shared.tabEnded(self)
+        PermissionController.shared.pageLeft(self)
         onClosed?(self)
     }
 

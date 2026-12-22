@@ -457,6 +457,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         showTab(model.id, profileID: profileID)
     }
 
+    /// A notification of this tab was clicked: go to it. False if another window has it.
+    func showNotifyingTab(_ model: TabViewModel) -> Bool {
+        guard let profileID = profileID(holding: model) else { return false }
+        showTab(model.id, profileID: profileID)
+        return true
+    }
+
     /// A tab of any profile this window holds (a Profile switch leaves the old one's tabs).
     private func anyModel(_ id: String) -> TabViewModel? {
         session.states.values.lazy.compactMap { $0.model(id) }.first

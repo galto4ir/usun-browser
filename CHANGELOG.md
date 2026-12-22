@@ -5,6 +5,14 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 ## Unreleased
 
 **Added**
+- Website notifications: a site asks once, then its notifications show as macOS ones. A click
+  opens the tab that sent it, in its Profile. A tab whose site may notify doesn't go to sleep.
+- Camera, microphone, location and clipboard: sites can ask for them (before, requests were
+  refused or never answered). Allow or Block is remembered per Profile and exact site.
+- Site panel, behind the lock in the address pill: is the connection secure, the site's
+  cookies and data (with Delete Data), and what the site may do.
+- Settings › Privacy › Site permissions: every site you allowed or blocked, to change or reset.
+- Database schema v8: an older Usun can't open it afterwards.
 - Password manager. Click an empty login field to pick a login saved for that site; nothing
   fills before that, and only on the exact site it was saved for (checked in the app and
   again in the page's process).
@@ -36,7 +44,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   nothing before (only closing the tab closed them). Smoke run `devtools-close` checks all three.
 
 **Tests**
-- 469 unit tests. New smoke run `passwords` (save, fill, refused on another site, update);
+- 471 unit tests. New smoke run `permissions` (ask, notify, click, stay awake, block, camera,
+  delete site data). New smoke run `passwords` (save, fill, refused on another site, update);
   `import` checks decrypted passwords.
 - `SidebarStressTests`: some 9,600 random moves, folder and split changes checked against a
   plain model, saving and loading included. New smoke run `sidebar-drag`: 120 random drags

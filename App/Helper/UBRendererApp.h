@@ -1,6 +1,9 @@
 #pragma once
 
+#include <map>
 #include <set>
+#include <string>
+#include <utility>
 
 #include "include/cef_app.h"
 
@@ -13,7 +16,7 @@
 /// For every other browser it only tells the browser process, each time the main frame
 /// starts loading, which process the page runs in (for the tab's memory figure), and
 /// answers whether a frame plays sound (sleeping tabs), and it finds and fills login forms
-/// for the password manager.
+/// for the password manager, and passes pages' notifications on.
 class UBRendererApp : public CefApp, public CefRenderProcessHandler, public CefLoadHandler {
  public:
   UBRendererApp() = default;
@@ -39,7 +42,16 @@ class UBRendererApp : public CefApp, public CefRenderProcessHandler, public CefL
                         CefRefPtr<CefFrame> frame,
                         CefRefPtr<CefV8Context> context) override;
 
+  void OnContextReleased(CefRefPtr<CefBrowser> browser,
+                         CefRefPtr<CefFrame> frame,
+                         CefRefPtr<CefV8Context> context) override;
+
  private:
+  /// Replaces the page's Notification (UBNotificationScript.h) before its scripts run.
+  void InstallNotifications(CefRefPtr<CefFrame> frame);
+
   std::set<int> devtools_browsers_;
+  /// By frame: what fires an event on one of its page's notifications.
+  std::map<std::string, std::pair<CefRefPtr<CefV8Context>, CefRefPtr<CefV8Value>>> notifications_;
   IMPLEMENT_REFCOUNTING(UBRendererApp);
 };

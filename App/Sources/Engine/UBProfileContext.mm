@@ -146,6 +146,31 @@ class UBCookieVisitor : public CefCookieVisitor {
   IMPLEMENT_REFCOUNTING(UBCookieVisitor);
 };
 
+/// Deletes every cookie it visits; tells how many once it is done (it is released then,
+/// also when there was none to visit).
+class UBCookieDeleter : public CefCookieVisitor {
+ public:
+  explicit UBCookieDeleter(void (^completion)(NSInteger)) : completion_([completion copy]) {}
+  ~UBCookieDeleter() override {
+    void (^completion)(NSInteger) = completion_;
+    const NSInteger count = count_;
+    dispatch_async(dispatch_get_main_queue(), ^{ completion(count); });
+  }
+  UBCookieDeleter(const UBCookieDeleter&) = delete;
+  UBCookieDeleter& operator=(const UBCookieDeleter&) = delete;
+
+  bool Visit(const CefCookie& cookie, int index, int total, bool& delete_cookie) override {
+    delete_cookie = true;
+    ++count_;
+    return true;
+  }
+
+ private:
+  void (^completion_)(NSInteger);
+  NSInteger count_ = 0;
+  IMPLEMENT_REFCOUNTING(UBCookieDeleter);
+};
+
 /// Cancels ad and tracker requests (UBBlocker) for every browser of the profile, and for
 /// its service workers. Runs on the IO thread. Main-frame navigations (and their
 /// navigation-preload requests) and downloads are never blocked.
@@ -278,6 +303,36 @@ class UBContentBlockingHandler : public CefRequestContextHandler {
     CefRefPtr<UBCookieVisitor> visitor = new UBCookieVisitor(completion);
     manager->VisitUrlCookies(target.UTF8String, true, visitor);
   }];
+}
+
+- (void)deleteCookiesForURL:(NSString*)url completion:(void (^)(NSInteger count))completion {
+  NSString* target = [url copy];
+  [self withCookieManager:^(CefRefPtr<CefCookieManager> manager) {
+    if (!manager) {
+      completion(0);
+      return;
+    }
+    // Refused or not, releasing the visitor completes.
+    CefRefPtr<UBCookieDeleter> visitor = new UBCookieDeleter(completion);
+    manager->VisitUrlCookies(target.UTF8String, true, visitor);
+  }];
+}
+
+- (void)setPermission:(UBPermissionKind)kind origin:(NSString*)origin allowed:(NSNumber*)allowed {
+  cef_content_setting_types_t type;
+  switch (kind) {
+    case UBPermissionKindNotifications: type = CEF_CONTENT_SETTING_TYPE_NOTIFICATIONS; break;
+    case UBPermissionKindCamera: type = CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_CAMERA; break;
+    case UBPermissionKindMicrophone: type = CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_MIC; break;
+    case UBPermissionKindLocation: type = CEF_CONTENT_SETTING_TYPE_GEOLOCATION; break;
+    case UBPermissionKindClipboard: type = CEF_CONTENT_SETTING_TYPE_CLIPBOARD_READ_WRITE; break;
+    default: return;
+  }
+  const CefString site(origin.UTF8String);
+  _requestContext->SetContentSetting(site, site, type,
+                                     !allowed            ? CEF_CONTENT_SETTING_VALUE_DEFAULT
+                                     : allowed.boolValue ? CEF_CONTENT_SETTING_VALUE_ALLOW
+                                                         : CEF_CONTENT_SETTING_VALUE_BLOCK);
 }
 
 - (void)flushCookiesWithCompletion:(void (^)(void))completion {
