@@ -18,6 +18,8 @@
   <script>
     for (let i = 0; i < 14; i++) document.body.append(document.createElement("div"));
     document.body.append(document.createElement("footer"));
+    // The address names the section in view, as many documentation sites do while scrolling.
+    addEventListener("scroll", () => history.replaceState(null, "", "#band-" + Math.floor(scrollY / 700)));
     // Scrolled into the second band: a full page still starts at the top.
     addEventListener("load", () => {
       scrollTo(0, 800);

@@ -4,6 +4,15 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**Changed**
+- Screenshots work as in Arc. The button at the end of the address box has Capture Area and Full
+  Page above the extensions (it was a puzzle piece). A drawn area stays, to draw again or to
+  Copy (⌘C, Return) or Save; a full page shows a preview with the same choices. Nothing is
+  copied or saved until you choose. View › Capture Full Page.
+
+**Fixed**
+- A full-page screenshot cancelled itself on sites that change the address while scrolling.
+
 ## [0.3.0] - 2026-12-22
 
 Screenshots, Usun as your default browser, and a notice when a new version is out.

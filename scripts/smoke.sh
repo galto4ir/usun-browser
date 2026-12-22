@@ -174,7 +174,8 @@ run_app() {
   fi
   # The selected tab must show the expected page (nothing took it over).
   # JSONEncoder writes "/" as "\/", so match the file name only.
-  if ! grep -q "\"url\":\"[^\"]*$url_page\"" "$out"; then
+  # A "#section" the page added itself is fine.
+  if ! grep -q "\"url\":\"[^\"]*$url_page[\"#]" "$out"; then
     echo "Selected tab is not $url_page ($name)" >&2
     exit 1
   fi

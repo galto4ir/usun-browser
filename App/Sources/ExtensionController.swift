@@ -145,7 +145,7 @@ final class ExtensionPopupPanel: NSPanel, UBTabDelegate {
     }
 }
 
-/// The puzzle piece in the address pill: the profile's extensions.
+/// The button at the address pill's end: screenshots and the profile's extensions.
 struct ExtensionsButton: View {
     let model: TabViewModel
     let context: UBProfileContext
@@ -155,7 +155,7 @@ struct ExtensionsButton: View {
 
     var body: some View {
         Button { showing.toggle() } label: {
-            Image(systemName: "puzzlepiece.extension")
+            Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(palette.secondaryText.color)
                 .frame(width: 24, height: 24)
@@ -164,7 +164,7 @@ struct ExtensionsButton: View {
         }
         .buttonStyle(.plain)
         .padding(.trailing, 4)
-        .help("Extensions").accessibilityLabel("Extensions")
+        .help("Screenshots and extensions").accessibilityLabel("Screenshots and extensions")
         .onHover { hovering = $0 }
         .popover(isPresented: $showing, arrowEdge: .bottom) {
             ExtensionList(model: model, context: context) { showing = false }
@@ -182,6 +182,12 @@ struct ExtensionList: View {
         let profileID = model.record.profileID
         let items = controller.installed(in: context).filter(\.isEnabled)
         VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                CaptureTile(title: "Capture Area", symbol: "camera.viewfinder", help: "Draw a rectangle, then copy or save it (⇧⌘2)") { capture(.area) }
+                CaptureTile(title: "Full Page", symbol: "doc.text.viewfinder", help: "Capture the whole page, top to bottom") { capture(.fullPage) }
+            }
+            .disabled(!ScreenshotController.canCapture(model))
+            .padding([.horizontal, .top], 12).padding(.bottom, 4)
             HStack {
                 Text("Extensions").font(Theme.ui(14, .semibold))
                 Spacer()
@@ -230,6 +236,37 @@ struct ExtensionList: View {
         .font(Theme.ui(13)).foregroundStyle(Theme.foreground)
         .background(Theme.panel)
         .environment(\.colorScheme, .dark)
+    }
+
+    func capture(_ mode: ScreenshotController.Mode) {
+        close()
+        // The popover has to be gone before the frozen page takes the keyboard.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            guard let window = model.tab?.view.window?.windowController as? BrowserWindowController else { return }
+            window.screenshots.start(model, mode: mode)
+        }
+    }
+
+    private struct CaptureTile: View {
+        let title: String
+        let symbol: String
+        let help: String
+        let action: () -> Void
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            Button(action: action) {
+                VStack(spacing: 5) {
+                    Image(systemName: symbol).font(.system(size: 18, weight: .regular)).frame(height: 22)
+                    Text(title).font(Theme.ui(11.5, .medium))
+                }
+                .frame(maxWidth: .infinity).frame(height: 58)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(hovering && isEnabled ? 0.16 : 0.08)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).opacity(isEnabled ? 1 : 0.4).help(help).onHover { hovering = $0 }
+        }
     }
 
     private struct Row<Content: View>: View {

@@ -32,7 +32,7 @@ default, with no lists downloaded behind your back.
 - **History page** (⌘Y), a **Library** for downloads and media (⇧⌘J), and **Settings** (⌘,).
 - **Default browser:** links from other apps open in Usun. Set it in Settings › General.
 - **New version notice** at the bottom of the sidebar, from GitHub Releases. You choose when to update.
-- **Screenshots** of an area, the visible page or the full page (⇧⌘2), copied and saved.
+- **Screenshots** of an area, the visible page or the full page (⇧⌘2), with Copy and Save.
 - **Ad and tracker blocking** by default, from lists that ship inside the app.
 - **Sleeping tabs** free memory after 15 minutes. A Task Manager (⇧Esc) shows what each tab uses.
 - **Automatic picture in picture** when you leave a playing video.
@@ -139,8 +139,8 @@ messages to a closed tab or a closed Usun are not supported, nor is sharing the 
 
 ## Chrome extensions
 
-Click the puzzle piece in the address pill, then Chrome Web Store, and choose Add to Chrome: the
-extension is added to the current Profile. The puzzle piece also opens each extension's popup;
+Click the sliders button in the address pill, then Chrome Web Store, and choose Add to Chrome: the
+extension is added to the current Profile. The same menu also opens each extension's popup;
 Manage extensions turns them off or removes them. Tried: Dark Reader, uBlock Origin Lite,
 Bitwarden, React Developer Tools and Google Translate (their popups).
 
