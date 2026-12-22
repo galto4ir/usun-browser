@@ -1,5 +1,7 @@
 #import "UBRendererApp.h"
 #import "UBDevToolsIPC.h"
+#import "UBLoginOrigin.h"
+#import "UBLoginScripts.h"
 #import "UBRendererIPC.h"
 
 #include <unistd.h>
@@ -179,6 +181,69 @@ class UBPictureInPictureHandler : public CefV8Handler {
   IMPLEMENT_REFCOUNTING(UBPictureInPictureHandler);
 };
 
+/// The native `report` of kLoginWatchScript. The address sent along is the frame's own, read
+/// here, so a page can't claim to be another site.
+class UBLoginReportHandler : public CefV8Handler {
+ public:
+  explicit UBLoginReportHandler(CefRefPtr<CefFrame> frame) : frame_(frame) {}
+  UBLoginReportHandler(const UBLoginReportHandler&) = delete;
+  UBLoginReportHandler& operator=(const UBLoginReportHandler&) = delete;
+
+  bool Execute(const CefString& name,
+               CefRefPtr<CefV8Value> object,
+               const CefV8ValueList& arguments,
+               CefRefPtr<CefV8Value>& retval,
+               CefString& exception) override {
+    if (!frame_->IsValid() || arguments.size() != 8 || !arguments[0]->IsString() ||
+        !arguments[1]->IsString() || !arguments[2]->IsString()) {
+      return true;
+    }
+    const std::string url = frame_->GetURL().ToString();
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) {
+      return true;  // no logins are saved for files and built-in pages
+    }
+    CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(UB_LOGIN_EVENT_MESSAGE);
+    CefRefPtr<CefListValue> list = message->GetArgumentList();
+    list->SetString(0, arguments[0]->GetStringValue());
+    list->SetString(1, url);
+    list->SetString(2, arguments[1]->GetStringValue());
+    list->SetString(3, arguments[2]->GetStringValue());
+    for (size_t i = 3; i < 8; ++i) {
+      const auto& number = arguments[i];
+      list->SetDouble(i + 1, number->IsDouble() || number->IsInt() ? number->GetDoubleValue() : 0);
+    }
+    frame_->SendProcessMessage(PID_BROWSER, message);
+    return true;
+  }
+
+ private:
+  CefRefPtr<CefFrame> frame_;
+  IMPLEMENT_REFCOUNTING(UBLoginReportHandler);
+};
+
+/// Fills the login of a UB_LOGIN_FILL_MESSAGE, only into the origin it was saved for: the
+/// frame may have gone to another page since the user picked it.
+void FillLogin(CefRefPtr<CefFrame> frame, CefRefPtr<CefListValue> arguments) {
+  if (arguments->GetSize() != 3) {
+    return;
+  }
+  const std::string origin = UBLoginOriginOf(frame->GetURL());
+  if (origin.empty() || origin != arguments->GetString(0).ToString()) {
+    return;
+  }
+  CefRefPtr<CefV8Context> context = frame->GetV8Context();
+  if (!context || !context->Enter()) {
+    return;
+  }
+  CefRefPtr<CefV8Value> fill;
+  CefRefPtr<CefV8Exception> exception;
+  if (context->Eval(kLoginFillScript, CefString(), 0, fill, exception) && fill && fill->IsFunction()) {
+    fill->ExecuteFunction(nullptr, {CefV8Value::CreateString(arguments->GetString(1)),
+                                    CefV8Value::CreateString(arguments->GetString(2))});
+  }
+  context->Exit();
+}
+
 /// True if the frame plays sound (an audible element the tracker saw, or one in the page).
 constexpr char kMediaPlayingScript[] =
     "(function() {"
@@ -194,6 +259,10 @@ bool UBRendererApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                              CefRefPtr<CefFrame> frame,
                                              CefProcessId source_process,
                                              CefRefPtr<CefProcessMessage> message) {
+  if (source_process == PID_BROWSER && message->GetName() == UB_LOGIN_FILL_MESSAGE && frame) {
+    FillLogin(frame, message->GetArgumentList());
+    return true;
+  }
   if (source_process != PID_BROWSER || message->GetName() != UB_MEDIA_QUERY_MESSAGE || !frame) {
     return false;
   }
@@ -226,6 +295,12 @@ void UBRendererApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
       CefV8ValueList arguments{CefV8Value::CreateFunction("report", handler),
                                CefV8Value::CreateFunction("backToTab", handler)};
       watch->ExecuteFunction(nullptr, arguments);
+    }
+    CefRefPtr<CefV8Value> logins;
+    if (context->Eval(kLoginWatchScript, CefString(), 0, logins, exception) && logins &&
+        logins->IsFunction()) {
+      logins->ExecuteFunction(
+          nullptr, {CefV8Value::CreateFunction("report", new UBLoginReportHandler(frame))});
     }
     return;
   }

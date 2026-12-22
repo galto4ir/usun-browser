@@ -35,12 +35,15 @@ public final class BrowserStore {
     public let history: HistoryStore
     /// Each profile's bookmarks (same database).
     public let bookmarks: BookmarkStore
-    static let schemaVersion = 6
+    /// Each profile's saved logins (same database, passwords sealed).
+    public let passwords: PasswordStore
+    static let schemaVersion = 7
 
     public init(database: Database) throws {
         self.database = database
         history = HistoryStore(database: database)
         bookmarks = BookmarkStore(database: database)
+        passwords = PasswordStore(database: database)
         try migrate()
     }
 
@@ -213,6 +216,9 @@ public final class BrowserStore {
             }
             if version < 6 {
                 try addProfileGlassColumn()
+            }
+            if version < 7 {
+                try database.execute(PasswordStore.schema)
             }
             let broken = try removeOrphanRows()
             guard broken.isEmpty else {

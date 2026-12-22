@@ -207,11 +207,44 @@ final class ChromiumDataTests: XCTestCase {
 
     // MARK: Saved passwords
 
-    func testSavedPasswordsAreOnlyCounted() throws {
+    func testSavedPasswordsAreCounted() throws {
         XCTAssertEqual(ChromiumData.savedPasswordCount(profileFolder: folder), 0, "no file")
         try ImportFixtures.makeLoginData(at: file("Login Data"))
-        XCTAssertEqual(ChromiumData.savedPasswordCount(profileFolder: folder), 2)
+        XCTAssertEqual(ChromiumData.savedPasswordCount(profileFolder: folder), 2, "an older database without some columns")
         try Data("not a database".utf8).write(to: file("Login Data"))
         XCTAssertEqual(ChromiumData.savedPasswordCount(profileFolder: folder), 0)
+    }
+
+    func testLoginsAreDecryptedAndNeverSaveRowsLeftOut() throws {
+        XCTAssertTrue(try ChromiumData.logins(profileFolder: folder, key: key).logins.isEmpty, "no file")
+        let database = try Database(path: file("Login Data").path)
+        try database.execute("""
+            CREATE TABLE logins (origin_url VARCHAR NOT NULL, username_value VARCHAR, password_value BLOB,
+              blacklisted_by_user INTEGER NOT NULL, scheme INTEGER NOT NULL, date_created INTEGER NOT NULL,
+              date_last_used INTEGER NOT NULL);
+            """)
+        func insert(_ url: String, _ user: String, _ password: String, never: Int = 0, scheme: Int = 0,
+                    used: Int64 = 0, key: Data) throws {
+            let hex = password.isEmpty ? "" : ChromiumCookieCrypto.encrypt(password, key: key, hostKey: "", databaseVersion: 0)
+                .map { String(format: "%02x", $0) }.joined()
+            try database.query("INSERT INTO logins VALUES (?, ?, X'\(hex)', ?, ?, 13300000000000000, ?)",
+                               [.text(url), .text(user), .integer(Int64(never)), .integer(Int64(scheme)), .integer(used)])
+        }
+        try insert("https://Shop.example/login?next=/", "ann", "pässword", used: 13_310_000_000_000_000, key: key)
+        try insert("http://localhost:8080/", "", "only", key: key)
+        try insert("https://never.example/", "", "", never: 1, key: key)
+        try insert("https://federated.example/", "ann", "", key: key)
+        try insert("https://router.example/", "admin", "basic", scheme: 1, key: key)
+        try insert("android://abc@com.example.app/", "ann", "app", key: key)
+        try insert("https://other.example/", "bob", "lost", key: Data(repeating: 9, count: 16))
+
+        let result = try ChromiumData.logins(profileFolder: folder, key: key)
+        XCTAssertEqual(result.logins.map(\.origin), ["https://shop.example", "http://localhost:8080"])
+        XCTAssertEqual(result.logins.map(\.username), ["ann", ""])
+        XCTAssertEqual(result.logins.map(\.password), ["pässword", "only"])
+        XCTAssertNotNil(result.logins[0].lastUsed)
+        XCTAssertNil(result.logins[1].lastUsed)
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertEqual(ChromiumData.savedPasswordCount(profileFolder: folder), 3)
     }
 }

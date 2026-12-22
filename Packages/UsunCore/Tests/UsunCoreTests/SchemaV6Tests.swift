@@ -30,7 +30,7 @@ final class SchemaV6Tests: XCTestCase {
             try store.database.setUserVersion(5)
         }
         let store = try BrowserStore(database: Database(path: url.path))
-        XCTAssertEqual(try store.database.userVersion(), 6)
+        XCTAssertEqual(try store.database.userVersion(), BrowserStore.schemaVersion)
         XCTAssertEqual(try store.profiles().first { $0.id == "work" }?.glass, ProfileTheme.standardGlass)
     }
 

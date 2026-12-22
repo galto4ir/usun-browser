@@ -83,6 +83,8 @@ final class SmokeConfigTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .devtoolsDock)
         env["USUN_SMOKE_SCENARIO"] = "devtools-close"
         XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .devtoolsClose)
+        env["USUN_SMOKE_SCENARIO"] = "passwords"
+        XCTAssertEqual(try XCTUnwrap(SmokeConfig(environment: env)).scenario, .passwords)
     }
 
     func testParsesProfileScenarios() throws {

@@ -20,3 +20,14 @@
 /// "back to tab" in the picture-in-picture window (its close button pauses the video).
 /// The app shows the tab: its window, Profile and the tab itself. No arguments.
 #define UB_PIP_BACK_TO_TAB_MESSAGE "usun.pip.backToTab"
+
+/// Sent by a frame for the password manager (UBLoginScripts.h): argument 0 is what happened
+/// (string), 1 the frame's address as the renderer's native code has it (string; not the
+/// page's word), 2 and 3 a submitted username and password (strings), 4 to 7 a field's
+/// rectangle in the frame (doubles, CSS pixels) and 8 the frame's pixel ratio (double).
+#define UB_LOGIN_EVENT_MESSAGE "usun.login.event"
+
+/// Browser → one frame: fill the login the user picked. Argument 0 is the origin it was
+/// saved for ("https://example.com"), 1 the username, 2 the password (strings). The
+/// renderer drops it unless the frame still shows exactly that origin.
+#define UB_LOGIN_FILL_MESSAGE "usun.login.fill"

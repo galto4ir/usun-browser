@@ -107,6 +107,24 @@ public struct ImportedCookie: Equatable, Sendable {
     }
 }
 
+/// A login read from another browser, its password already decrypted. It lives in memory
+/// only: never log it and never write it anywhere but into `PasswordStore`.
+public struct ImportedLogin: Equatable, Sendable {
+    public var origin: String
+    public var username: String
+    public var password: String
+    public var created: Date?
+    public var lastUsed: Date?
+
+    public init(origin: String, username: String, password: String, created: Date? = nil, lastUsed: Date? = nil) {
+        self.origin = origin
+        self.username = username
+        self.password = password
+        self.created = created
+        self.lastUsed = lastUsed
+    }
+}
+
 /// One Profile to create: an Arc Space or a Chromium browser profile.
 public struct ImportedProfile: Equatable, Sendable {
     public var name: String
@@ -126,7 +144,7 @@ public struct ImportedProfile: Equatable, Sendable {
     public var bookmarks: [ImportedBookmark]
     public var history: [ImportedVisit]
     public var cookies: [ImportedCookie]
-    /// How many saved passwords the browser profile has. They are never imported.
+    /// How many saved passwords the browser profile has (`PasswordStore.add` imports them).
     public var savedPasswordCount: Int
 
     public init(
@@ -165,8 +183,10 @@ public struct ImportSummary: Equatable, Sendable {
         public var cookiesFound: Int
         /// How many of them the app has set in the new Profile (the importer leaves 0).
         public var cookiesImported: Int
-        /// Saved passwords found in the browser profile. They are never imported.
+        /// Saved passwords found in the browser profile.
         public var savedPasswords: Int
+        /// How many of them the app has saved in the new Profile (the importer leaves 0).
+        public var passwordsImported: Int = 0
         /// What went wrong, in words for the user: "Bookmarks could not be imported: …".
         public var problems: [String]
 

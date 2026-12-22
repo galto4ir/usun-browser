@@ -121,6 +121,20 @@ bool UBTabClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
     [tab_ framePlaysMedia];
     return true;
   }
+  if (message->GetName() == UB_LOGIN_EVENT_MESSAGE) {
+    CefRefPtr<CefListValue> list = message->GetArgumentList();
+    if (list->GetSize() == 9) {
+      [tab_ loginEvent:ToNSString(list->GetString(0))
+                   url:ToNSString(list->GetString(1))
+               frameID:ToNSString(frame->GetIdentifier())
+             mainFrame:frame->IsMain()
+              username:ToNSString(list->GetString(2))
+              password:ToNSString(list->GetString(3))
+                  rect:NSMakeRect(list->GetDouble(4), list->GetDouble(5), list->GetDouble(6), list->GetDouble(7))
+            pixelRatio:list->GetDouble(8)];
+    }
+    return true;
+  }
   if (message->GetName() == UB_PIP_BACK_TO_TAB_MESSAGE) {
     [tab_ pictureInPictureWantsTab];
     return true;

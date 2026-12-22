@@ -4,9 +4,28 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**Added**
+- Password manager. Click an empty login field to pick a login saved for that site; nothing
+  fills before that, and only on the exact site it was saved for (checked in the app and
+  again in the page's process).
+- "Save password?" after a login, "Update password?" when it changed, and Never for a site.
+  Works for sign-ins in two steps and pages that log in without loading a new page.
+- Settings › Passwords: search, show, copy (Touch ID or the Mac's password), delete, turn the
+  offers off, sites never saved. A copied password leaves the clipboard after a minute.
+- Passwords are imported from Arc, Chrome, Brave and Edge, with a new Profile or (Settings ›
+  Passwords) into one you already have. Logins already saved there stay as they are.
+- Encrypted with AES-256-GCM, per Profile; the key is in the macOS Keychain. Database schema
+  v7: an older Usun can't open it afterwards.
+
 **Fixed**
+- The import counted sites marked "never save" as saved passwords.
 - DevTools close again: their own ✕, ⌥⌘I and the red button of their separate window did
   nothing before (only closing the tab closed them). Smoke run `devtools-close` checks all three.
+
+**Tests**
+- 463 unit tests. New smoke run `passwords` (save, fill, refused on another site, update);
+  `import` checks decrypted passwords.
+- `download` no longer fails now and then: its page started a download in its first moments.
 
 ## [0.1.0] - 2026-12-21
 

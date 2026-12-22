@@ -4,7 +4,7 @@ import Foundation
 /// USUN_SMOKE_URL (page to load), USUN_SMOKE_TITLE (title that means success),
 /// USUN_SMOKE_OUT (result JSON path), USUN_SMOKE_TIMEOUT (seconds, default 30),
 /// USUN_SMOKE_SCENARIO (page, session-write, session-check, profiles-write, profiles-check,
-/// devtools, devtools-dock, devtools-close, command-bar, blocking, import, import-check, welcome, welcome-check, welcome-fresh, split-view-write, split-view-check or bench; default page),
+/// devtools, devtools-dock, devtools-close, passwords, command-bar, blocking, import, import-check, welcome, welcome-check, welcome-fresh, split-view-write, split-view-check or bench; default page),
 /// USUN_SMOKE_HOLD (seconds to stay open after writing the result, default 0).
 /// The import scenario also reads USUN_SMOKE_IMPORT_ROOT (a made-up stand-in for
 /// ~/Library/Application Support) and USUN_SMOKE_IMPORT_PASSWORD (its Safe Storage password).
@@ -40,6 +40,11 @@ public struct SmokeConfig: Sendable, Equatable {
         /// close button, ⌥⌘I, and the red button of their separate window. Each time DevTools
         /// must go, the page fill the tab again, and the tab stay; pass after the third.
         case devtoolsClose = "devtools-close"
+        /// Load `url` (login.html?send=… on http://localhost): the login it sends is offered
+        /// and saved; login.html offers it and, once picked, has both fields filled; the same
+        /// page on http://127.0.0.1 is offered nothing and can't be filled; the same login is
+        /// not offered again, a new password is an update; pass then, on login-done.html.
+        case passwords
         /// Load `url` (title `expectedTitle`), then tab-two.html in the same tab. Both visits
         /// must be in the history with their titles; ⌘T's command bar must find `url` as a
         /// history result for "smoke", and choosing it must open it in a new tab and close

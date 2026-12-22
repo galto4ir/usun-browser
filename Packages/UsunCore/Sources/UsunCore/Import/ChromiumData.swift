@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reads a Chromium browser's data (Arc, Chrome, Brave, Edge): the profile list, and a
-/// profile folder's bookmarks, history, cookies and saved-password count. Databases are
+/// profile folder's bookmarks, history, cookies and saved logins. Databases are
 /// never opened in place: each is copied to a temporary folder, read there, and the copy
 /// is deleted.
 public enum ChromiumData {
@@ -163,14 +163,58 @@ public enum ChromiumData {
         }
     }
 
-    /// How many passwords the profile has saved (`Login Data`), for the import summary
-    /// only: the passwords themselves are never read. 0 if the file is missing or unreadable.
+    /// How many passwords the profile has saved for websites (`Login Data`), without
+    /// decrypting any. Sites marked "never save" have rows too: they don't count. 0 if the
+    /// file is missing or unreadable.
     public static func savedPasswordCount(profileFolder: URL) -> Int {
-        let count = try? ImportFiles.withCopy(of: profileFolder.appendingPathComponent("Login Data")) { copy in
-            let database = try Database(path: copy.path)
-            return Int(try database.query("SELECT count(*) AS n FROM logins").first?.integer("n") ?? 0)
+        (try? loginRows(profileFolder: profileFolder).count) ?? 0
+    }
+
+    /// The website logins saved in the profile's `Login Data`, read from a copy and
+    /// decrypted with `key` (`ChromiumCookieCrypto.key`: passwords are encrypted like
+    /// cookies, without the host hash). One that can't be decrypted is left out and
+    /// counted in `failed`. The passwords are secrets: keep them in memory. No file is
+    /// nothing to import (empty); throws if it can't be read.
+    public static func logins(profileFolder: URL, key: Data) throws -> (logins: [ImportedLogin], failed: Int) {
+        var logins: [ImportedLogin] = []
+        var failed = 0
+        for row in try loginRows(profileFolder: profileFolder) {
+            guard let origin = row.text("origin_url").flatMap(LoginOrigin.of) else { continue }
+            guard let password = ChromiumCookieCrypto.decrypt(
+                data(fromHex: row.text("password_hex") ?? ""), key: key, hostKey: "", databaseVersion: 0
+            ), !password.isEmpty else {
+                failed += 1
+                continue
+            }
+            func time(_ column: String) -> Date? {
+                row.integer(column).flatMap { $0 > 0 ? date(fromChromiumMicroseconds: $0) : nil }
+            }
+            logins.append(ImportedLogin(
+                origin: origin, username: row.text("username_value") ?? "", password: password,
+                created: time("date_created"), lastUsed: time("date_last_used")
+            ))
         }
-        return count ?? 0
+        return (logins, failed)
+    }
+
+    /// The rows of `logins` that hold a password for a web page's form: not "never save"
+    /// entries, sign-ins through another site, HTTP authentication or Android apps. The last
+    /// used come first, so of two for the same site and username the newer one is kept.
+    private static func loginRows(profileFolder: URL) throws -> [Row] {
+        let file = profileFolder.appendingPathComponent("Login Data")
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+        return try ImportFiles.withCopy(of: file) { copy in
+            let database = try Database(path: copy.path)
+            let columns = Set(try database.query("PRAGMA table_info(logins)").compactMap { $0.text("name") })
+            func column(_ name: String) -> String { columns.contains(name) ? name : "0" }
+            return try database.query("""
+                SELECT origin_url, username_value, hex(password_value) AS password_hex,
+                  \(column("date_created")) AS date_created, \(column("date_last_used")) AS date_last_used
+                FROM logins
+                WHERE \(column("blacklisted_by_user")) = 0 AND \(column("scheme")) = 0 AND length(password_value) > 0
+                ORDER BY 5 DESC, rowid
+                """).filter { $0.text("origin_url").flatMap(LoginOrigin.of) != nil }
+        }
     }
 
     private static func data(fromHex hex: String) -> Data {

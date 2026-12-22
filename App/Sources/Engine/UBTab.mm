@@ -4,6 +4,7 @@
 #import "UBProfileContext+Internal.h"
 #import "UBStrings.h"
 #import "UBTabClient.h"
+#import "../../Helper/UBLoginOrigin.h"
 #import "../../Helper/UBRendererIPC.h"
 
 #include <signal.h>
@@ -92,6 +93,20 @@ constexpr char kClosePictureInPictureScript[] =
 }  // namespace
 
 @interface UBTab () <NSWindowDelegate>
+@end
+
+@interface UBLoginEvent ()
+@property(nonatomic, readwrite) UBLoginEventKind kind;
+@property(nonatomic, readwrite, copy) NSString* url;
+@property(nonatomic, readwrite, copy) NSString* frameID;
+@property(nonatomic, readwrite) BOOL isMainFrame;
+@property(nonatomic, readwrite, copy) NSString* username;
+@property(nonatomic, readwrite, copy) NSString* password;
+@property(nonatomic, readwrite) NSRect fieldRect;
+@property(nonatomic, readwrite) BOOL showsPassword;
+@end
+
+@implementation UBLoginEvent
 @end
 
 @implementation UBTab {
@@ -766,6 +781,85 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   if (completion) {
     completion(YES);
   }
+}
+
+- (void)loginEvent:(NSString*)kind
+               url:(NSString*)url
+           frameID:(NSString*)frameID
+         mainFrame:(BOOL)mainFrame
+          username:(NSString*)username
+          password:(NSString*)password
+              rect:(NSRect)rect
+        pixelRatio:(double)pixelRatio {
+  NSDictionary<NSString*, NSNumber*>* kinds = @{
+    @"focus" : @(UBLoginEventFieldFocused),
+    @"blur" : @(UBLoginEventFieldLeft),
+    @"username" : @(UBLoginEventUsernameSubmitted),
+    @"submit" : @(UBLoginEventSubmitted),
+    @"gone" : @(UBLoginEventFormGone),
+    @"page" : @(UBLoginEventPageSettled),
+  };
+  id<UBTabDelegate> delegate = self.delegate;
+  NSNumber* known = kinds[kind];
+  if (!known || (known.integerValue == UBLoginEventPageSettled && !mainFrame) ||
+      ![delegate respondsToSelector:@selector(tab:loginEvent:)]) {
+    return;
+  }
+  UBLoginEvent* event = [[UBLoginEvent alloc] init];
+  event.kind = (UBLoginEventKind)known.integerValue;
+  event.url = url;
+  event.frameID = frameID;
+  event.isMainFrame = mainFrame;
+  event.username = username;
+  event.password = password;
+  event.showsPassword = event.kind == UBLoginEventPageSettled && NSWidth(rect) > 0;
+  // CSS pixels → points (page zoom), top-left → bottom-left origin.
+  const double screen = _view.window.backingScaleFactor > 0 ? _view.window.backingScaleFactor : 1;
+  const double scale = pixelRatio > 0 ? pixelRatio / screen : 1;
+  event.fieldRect = NSMakeRect(NSMinX(rect) * scale, NSHeight(_view.bounds) - NSMaxY(rect) * scale,
+                               NSWidth(rect) * scale, NSHeight(rect) * scale);
+  [delegate tab:self loginEvent:event];
+}
+
+- (void)clickPageAtPoint:(NSPoint)point {
+  if (!_browser) {
+    return;
+  }
+  CefMouseEvent event;
+  event.x = (int)point.x;
+  event.y = (int)point.y;
+  _browser->GetHost()->SendMouseClickEvent(event, MBT_LEFT, false, 1);
+  _browser->GetHost()->SendMouseClickEvent(event, MBT_LEFT, true, 1);
+}
+
+- (NSString*)mainFrameID {
+  CefRefPtr<CefFrame> frame = _browser ? _browser->GetMainFrame() : nullptr;
+  return frame ? ToNSString(frame->GetIdentifier()) : @"";
+}
+
+- (void)fillLoginWithUsername:(NSString*)username
+                     password:(NSString*)password
+                       origin:(NSString*)origin
+                      frameID:(NSString*)frameID {
+  if (!_browser || _closing) {
+    return;
+  }
+  CefRefPtr<CefFrame> frame = _browser->GetFrameByIdentifier(frameID.UTF8String);
+  if (!frame || !frame->IsValid()) {
+    return;
+  }
+  // Checked again in the renderer (FillLogin), against its document of that moment; here,
+  // so the password isn't even sent to a frame that is on another site by now.
+  const std::string expected(origin.UTF8String);
+  if (expected.empty() || UBLoginOriginOf(frame->GetURL()) != expected) {
+    return;
+  }
+  CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(UB_LOGIN_FILL_MESSAGE);
+  CefRefPtr<CefListValue> list = message->GetArgumentList();
+  list->SetString(0, expected);
+  list->SetString(1, username.UTF8String);
+  list->SetString(2, password.UTF8String);
+  frame->SendProcessMessage(PID_RENDERER, message);
 }
 
 - (void)rendererProcessChanged:(int)pid {

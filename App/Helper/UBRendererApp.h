@@ -12,7 +12,8 @@
 /// message, where UBDevToolsClient answers it.
 /// For every other browser it only tells the browser process, each time the main frame
 /// starts loading, which process the page runs in (for the tab's memory figure), and
-/// answers whether a frame plays sound (sleeping tabs).
+/// answers whether a frame plays sound (sleeping tabs), and it finds and fills login forms
+/// for the password manager.
 class UBRendererApp : public CefApp, public CefRenderProcessHandler, public CefLoadHandler {
  public:
   UBRendererApp() = default;

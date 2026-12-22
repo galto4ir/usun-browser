@@ -101,6 +101,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     /// tab shows its saved icon and loads its URL again on the next `load`. For favorites.
     func unload() {
         guard let tab else { return }
+        PasswordController.shared.tabEnded(self)
         tab.delegate = nil
         if !tab.isClosed { tab.close() }
         self.tab = nil
@@ -217,10 +218,16 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     func tab(_ tab: UBTab, didCommitURL url: String) {
         guard !url.isEmpty, url != visitedURL else { return }
         visitedURL = url
+        PasswordController.shared.hidePicker(of: self)
         onVisit?(self, url)
     }
 
+    func tab(_ tab: UBTab, loginEvent event: UBLoginEvent) {
+        PasswordController.shared.handle(event, in: self)
+    }
+
     func tabDidClose(_ tab: UBTab) {
+        PasswordController.shared.tabEnded(self)
         onClosed?(self)
     }
 

@@ -117,11 +117,21 @@ watch each Profile come in, and start browsing. Later, File › Import from Anot
 opens the same card. From **Arc**, every Space
 becomes a Profile with its name, icon, theme and colour, plus its favorites, pinned tabs with
 folders, today tabs and site icons. From **Arc, Chrome, Brave and Edge**, each profile's
-bookmarks, history and cookies (so you stay logged in) come too. Saved passwords are not
-imported, only counted. The importer reads copies of the other browser's files and never
+bookmarks, history, cookies (so you stay logged in) and saved passwords come too. The importer reads copies of the other browser's files and never
 changes them, and nothing leaves your Mac. macOS asks once per browser for its "Safe Storage"
-Keychain key, which decrypts the cookies. Quit the browser you are importing first. An import
-always creates new Profiles. Firefox and open tabs from Chrome-family browsers come later.
+Keychain key, which decrypts the cookies and passwords. Quit the browser you are importing first. An import
+always creates new Profiles; to add only passwords to a Profile you already have, use
+Settings › Passwords. Firefox and open tabs from Chrome-family browsers come later.
+
+## Passwords
+
+Click an empty login field and Usun lists the logins saved for that site; pick one to fill
+it. Nothing is filled before you pick, and only on the exact site (scheme, host and port) the
+login was saved for. After you log in somewhere new, Usun offers to save the password, or to
+update a changed one. Settings › Passwords searches, shows, copies and deletes them (showing
+and copying ask for Touch ID or your Mac's password), and imports them from Arc, Chrome,
+Brave or Edge. Each Profile has its own. Passwords are encrypted on your Mac (AES-256-GCM)
+with a key kept in your macOS Keychain, and are never sent anywhere.
 
 ## Built-in pages
 

@@ -81,7 +81,7 @@ private final class SettingsPanel: NSWindow {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, privacy, performance, profiles, advanced
+    case general, privacy, passwords, performance, profiles, advanced
 
     var id: String { rawValue }
 
@@ -89,6 +89,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "General"
         case .privacy: "Privacy"
+        case .passwords: "Passwords"
         case .performance: "Performance"
         case .profiles: "Profiles"
         case .advanced: "Advanced"
@@ -99,6 +100,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .privacy: "hand.raised"
+        case .passwords: "key"
         case .performance: "bolt"
         case .profiles: "person.2"
         case .advanced: "wrench.and.screwdriver"
@@ -179,6 +181,7 @@ struct SettingsView: View {
         switch model.section {
         case .general: GeneralPage(actions: model.actions)
         case .privacy: PrivacyPage(actions: model.actions)
+        case .passwords: PasswordsPage(manager: model.profiles)
         case .performance: PerformancePage(actions: model.actions)
         case .profiles: ProfilesPage(manager: model.profiles, actions: model.actions)
         case .advanced: AdvancedPage(actions: model.actions)
@@ -235,7 +238,7 @@ private struct SectionButton: View {
 // MARK: Building blocks
 
 /// A rounded group of rows with a small heading above it.
-private struct SettingsGroup<Content: View>: View {
+struct SettingsGroup<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
 
@@ -262,7 +265,7 @@ private struct SettingsGroup<Content: View>: View {
 }
 
 /// One row: a title and a line about it on the left, its control on the right.
-private struct SettingsRow<Control: View>: View {
+struct SettingsRow<Control: View>: View {
     let title: String
     var detail: String?
     var divider = true
@@ -297,7 +300,7 @@ private struct SettingsRow<Control: View>: View {
 }
 
 /// A capsule button in the brand's style.
-private struct PillButton: View {
+struct PillButton: View {
     let title: String
     var prominent = false
     var destructive = false
@@ -326,7 +329,7 @@ private struct PillButton: View {
 }
 
 /// A switch tinted with the brand's blue.
-private struct BrandToggle: View {
+struct BrandToggle: View {
     let isOn: Bool
     let set: (Bool) -> Void
 

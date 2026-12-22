@@ -17,7 +17,8 @@
   Arc/User Data/Default/History     one visit, a week ago
   Arc/User Data/Default/Cookies     version 24: usun_import=imported for .import.usun.test,
                                     encrypted as Chromium does on macOS with <password>
-  Arc/User Data/Default/Login Data  2 saved logins (made up; they must never be imported)
+  Arc/User Data/Default/Login Data  2 saved logins, encrypted the same way (without the
+                                    host hash), and a "never save" entry
 
 Everything in it is made up. Standard library only; the AES step runs `openssl`.
 """
@@ -47,8 +48,11 @@ def encrypt_cookie(value, host_key, password):
     """Chromium's macOS cookie encryption (database version 24): "v10", then AES-128-CBC
     (IV of 16 spaces, PKCS7) over SHA-256(host_key) + value. The key is
     PBKDF2-HMAC-SHA1(password, "saltysalt", 1003 iterations, 16 bytes)."""
+    return encrypt(hashlib.sha256(host_key.encode()).digest() + value.encode(), password)
+
+
+def encrypt(plain, password):
     key = hashlib.pbkdf2_hmac("sha1", password.encode(), b"saltysalt", 1003, 16)
-    plain = hashlib.sha256(host_key.encode()).digest() + value.encode()
     result = subprocess.run(
         ["openssl", "enc", "-aes-128-cbc", "-nosalt", "-K", key.hex(), "-iv", "20" * 16],
         input=plain, stdout=subprocess.PIPE, check=True,
@@ -199,12 +203,17 @@ def make_cookies(path, password, now):
     database.close()
 
 
-def make_login_data(path):
+def make_login_data(path, password):
     database = sqlite3.connect(path)
-    database.executescript("""
-        CREATE TABLE logins (origin_url VARCHAR NOT NULL, username_value VARCHAR, password_value BLOB);
-        INSERT INTO logins VALUES ('https://a.example/', 'ann', X'763130'), ('https://b.example/', 'bob', X'763130');
-        """)
+    database.execute("""
+        CREATE TABLE logins (origin_url VARCHAR NOT NULL, username_value VARCHAR, password_value BLOB,
+          blacklisted_by_user INTEGER NOT NULL, scheme INTEGER NOT NULL, date_created INTEGER NOT NULL,
+          date_last_used INTEGER NOT NULL)""")
+    database.executemany("INSERT INTO logins VALUES (?, ?, ?, ?, 0, 13300000000000000, 0)", [
+        ("https://a.example/login", "ann", encrypt(b"smoke-a", password), 0),
+        ("https://b.example/", "bob", encrypt(b"smoke-b", password), 0),
+        ("https://never.example/", "", b"", 1),
+    ])
     database.commit()
     database.close()
 
@@ -223,7 +232,7 @@ def main():
     make_bookmarks(os.path.join(profile, "Bookmarks"), now)
     make_history(os.path.join(profile, "History"), now)
     make_cookies(os.path.join(profile, "Cookies"), password, now)
-    make_login_data(os.path.join(profile, "Login Data"))
+    make_login_data(os.path.join(profile, "Login Data"), password)
 
 
 if __name__ == "__main__":

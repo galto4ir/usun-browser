@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -25,6 +25,9 @@
 #             same DevTools (bottom, window, left, window); the app quits with the window open
 #   devtools-close  docked DevTools close with their own ✕ and with ⌥⌘I, and their separate
 #             window with its red button; the page fills the tab again each time
+#   passwords  on a local web server: a login is offered and saved, then offered and filled on
+#             the same site; the same page on another host gets nothing; a changed password
+#             updates it; the database never holds a password in the clear
 #   command-bar  visits are saved in the history with their titles; ⌘T's command bar finds a page that is no longer open and opens it in a new tab;
 #             other profiles' tabs show their profile's emoji, symbol or letter
 #   welcome  first launch: the welcome card shows; with nothing to import Start browsing
@@ -203,6 +206,27 @@ if want devtools; then
   # The last choice (Open in Separate Window) is the app's setting now.
   if ! sqlite3 "$WORK/devtools-dock/app.sqlite" "SELECT value FROM settings WHERE key = 'devTools.dock'" | grep -qx undocked; then
     echo "The DevTools dock choice was not saved (devtools-dock)" >&2
+    exit 1
+  fi
+fi
+if want passwords; then
+  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 -I -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT/tests/Fixtures" >/dev/null 2>&1 &
+  SERVER_PID=$!
+  for _ in $(seq 1 20); do
+    curl -sf "http://localhost:$port/login.html" >/dev/null && break
+    sleep 0.25
+  done
+  run_app passwords "http://localhost:$port/login.html?send=smoke-one" passwords "LOGIN DONE" "$WORK/passwords" login-done.html
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=""
+  [ "$(sqlite3 "$WORK/passwords/app.sqlite" "SELECT count(*) FROM passwords WHERE sealed <> ''")" = 1 ] || {
+    echo "Expected 1 saved login (passwords)" >&2; exit 1; }
+  # Not in the clear, in the database or a log (history has the test page's ?send= address,
+  # so look at the password table alone).
+  if sqlite3 "$WORK/passwords/app.sqlite" ".dump passwords" | grep -q "smoke-two" || grep -q "smoke-two" "$WORK/passwords.log"; then
+    echo "A saved password is stored or logged in the clear (passwords)" >&2
     exit 1
   fi
 fi
