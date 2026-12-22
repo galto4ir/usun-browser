@@ -4,6 +4,32 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-22
+
+Screenshots, Usun as your default browser, and a notice when a new version is out.
+
+**New**
+- **Screenshots:** press ⇧⌘2 and drag an area, or choose Visible Page or Full Page. The picture
+  is copied and saved to Downloads.
+- **Default browser:** links you click in other apps can open in Usun. It asks once you've used
+  it a little, or set it in Settings › General.
+- **New version card:** from this version on, Usun tells you at the bottom of the sidebar when a
+  new one is out. It asks GitHub at launch and once a day, and you download it yourself.
+  Settings › General turns it off.
+
+**Better**
+- Double-click the strip above the page to make the window bigger, and again to put it back.
+- Full screen: the sidebar button sits at the left edge, without an empty gap.
+
+**Known limits**
+- Full-page screenshots: pictures a site loads only while you scroll can be blank, and extremely
+  long pages are cut off.
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only.
+
+## Development notes for 0.3.0
+
 **Added**
 - Usun can be the Mac's default browser: links clicked in other apps, and .html files, open
   in a new tab of the front window. Usun asks in the window's corner on its second launch,
@@ -17,7 +43,6 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
   opens it, drags it into another app or shows it in Finder. In a split it captures the
   focused pane. No Screen Recording permission is needed.
 - `make smoke`: a `screenshot` scenario.
-
 - `USUN_PREVIEW_UPDATE=99.0.0` shows the new version notice, to look at it.
 
 **Fixed**
