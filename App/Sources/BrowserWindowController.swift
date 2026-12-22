@@ -1100,6 +1100,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         screenshots.start(model)
     }
 
+    @objc func usunCaptureFullPage(_ sender: Any?) {
+        guard let model = state.selected else { return }
+        screenshots.cancel()
+        commandBar?.close()
+        screenshots.start(model, mode: .fullPage)
+    }
+
     /// ⌥⌘I: opens DevTools for the selected tab, or closes them if they are open.
     @objc func usunToggleDevTools(_ sender: Any?) {
         guard let tab = state.selected?.tab else { return }
@@ -1314,7 +1321,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return tab?.tab?.canZoom(.zoomOut) ?? false
         case #selector(usunResetZoom(_:)):
             return tab?.tab?.canZoom(.resetZoom) ?? false
-        case #selector(usunCapturePage(_:)):
+        case #selector(usunCapturePage(_:)), #selector(usunCaptureFullPage(_:)):
             return tab.map(ScreenshotController.canCapture) ?? false
         case #selector(usunToggleDevTools(_:)):
             item.state = tab?.tab?.hasDevTools == true ? .on : .off

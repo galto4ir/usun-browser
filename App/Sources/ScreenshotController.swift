@@ -5,19 +5,36 @@ import UniformTypeIdentifiers
 import UsunCore
 
 /// Screenshots of one window's focused page (docs/superpowers/specs/2026-12-22-screenshot-design.md):
-/// the page freezes under a `ScreenshotOverlay`, the chosen part is copied to the clipboard and
-/// saved in the downloads folder, and a `ScreenshotThumbnail` says so. Chromium takes the
-/// pictures, so none of Usun's interface is ever in them.
+/// the page freezes under a `ScreenshotOverlay`, the user draws an area or takes the whole page,
+/// then chooses Copy or Save there, and a `ScreenshotThumbnail` says it is done. Chromium takes
+/// the pictures, so none of Usun's interface is ever in them.
 @MainActor
 final class ScreenshotController {
+    /// What to begin with: drawing an area, or the whole page at once.
+    enum Mode { case area, fullPage }
+
+    enum Use { case copy, save }
+
     /// A finished screenshot.
     struct Shot {
+        enum Outcome: Equatable {
+            case copied
+            case saved(URL)
+            /// It couldn't be saved, so it was copied: the picture isn't lost.
+            case copiedInstead
+        }
+
         let image: CGImage
-        /// Nil when it couldn't be saved (it is on the clipboard).
-        let file: URL?
-        /// The page went on below or beside what fits in one picture.
-        let isCut: Bool
+        let outcome: Outcome
+
+        var file: URL? {
+            if case .saved(let file) = outcome { return file }
+            return nil
+        }
     }
+
+    /// The whole page, captured and waiting for Copy or Save.
+    private var wholePage: (image: CGImage, scale: CGFloat)?
 
     /// The panes' container: the overlay goes over the page in it, the thumbnail in its corner.
     private let container: NSView
@@ -49,15 +66,16 @@ final class ScreenshotController {
 
     // MARK: Start and end
 
-    func start(_ model: TabViewModel) {
+    func start(_ model: TabViewModel, mode: Mode = .area) {
         guard !isCapturing, Self.canCapture(model), let tab = model.tab else { return }
         isCapturing = true
         run += 1
         let run = self.run
         self.model = model
         closeThumbnail()
-        // The page goes elsewhere or crashes: the picture would no longer be of it.
-        addressSink = model.$record.map(\.url).removeDuplicates().dropFirst().map { _ in () }
+        // The page goes elsewhere or crashes: the picture would no longer be of it. The part
+        // after # doesn't count: many sites change it while the full page is scrolled to its top.
+        addressSink = model.$record.map { $0.url.prefix { $0 != "#" } }.removeDuplicates().dropFirst().map { _ in () }
             .merge(with: model.$isCrashed.filter { $0 }.map { _ in () })
             .sink { [weak self] in self?.cancel() }
         Task { [weak self] in
@@ -65,20 +83,14 @@ final class ScreenshotController {
             guard let self, self.run == run, self.isCapturing else { return }
             guard let image, tab.view.window != nil else { return self.failed() }
             self.showOverlay(image, over: tab.view)
+            if mode == .fullPage { self.captureFullPage() }
         }
     }
 
     private func showOverlay(_ image: CGImage, over page: NSView) {
         let overlay = ScreenshotOverlay(image: image, page: page)
         overlay.frame = container.convert(page.bounds, from: page)
-        overlay.onArea = { [weak self] area in
-            guard let self, let overlay = self.overlay else { return }
-            guard let pixels = Screenshot.crop(area, shownIn: overlay.bounds.size,
-                                               image: CGSize(width: image.width, height: image.height)),
-                  let cropped = image.cropping(to: pixels) else { return }
-            self.finish(cropped)
-        }
-        overlay.onVisible = { [weak self] in self?.finish(image) }
+        overlay.onUse = { [weak self] in self?.use($0) }
         overlay.onFull = { [weak self] in self?.captureFullPage() }
         overlay.onCancel = { [weak self] in self?.cancel() }
         container.addSubview(overlay)
@@ -100,6 +112,7 @@ final class ScreenshotController {
         model = nil
         overlay?.removeFromSuperview()
         overlay = nil
+        wholePage = nil
     }
 
     /// The window shows `model` now (or laid out its panes again).
@@ -116,7 +129,7 @@ final class ScreenshotController {
 
     private func captureFullPage() {
         guard let tab = model?.tab, let overlay else { return }
-        overlay.isWorking = true
+        overlay.phase = .working
         let ratio = overlay.window?.backingScaleFactor ?? 2
         let run = self.run
         Task { [weak self] in
@@ -127,7 +140,12 @@ final class ScreenshotController {
             if position != .zero { _ = await Self.scroll(tab, to: position) }
             guard let self, self.run == run else { return }
             guard let result else { return self.failed() }
-            self.finish(result.image, scale: ratio * result.plan.scale, isCut: result.plan.isCut)
+            // A small copy to look at: drawing 100 megapixels would stall the window.
+            let room = overlay.previewRoom
+            let preview = await Task.detached(priority: .userInitiated) { Screenshot.preview(of: result.image, in: room) }.value
+            guard self.run == run else { return }
+            self.wholePage = (result.image, ratio * result.plan.scale)
+            overlay.phase = .fullPage(preview: preview ?? result.image, isCut: result.plan.isCut)
         }
     }
 
@@ -170,9 +188,20 @@ final class ScreenshotController {
 
     // MARK: Copy and save
 
-    private func finish(_ image: CGImage, scale: CGFloat? = nil, isCut: Bool = false) {
+    /// Copy or Save was chosen for the drawn area or the whole page.
+    func use(_ use: Use) {
+        guard let overlay else { return }
+        if let wholePage { return finish(wholePage.image, scale: wholePage.scale, use) }
+        let image = overlay.image
+        guard let selection = overlay.selection,
+              let pixels = Screenshot.crop(selection, shownIn: overlay.bounds.size,
+                                           image: CGSize(width: image.width, height: image.height)),
+              let cropped = image.cropping(to: pixels) else { return }
+        finish(cropped, scale: CGFloat(image.width) / max(overlay.bounds.width, 1), use)
+    }
+
+    private func finish(_ image: CGImage, scale: CGFloat, _ use: Use) {
         guard let model else { return }
-        let scale = scale ?? overlay.map { CGFloat($0.image.width) / max($0.bounds.width, 1) } ?? 2
         let name = Screenshot.fileName(url: model.url, date: Date())
         // The site only: a page's whole address can hold private tokens, and files get shared.
         let source = LoginOrigin.of(model.url) ?? ""
@@ -186,15 +215,20 @@ final class ScreenshotController {
                 self.onError?("The screenshot couldn't be made", "The picture is too large.")
                 return
             }
-            self.pasteboard.clearContents()
-            self.pasteboard.setData(png, forType: .png)
-            var file: URL?
-            do {
-                file = try await DownloadManager.shared.save(png, suggestedName: name, source: source)
-            } catch {
-                NSLog("Usun: the screenshot was not saved: %@", "\(error)")
+            var outcome = Shot.Outcome.copied
+            if use == .save {
+                do {
+                    outcome = .saved(try await DownloadManager.shared.save(png, suggestedName: name, source: source))
+                } catch {
+                    NSLog("Usun: the screenshot was not saved: %@", "\(error)")
+                    outcome = .copiedInstead
+                }
             }
-            let shot = Shot(image: image, file: file, isCut: isCut)
+            if outcome == .copied || outcome == .copiedInstead {
+                self.pasteboard.clearContents()
+                self.pasteboard.setData(png, forType: .png)
+            }
+            let shot = Shot(image: image, outcome: outcome)
             self.lastShot = shot
             // Not over the next capture, if it has begun.
             if self.run == run { self.show(shot) }
@@ -226,13 +260,32 @@ final class ScreenshotController {
             thumbnail.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16),
         ])
         self.thumbnail = thumbnail
-        let said = shot.file == nil ? "Screenshot copied, but not saved" : "Screenshot copied and saved to Downloads"
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: said, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+                             userInfo: [.announcement: "Screenshot: " + ScreenshotThumbnailView.title(shot.outcome), .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     private func closeThumbnail() {
         thumbnail?.removeFromSuperview()
         thumbnail = nil
+    }
+}
+
+extension Screenshot {
+    /// A small copy of a picture, at 2x, that fits `room` (points). Of a page too long to be
+    /// legible there, its top.
+    static func preview(of image: CGImage, in room: CGSize) -> CGImage? {
+        let pixels = CGSize(width: image.width, height: image.height)
+        guard room.width >= 1, room.height >= 1, pixels.width >= 1 else { return nil }
+        // Not narrower than 45% of the room's height: below that the page is only a stripe.
+        let longest = pixels.width / 0.45
+        let shown = image.cropping(to: CGRect(x: 0, y: 0, width: pixels.width, height: min(pixels.height, longest).rounded(.up))) ?? image
+        let scale = min(1, room.width * 2 / CGFloat(shown.width), room.height * 2 / CGFloat(shown.height))
+        let width = max(1, Int(CGFloat(shown.width) * scale)), height = max(1, Int(CGFloat(shown.height) * scale))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(shown, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 }

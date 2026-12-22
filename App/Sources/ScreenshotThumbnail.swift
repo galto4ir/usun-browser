@@ -1,16 +1,17 @@
 import AppKit
 import SwiftUI
+import UsunCore
 
-/// "Copied and saved": a small picture of the screenshot in the window's corner. Click it to
-/// open the file, drag it to take the file elsewhere. It leaves after 5 seconds, not while
-/// the pointer is over it.
+/// "Copied" or "Saved to Downloads": a small picture of the screenshot in the window's corner.
+/// Click a saved one to open the file, drag it to take the file elsewhere. It leaves after 5
+/// seconds, not while the pointer is over it.
 final class ScreenshotThumbnail: NSHostingView<ScreenshotThumbnailView> {
     var onClose: (() -> Void)? {
         didSet { rootView.close = { [weak self] in self?.onClose?() } }
     }
 
     init(shot: ScreenshotController.Shot) {
-        super.init(rootView: ScreenshotThumbnailView(preview: Self.preview(of: shot.image), file: shot.file, isCut: shot.isCut))
+        super.init(rootView: ScreenshotThumbnailView(preview: Self.preview(of: shot.image), outcome: shot.outcome))
         appearance = NSAppearance(named: .darkAqua)
     }
 
@@ -22,23 +23,13 @@ final class ScreenshotThumbnail: NSHostingView<ScreenshotThumbnailView> {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// A small copy, so the thumbnail doesn't draw a picture of 100 megapixels. Of a long
-    /// page, its top.
     private static func preview(of image: CGImage) -> NSImage {
         let size = ScreenshotThumbnailView.previewSize
-        let shown = image.cropping(to: CGRect(x: 0, y: 0, width: image.width,
-                                              height: min(image.height, image.width * Int(size.height) / Int(size.width))))
-            ?? image
-        let scale = min(1, size.width * 2 / CGFloat(shown.width), size.height * 2 / CGFloat(shown.height))
-        let width = max(1, Int(CGFloat(shown.width) * scale)), height = max(1, Int(CGFloat(shown.height) * scale))
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            return NSImage(cgImage: shown, size: .zero)
-        }
-        context.interpolationQuality = .high
-        context.draw(shown, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return context.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: width / 2, height: height / 2)) } ?? NSImage()
+        // Of a long page, its top.
+        let top = CGFloat(image.width) * size.height / size.width
+        let shown = image.cropping(to: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: min(CGFloat(image.height), top.rounded(.up)))) ?? image
+        let small = Screenshot.preview(of: shown, in: size) ?? shown
+        return NSImage(cgImage: small, size: NSSize(width: small.width / 2, height: small.height / 2))
     }
 }
 
@@ -46,22 +37,30 @@ struct ScreenshotThumbnailView: View {
     static let previewSize = CGSize(width: 220, height: 130)
 
     let preview: NSImage
-    let file: URL?
-    let isCut: Bool
+    let outcome: ScreenshotController.Shot.Outcome
     var close: () -> Void = {}
     @State private var hovering = false
+
+    private var file: URL? {
+        if case .saved(let file) = outcome { return file }
+        return nil
+    }
+
+    static func title(_ outcome: ScreenshotController.Shot.Outcome) -> String {
+        switch outcome {
+        case .copied: "Copied"
+        case .saved: "Saved to Downloads"
+        case .copiedInstead: "Copied, but not saved"
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             picture
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(file == nil ? "Copied, but not saved" : "Copied and saved").font(Theme.ui(12, .medium))
-                    if file == nil {
-                        note("Usun couldn't write to Downloads.")
-                    } else if isCut {
-                        note("The page is too long: its end is cut off.")
-                    }
+                    Text(Self.title(outcome)).font(Theme.ui(12, .medium))
+                    if outcome == .copiedInstead { note("Usun couldn't write to Downloads.") }
                 }
                 Spacer(minLength: 4)
                 if let file {
