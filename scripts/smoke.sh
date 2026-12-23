@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser|update-notice|window-frame|download-cancel|new-window|search-field|page-menu
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser|update-notice|window-frame|download-cancel|new-window|search-field|page-menu|external-link
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -78,6 +78,7 @@
 #             ways and are saved also while the main window is closed
 #   search-field  the start page's field fills in the best match as you type (Delete, Tab, Return)
 #   page-menu  the right-click menu on a link, an image, a word and the page
+#   external-link  a macappstore:// address asks "Open App Store?" and leaves the page as it is; Always allow
 #   screenshot  screenshot.html is captured as it shows, by area and whole (longer than one
 #             capture, zoomed in, with DevTools open): the saved PNGs have the page's bands
 #             in place; Esc, a tab switch and a new address cancel
@@ -406,6 +407,9 @@ if want search-field; then
 fi
 if want page-menu; then
   run_app page-menu menu.html page-menu "Usun Menu" "$WORK/page-menu" tab-two.html
+fi
+if want external-link; then
+  run_app external-link external.html external-link "Usun External" "$WORK/external-link" external.html
 fi
 if want screenshot; then
   mkdir -p "$WORK/screenshots"

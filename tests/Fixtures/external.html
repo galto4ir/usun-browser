@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Loading</title>
+  <style> a { position: absolute; left: 20px; font: 30px sans-serif; } </style>
+</head>
+<body>
+  <a href="macappstore://apps.apple.com/app/id1" style="top: 20px">Same tab</a>
+  <a href="macappstore://apps.apple.com/app/id2" target="_blank" style="top: 100px">New tab</a>
+  <script>
+    document.title = "Usun External";
+    // As apps.apple.com does: hands over to the App Store by itself.
+    function handOver() { location.href = "macappstore://apps.apple.com/app/id0"; }
+    setTimeout(handOver, 300);
+    setTimeout(handOver, 2000);
+  </script>
+</body>
+</html>

@@ -172,6 +172,10 @@ typedef NS_ENUM(NSInteger, UBConnection) {
 /// That request needs no answer any more (its page went away).
 - (void)tab:(UBTab*)tab permissionRequestEnded:(UBPermissionRequest*)request;
 - (void)tab:(UBTab*)tab notification:(UBPageNotification*)notification;
+/// The page goes to an address that isn't a web page but another app's ("macappstore://…").
+/// The page stays; ask the user, then open it. `requester`: the address of the frame that
+/// asked, "" if it isn't known.
+- (void)tab:(UBTab*)tab wantsExternalURL:(NSString*)url userGesture:(BOOL)userGesture requester:(NSString*)requester;
 /// The page was right-clicked: the app's own items for its menu. The chosen one's action
 /// runs on the main thread, outside Chromium's call.
 - (NSArray<UBPageMenuItem*>*)tab:(UBTab*)tab menuItemsForTarget:(UBPageMenuTarget*)target;

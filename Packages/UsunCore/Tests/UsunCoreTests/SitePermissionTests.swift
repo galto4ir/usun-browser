@@ -26,6 +26,21 @@ final class SitePermissionTests: XCTestCase {
         XCTAssertEqual(try permissions.sites(profileID: "p-0000work"), [])
     }
 
+    func testAppLinksAreRememberedPerSiteAndType() throws {
+        let store = try BrowserStore(database: Database(path: ":memory:"))
+        let id = try store.profilesCreatingDefault()[0].id
+        let permissions = store.permissions
+        func may(_ scheme: String, _ origin: String) throws -> Bool { try permissions.mayOpenApp(scheme: scheme, origin: origin, profileID: id) }
+        try permissions.setMayOpenApp(true, scheme: "zoommtg", origin: "https://zoom.us", profileID: id)
+        XCTAssertTrue(try may("zoommtg", "https://zoom.us"))
+        XCTAssertFalse(try may("slack", "https://zoom.us"))
+        XCTAssertFalse(try may("zoommtg", "https://evil.example"))
+        XCTAssertEqual(try permissions.sites(profileID: id), [.init(origin: "https://zoom.us", allowed: [:], appSchemes: ["zoommtg"])])
+        try permissions.setMayOpenApp(false, scheme: "zoommtg", origin: "https://zoom.us", profileID: id)
+        XCTAssertFalse(try may("zoommtg", "https://zoom.us"))
+        XCTAssertEqual(try permissions.sites(profileID: id), [])
+    }
+
     func testRequestsReadAsASentence() {
         XCTAssertEqual(SitePermission.request([.camera, .microphone]), "use your camera and microphone")
         XCTAssertEqual(SitePermission.request([.notifications]), "send you notifications")

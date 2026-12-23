@@ -84,6 +84,24 @@ final class PermissionController: ObservableObject {
         revision += 1
     }
 
+    func mayOpenApp(scheme: String, origin: String, profileID: String) -> Bool {
+        (try? store?.mayOpenApp(scheme: scheme, origin: origin, profileID: profileID)) ?? false
+    }
+
+    func setMayOpenApp(_ allowed: Bool, scheme: String, origin: String, profileID: String) {
+        do {
+            try store?.setMayOpenApp(allowed, scheme: scheme, origin: origin, profileID: profileID)
+            revision += 1
+        } catch {
+            NSLog("Usun: could not save a site permission: %@", "\(error)")
+        }
+    }
+
+    /// Link types the site opens in their app without asking.
+    func appSchemes(origin: String, profileID: String) -> [String] {
+        ((try? store?.sites(profileID: profileID)) ?? []).first { $0.origin == origin }?.appSchemes ?? []
+    }
+
     /// The tab's site may notify: it must stay awake for that.
     func mayNotify(_ model: TabViewModel) -> Bool {
         guard let origin = LoginOrigin.of(model.url) else { return false }

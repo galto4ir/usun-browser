@@ -174,6 +174,74 @@ struct WindowsCheck {
         return nil
     }
 
+    // MARK: external-link
+
+    func externalLink() async -> String? {
+        guard let model = state.selected, let tab = model.tab else { return "no tab" }
+        let page = model.url
+        var opened: [String] = []
+        ExternalLinks.shared.open = { opened.append($0.absoluteString) }
+        func texts(_ view: NSView?) -> [String] {
+            guard let view else { return [] }
+            return ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap { texts($0) }
+        }
+        func answer(_ response: NSApplication.ModalResponse) async -> String? {
+            guard await until({ window.attachedSheet != nil }), let sheet = window.attachedSheet else { return "no question" }
+            let shown = texts(sheet.contentView)
+            guard shown.contains("Open App Store?") else { return "the question says \(shown)" }
+            window.endSheet(sheet, returnCode: response)
+            sheet.orderOut(nil)
+            return await until({ window.attachedSheet == nil }) ? nil : "the question stayed"
+        }
+        if let problem = await answer(.alertSecondButtonReturn) { return "by itself: \(problem)" }
+        try? await Task.sleep(for: .seconds(2.5))
+        guard window.attachedSheet == nil else { return "asked twice without a click" }
+        guard model.url == page, tab.title == "Usun External", state.list.all.count == 1, opened.isEmpty else {
+            return "Cancel left \(model.url) “\(tab.title)”, opened \(opened)"
+        }
+        for (y, id) in [(40.0, "id1"), (120.0, "id2")] {
+            tab.clickPage(at: NSPoint(x: 40, y: y))
+            if let problem = await answer(.alertFirstButtonReturn) { return "link \(id): \(problem)" }
+            guard opened.last == "macappstore://apps.apple.com/app/\(id)" else { return "link \(id) opened \(opened)" }
+        }
+        guard model.url == page, state.list.all.count == 1 else { return "a link left the page or made a tab" }
+
+        // "Always allow": the box, then no question for that site, on that link type only.
+        let link = "macappstore://apps.apple.com/app/id3", profileID = state.profileRecord.id
+        func request(_ site: String, _ link: String) {
+            ExternalLinks.shared.handle(link, userGesture: true, requester: site, profileID: profileID, window: window)
+        }
+        func box(_ view: NSView?) -> NSButton? {
+            guard let view else { return nil }
+            if let button = view as? NSButton, button.title.hasPrefix("Always allow") { return button }
+            return view.subviews.lazy.compactMap { box($0) }.first
+        }
+        request("http://a.example/x", link)
+        guard box(window.attachedSheet?.contentView) == nil else { return "an http site can be remembered" }
+        if let problem = await answer(.alertSecondButtonReturn) { return "http: \(problem)" }
+        request("https://a.example/x", link)
+        guard let always = box(window.attachedSheet?.contentView) else { return "no Always allow box" }
+        if let sheet = window.attachedSheet { await snapshot("external-link", of: sheet) }
+        always.state = .on
+        if let problem = await answer(.alertFirstButtonReturn) { return "always: \(problem)" }
+        let before = opened.count
+        request("https://a.example/y", link)
+        guard opened.count == before + 1, window.attachedSheet == nil else { return "asked although always allowed" }
+        request("https://b.example/", link)
+        if let problem = await answer(.alertSecondButtonReturn) { return "another site: \(problem)" }
+        PermissionController.shared.setMayOpenApp(false, scheme: "macappstore", origin: "https://a.example", profileID: profileID)
+        request("https://a.example/y", link)
+        if let problem = await answer(.alertSecondButtonReturn) { return "after taking it back: \(problem)" }
+
+        // Typed or a bookmark: asks, and no empty tab stays.
+        guard state.newTab(url: URL(string: link)!) == nil else { return "an app link made a tab" }
+        if let problem = await answer(.alertFirstButtonReturn) { return "new tab: \(problem)" }
+        model.open(link)
+        if let problem = await answer(.alertFirstButtonReturn) { return "typed: \(problem)" }
+        guard opened.count == before + 3, model.url == page, state.list.all.count == 1 else { return "typed links opened \(opened)" }
+        return nil
+    }
+
     // MARK: page-menu
 
     func pageMenu() async -> String? {

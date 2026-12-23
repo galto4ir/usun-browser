@@ -1009,6 +1009,13 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   _browser->GetHost()->SendMouseClickEvent(event, MBT_RIGHT, true, 1);
 }
 
+- (void)externalURLRequested:(NSString*)url userGesture:(BOOL)userGesture requester:(NSString*)requester {
+  id<UBTabDelegate> delegate = self.delegate;
+  if (!_closing && [delegate respondsToSelector:@selector(tab:wantsExternalURL:userGesture:requester:)]) {
+    [delegate tab:self wantsExternalURL:url userGesture:userGesture requester:requester];
+  }
+}
+
 - (void)viewSourceRequested {
   id<UBTabDelegate> delegate = self.delegate;
   if ([delegate respondsToSelector:@selector(tabWantsToViewSource:)]) {

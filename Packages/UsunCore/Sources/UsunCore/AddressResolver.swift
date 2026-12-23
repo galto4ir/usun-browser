@@ -3,6 +3,7 @@ import Foundation
 /// Turns what the user typed in the command bar into a URL to load. In order:
 /// - `view-source:` + an address → the source of that address (web and file pages only);
 /// - a known scheme typed in full (http, https, file, about, data, mailto, chrome) → as is;
+/// - another app's link with `://` (`ExternalLink`: "zoommtg://…") → as is;
 /// - `/an/absolute/path` → a file URL;
 /// - `[IPv6]`, localhost, IPv4 or `name:port` → http://;
 /// - `host.tld` with a real top-level domain (`TopLevelDomains`) → https://; spaces after
@@ -66,6 +67,10 @@ public struct AddressResolver: Sendable {
             return URL(string: viewSourcePrefix + url.absoluteString)
         }
         if let url = withKnownScheme(input) { return url }
+        if let separator = input.range(of: "://"), separator.upperBound != input.endIndex,
+           !input.contains(where: \.isWhitespace), let url = URL(string: input), ExternalLink.mayOpen(url) {
+            return url
+        }
         if input.hasPrefix("/"), !input.hasPrefix("//") {
             return URL(fileURLWithPath: input)
         }
