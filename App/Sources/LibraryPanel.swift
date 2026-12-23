@@ -856,7 +856,9 @@ private struct LibraryBoxIcon: View {
 
 /// The newest downloads above the Library button while it is hovered (as in Arc): running
 /// downloads with their progress, then the newest files with how long ago they came. A
-/// click opens the file; a file can be dragged out.
+/// click opens the file; a file can be dragged out. The row under the pointer has buttons
+/// (Copy, Show in Finder, Move to Trash; Pause or Retry for a download), and a right-click
+/// shows the Library page's menu.
 struct RecentDownloadsPeek: View {
     static let limit = 4
     let onOpenLibrary: () -> Void
@@ -872,14 +874,26 @@ struct RecentDownloadsPeek: View {
                         .resizable().frame(width: 34, height: 34) },
                         name: download.name, detail: download.progressText,
                         fraction: download.fraction, failed: download.isFailed,
-                        cancel: { downloads.cancel(download) }) { onOpenLibrary() }
+                        buttons: { hovering in
+                            if download.isFailed {
+                                HoverIconButton(systemName: "arrow.clockwise", help: "Retry") { downloads.retry(download) }
+                            } else if hovering {
+                                HoverIconButton(systemName: download.isPaused ? "play.fill" : "pause.fill",
+                                                help: download.isPaused ? "Resume" : "Pause") {
+                                    download.isPaused ? downloads.resume(download) : downloads.pause(download)
+                                }
+                            }
+                            HoverIconButton(systemName: "xmark", help: download.isFailed ? "Remove" : "Cancel") { downloads.cancel(download) }
+                        }) { onOpenLibrary() }
             }
             ForEach(files) { file in
                 PeekRow(icon: { FileThumbnail(url: file.url, side: 34) },
-                        name: file.name, detail: DownloadsLibrary.ago(file.date, now: Date())) {
-                    DownloadManager.shared.open(file.url)
+                        name: file.name, detail: DownloadsLibrary.ago(file.date, now: Date()),
+                        buttons: { hovering in if hovering { FileButtons(url: file.url) } }) {
+                    downloads.open(file.url)
                 }
                 .onDrag { NSItemProvider(contentsOf: file.url) ?? NSItemProvider() }
+                .contextMenu { FileMenu(url: file.url) }
             }
             if active.isEmpty, files.isEmpty {
                 Text("No downloads yet")
@@ -905,28 +919,49 @@ struct RecentDownloadsPeek: View {
     private static let fade: CGFloat = 44
 }
 
-private struct PeekRow<Icon: View>: View {
+/// The buttons of the file under the pointer.
+private struct FileButtons: View {
+    let url: URL
+    /// A check mark for a moment: copying shows nothing by itself.
+    @State private var copied = false
+
+    var body: some View {
+        let manager = DownloadManager.shared
+        HStack(spacing: 2) {
+            HoverIconButton(systemName: copied ? "checkmark" : "doc.on.doc", help: copied ? "Copied" : "Copy") {
+                manager.copy(url)
+                copied = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
+            }
+            HoverIconButton(systemName: "magnifyingglass", help: "Show in Finder") { manager.showInFinder(url) }
+            HoverIconButton(systemName: "trash", help: "Move to Trash") { manager.moveToTrash(url) }
+        }
+    }
+}
+
+private struct PeekRow<Icon: View, Buttons: View>: View {
     @ViewBuilder let icon: () -> Icon
     let name: String
     let detail: String
     var fraction: Double? = nil
     var failed = false
     var showsBar = false
-    /// Cancels the running download, or removes the failed one.
-    var cancel: (() -> Void)?
+    /// At the end of the row; told whether the pointer is on it.
+    @ViewBuilder let buttons: (Bool) -> Buttons
     let action: () -> Void
     @Environment(\.themePalette) private var palette
+    @Environment(\.peekShowsButtons) private var peekShowsButtons
     @State private var hovering = false
 
     init(@ViewBuilder icon: @escaping () -> Icon, name: String, detail: String,
-         fraction: Double? = nil, failed: Bool = false, cancel: (() -> Void)? = nil,
+         fraction: Double? = nil, failed: Bool = false, @ViewBuilder buttons: @escaping (Bool) -> Buttons,
          action: @escaping () -> Void) {
         self.icon = icon
         self.name = name
         self.detail = detail
         self.fraction = fraction
         self.failed = failed
-        self.cancel = cancel
+        self.buttons = buttons
         self.showsBar = fraction != nil || failed || detail.contains("%")
         self.action = action
     }
@@ -944,7 +979,7 @@ private struct PeekRow<Icon: View>: View {
                     .foregroundColor(failed ? Theme.red : palette.secondaryText.color)
             }
             Spacer(minLength: 0)
-            if let cancel { HoverIconButton(systemName: "xmark", help: failed ? "Remove" : "Cancel", action: cancel) }
+            HStack(spacing: 2) { buttons(hovering || peekShowsButtons) }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
@@ -954,5 +989,15 @@ private struct PeekRow<Icon: View>: View {
         .onHover { hovering = $0 }
         .onTapGesture(perform: action)
         .help(name)
+    }
+}
+
+private struct PeekShowsButtonsKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// Smoke tests: the hover list's rows show their buttons without a pointer.
+    var peekShowsButtons: Bool {
+        get { self[PeekShowsButtonsKey.self] }
+        set { self[PeekShowsButtonsKey.self] = newValue }
     }
 }

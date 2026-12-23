@@ -4,6 +4,13 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**New**
+- The list above the Library button has actions. Point at a file for Copy, Show in Finder and
+  Move to Trash, or right-click it. A running download can be paused, a failed one retried.
+
+**Development**
+- `make smoke`: a `download-list` scenario.
+
 ## [0.4.1] - 2026-12-23
 
 Links that open other apps.

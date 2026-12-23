@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import UsunCore
 
 /// Smoke checks of what several windows, the search field and the page's menu do
@@ -171,6 +172,66 @@ struct WindowsCheck {
             return "the command bar completes “git” with \(bar.model.completion)"
         }
         bar.close()
+        return nil
+    }
+
+    // MARK: download-list
+
+    func downloadList() async -> String? {
+        guard ProcessInfo.processInfo.environment["USUN_DOWNLOADS_DIR"]?.isEmpty == false else {
+            return "needs USUN_DOWNLOADS_DIR: never the user's own Downloads"
+        }
+        let manager = DownloadManager.shared
+        let file = manager.folder.appendingPathComponent("A rather long name for a downloaded picture.txt")
+        do {
+            try FileManager.default.createDirectory(at: manager.folder, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: file)
+        } catch { return "can't write the test file: \(error)" }
+        let board = NSPasteboard(name: .init("usun-smoke-\(ProcessInfo.processInfo.processIdentifier)"))
+        defer { board.releaseGlobally() }
+        var revealed: [String] = [], trashed: [String] = []
+        manager.pasteboard = board
+        manager.reveal = { revealed.append($0.lastPathComponent) }
+        manager.recycle = { url, done in
+            trashed.append(url.lastPathComponent)
+            try? FileManager.default.removeItem(at: url)
+            done()
+        }
+        manager.ensureWatching()
+        manager.reload()
+        guard await until({ manager.files.count == 1 }) else { return "\(manager.files.count) files listed" }
+
+        // The list by itself in a window, at the sidebar's usual width.
+        final class Host: NSHostingView<AnyView> {
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        }
+        let size = NSSize(width: 300, height: 110)
+        let host = Host(rootView: AnyView(VStack { Spacer(minLength: 0); RecentDownloadsPeek(onOpenLibrary: {}) }
+            .frame(width: size.width, height: size.height).environment(\.peekShowsButtons, true)))
+        let list = NSWindow(contentRect: NSRect(origin: window.frame.origin, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        list.isReleasedWhenClosed = false
+        list.contentView = host
+        list.orderFront(nil)
+        defer { list.close() }
+        try? await Task.sleep(for: .milliseconds(300))
+        await snapshot("download-list", of: list)
+        // Buttons of 24, 2 apart, 12 from the edge; the row's middle is 28 above the foot.
+        func click(_ indexFromEnd: Int) {
+            let point = NSPoint(x: size.width - 12 - 12 - CGFloat(indexFromEnd) * 26, y: 28)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: list.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    list.sendEvent(event)
+                }
+            }
+        }
+        click(2)
+        guard await until({ (board.readObjects(forClasses: [NSURL.self]) as? [URL])?.first?.lastPathComponent == file.lastPathComponent })
+        else { return "Copy didn't copy the file" }
+        click(1)
+        guard await until({ revealed == [file.lastPathComponent] }) else { return "Show in Finder showed \(revealed)" }
+        click(0)
+        guard await until({ trashed == [file.lastPathComponent] && manager.files.isEmpty }) else { return "Move to Trash took \(trashed)" }
         return nil
     }
 

@@ -160,6 +160,9 @@ public struct SmokeConfig: Sendable, Equatable {
         /// menu.html right-clicked on a link, an image, a word and the page: the menu's items
         /// (it isn't shown); a link opens in a new window and in split view.
         case pageMenu = "page-menu"
+        /// The hover list above the Library button: its Copy, Show in Finder and Move to Trash
+        /// buttons are clicked on a file in the test's downloads folder (stand-ins do the rest).
+        case downloadList = "download-list"
         /// external.html goes to a macappstore:// address by itself, twice, and by links: each
         /// asks "Open App Store?" over the page (no error page), a refused site only again
         /// after a click. Nothing is really opened.
