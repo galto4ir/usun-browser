@@ -19,7 +19,7 @@ same design, the same Profiles idea and the same principles: no accounts, no tel
 no AI unless you turn it on, and your data stays on your Mac. It blocks ads and trackers by
 default, with no lists downloaded behind your back.
 
-> Status: version 0.3.3 (December 2026). Apple silicon only, not yet notarized.
+> Status: version 0.4.0 (December 2026). Apple silicon only, not yet notarized.
 > Expect rough edges, and please [report what you find](https://github.com/galto4ir/usun-browser/issues).
 
 ## Features

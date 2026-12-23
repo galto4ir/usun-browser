@@ -4,6 +4,10 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.4.0] - 2026-12-23
+
+Your links in every window, and a search that finishes your words.
+
 **New**
 - New windows (⌘N) show your favorites, pinned links and folders. They are the same in every
   window: add, rename, move or remove one and all windows follow, and it is saved, also while
@@ -21,6 +25,11 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 **Known limits**
 - Today tabs of extra windows are still not restored after quitting.
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only.
+
+## Development notes for 0.4.0
 
 **Development**
 - `make smoke`: `new-window`, `search-field` and `page-menu` scenarios. Runs no longer change
