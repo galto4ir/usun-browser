@@ -4,9 +4,20 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.4.2] - 2026-12-23
+
+Actions for your latest downloads.
+
 **New**
 - The list above the Library button has actions. Point at a file for Copy, Show in Finder and
   Move to Trash, or right-click it. A running download can be paused, a failed one retried.
+
+**Known limits**
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only.
+
+## Development notes for 0.4.2
 
 **Development**
 - `make smoke`: a `download-list` scenario.
