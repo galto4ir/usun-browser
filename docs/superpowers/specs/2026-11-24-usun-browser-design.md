@@ -269,7 +269,7 @@ Session restore:
 - State is saved on each change (debounced by about 1 second) and again when the app quits.
 - On launch, all Profiles, tabs, splits and the window frame are restored.
 - Only the selected tab of each Profile loads its page right away. Other tabs load when first selected.
-- Extra windows (⌘N) start with the current Profile and a new tab, and they share the Profile list.
+- Extra windows (⌘N) start with the current Profile and a new tab. They share the Profile list and, in each Profile, Favorites, Pinned and folders (`SidebarSync`); Today is each window's own and only the main window's is saved.
 
 ## 9. Error handling
 

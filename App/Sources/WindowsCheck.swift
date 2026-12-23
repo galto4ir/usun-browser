@@ -1,0 +1,217 @@
+import AppKit
+import UsunCore
+
+/// Smoke checks of what several windows, the search field and the page's menu do
+/// (new-window, search-field and page-menu: see SmokeConfig). Each returns what is wrong.
+@MainActor
+struct WindowsCheck {
+    let session: WindowSession
+    let window: NSWindow
+    private var state: WindowState { session.current }
+
+    private func until(_ done: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(5)
+        while !done() {
+            guard Date() < end else { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
+
+    private func snapshot(_ name: String, of window: NSWindow) async {
+        guard let dir = ProcessInfo.processInfo.environment["USUN_SNAPSHOT_DIR"] else { return }
+        try? await Task.sleep(for: .seconds(0.6))
+        guard let view = window.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: image)
+        try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+    }
+
+    /// The browser windows other than the main one.
+    private var extras: [BrowserWindowController] {
+        NSApp.windows.compactMap { $0.windowController as? BrowserWindowController }
+            .filter { $0.window !== window && $0.window?.isVisible == true }
+    }
+
+    /// Only the smoke window may be open at the end of a run.
+    func closeExtras() async {
+        for extra in extras { extra.window?.close() }
+        _ = await until { extras.isEmpty }
+    }
+
+    // MARK: new-window
+
+    func newWindow(second: URL) async -> String? {
+        guard let app = NSApp.delegate as? AppDelegate, let first = state.selected else { return "no tab" }
+        let store = session.profiles.store
+        let profileID = state.profileRecord.id
+        func saved() -> TabList {
+            TabList((try? store.openTabs(profileID: profileID)) ?? [], folders: (try? store.folders(profileID: profileID)) ?? [])
+        }
+        // Main: a favorite (never loaded), a folder with a link, a pinned open page, and a Today tab.
+        guard let favorite = state.newTab(url: second, select: false),
+              let link = state.newTab(url: second, select: false),
+              let today = state.newTab(url: second, select: false) else { return "no new tabs" }
+        state.addToFavorites(favorite.id)
+        guard let folder = state.newFolder(moving: link.id, title: "Work") else { return "no folder" }
+        state.renameFolder(folder, to: "Work")
+        state.togglePin(first.id)
+
+        app.usunNewWindow(nil)
+        guard let extra = extras.first else { return "⌘N opened no window" }
+        let other = extra.session.current
+        guard other.list.sharesSameItems(as: state.list), other.list.favorites.count == 1, other.list.folders.count == 1,
+              other.list.pinned.count == 2 else { return "the new window has other links: \(other.list)" }
+        guard other.list.today.count == 1, other.selected?.url == "about:blank", other.model(today.id) == nil else {
+            return "the new window should show one new tab: \(other.list.today)"
+        }
+        if let window = extra.window { await snapshot("new-window", of: window) }
+
+        // Changes go both ways.
+        other.renameFolder(folder, to: "Projects")
+        guard state.list.folder(id: folder)?.title == "Projects" else { return "a rename didn't reach the main window" }
+        state.rename(favorite.id, to: "Mail")
+        guard other.model(favorite.id)?.displayTitle == "Mail" else { return "a tab's name didn't reach the new window" }
+        guard let added = other.newTab(url: second) else { return "no tab in the new window" }
+        other.addToFavorites(added.id)
+        guard state.list.favorites.map(\.id) == [favorite.id, added.id], state.model(added.id)?.isLoaded == false else {
+            return "a favorite made in the new window is not in the main one"
+        }
+        state.saveNow()
+        guard saved().favorites.count == 2, saved().today.map(\.id) == [today.id] else { return "not saved: \(saved())" }
+
+        // Removed in the other window: the main window's open page stays, as a Today tab.
+        other.closeTab(first.id)
+        guard first.isLoaded, state.list.tab(id: first.id)?.section == .today, state.selectedID == first.id else {
+            return "removing a link elsewhere closed the page open here"
+        }
+
+        // Without the main window the links are saved all the same, and its Today tabs kept.
+        window.close()
+        guard await until({ self.session.current.isShuttingDown }) else { return "the main window didn't close" }
+        other.renameFolder(folder, to: "Saved")
+        other.closeTab(favorite.id)  // never loaded there: it goes
+        guard other.list.tab(id: favorite.id)?.section == .favorite else { return "closing removed a favorite" }
+        other.archiveTab(link.id)
+        let list = saved()
+        guard list.folders.map(\.title) == ["Saved"], !list.contains(id: link.id), list.today.count == 2 else {
+            return "changes without the main window: \(list)"
+        }
+        guard (try? store.archivedTabs(profileID: profileID))?.contains(where: { $0.id == link.id }) == true else {
+            return "a link archived in the new window is not in the archive"
+        }
+        try? await Task.sleep(for: .milliseconds(200))  // the closed window is let go on the next turn
+        app.usunNewWindow(nil)
+        guard let main = extras.first(where: { $0.session.isSaved })?.session.current else { return "no main window came back" }
+        guard main.list.sharesSameItems(as: other.list), main.list.today.count == 2 else {
+            return "the main window came back with \(main.list), not \(other.list)"
+        }
+        return nil
+    }
+
+    // MARK: search-field
+
+    private func field(in view: NSView?) -> CompletingFieldView? {
+        guard let view, !view.isHidden else { return nil }
+        if let field = view as? CompletingFieldView { return field }
+        return view.subviews.lazy.compactMap { self.field(in: $0) }.first
+    }
+
+    func searchField(second: URL) async -> String? {
+        let store = session.profiles.store
+        let profileID = state.profileRecord.id
+        for number in 1...3 {
+            try? store.history.recordVisit(profileID: profileID, url: "https://github.com/usun/\(number)", title: "Repo", at: Date())
+        }
+        guard let tab = state.newTab(url: second, select: false),
+              await until({ tab.displayTitle == "Usun Tab Two" }) else { return "tab-two.html didn't load" }
+        guard let blank = state.newTab() else { return "no blank tab" }
+        guard await until({ self.field(in: self.window.contentView) != nil }), let view = field(in: window.contentView) else {
+            return "no search field on the start page"
+        }
+        window.makeFirstResponder(view.field)
+        guard let editor = view.field.currentEditor() as? NSTextView else { return "the field takes no keyboard" }
+        func type(_ text: String) {
+            for letter in text { editor.insertText(String(letter), replacementRange: editor.selectedRange()) }
+        }
+        func shown() -> String {
+            let text = editor.string as NSString
+            let selected = editor.selectedRange()
+            return "\(text.substring(to: selected.location))[\(text.substring(with: selected))]"
+        }
+        type("git")
+        guard shown() == "git[hub.com]" else { return "“git” shows \(shown())" }
+        await snapshot("search-field", of: window)
+        type("h")
+        guard shown() == "gith[ub.com]" else { return "typing on shows \(shown())" }
+        editor.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        guard shown() == "gith[]" else { return "Delete shows \(shown())" }
+        editor.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        guard shown() == "git[]" else { return "a second Delete shows \(shown())" }
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        guard shown() == "[]" else { return "Esc leaves \(shown())" }
+        // Pasted text is not completed.
+        editor.insertText("git", replacementRange: editor.selectedRange())
+        guard shown() == "git[]" else { return "pasting shows \(shown())" }
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        // An open tab by its name; Return goes there, and the blank tab goes away.
+        type("usun tab")
+        guard shown() == "usun tab[ Two]" else { return "“usun tab” shows \(shown())" }
+        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        guard shown() == "usun tab Two[]" else { return "Tab shows \(shown())" }
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        guard await until({ self.state.selectedID == tab.id && self.state.model(blank.id) == nil }) else {
+            return "Return didn't switch to the tab"
+        }
+        // The command bar has the same field.
+        guard let controller = window.windowController as? BrowserWindowController else { return "no controller" }
+        controller.showCommandBar(.newTab)
+        guard let bar = controller.commandBar else { return "no command bar" }
+        bar.model.type("git", completes: true)
+        guard bar.model.completion == SearchCompletion(suffix: "hub.com", hint: "— Open") else {
+            return "the command bar completes “git” with \(bar.model.completion)"
+        }
+        bar.close()
+        return nil
+    }
+
+    // MARK: page-menu
+
+    func pageMenu() async -> String? {
+        guard let model = state.selected, let tab = model.tab else { return "no tab" }
+        func menu(_ x: Double, _ y: Double) async -> [String] {
+            var titles: [String]?
+            tab.readMenu(at: NSPoint(x: x, y: y)) { titles = $0 }
+            _ = await until { titles != nil }
+            return titles ?? []
+        }
+        let inspect = ["-", "Inspect"]
+        let link = await menu(40, 40)
+        let onLink = ["Open Link in New Tab", "Open Link in New Window", "Open Link in Split View", "Download Linked File", "Copy Link Address"]
+        // macOS selects the word under a right-click.
+        let searches = link.contains(where: { $0.hasPrefix("Search Google for “Second") })
+        guard link.starts(with: onLink), link.last == "Inspect", link.count == onLink.count + 2 || searches else {
+            return "on a link: \(link)"
+        }
+        let image = await menu(60, 140)
+        guard image == ["Save Image to Downloads", "Copy Image", "Copy Image Address"] + inspect else { return "on an image: \(image)" }
+        let text = await menu(40, 255)
+        guard text.contains("Copy"), text.contains("Search Google for “Terra”"), text.last == "Inspect" else { return "on text: \(text)" }
+        let page = await menu(400, 400)
+        guard page.starts(with: ["Back", "Forward", "Reload"]), page.contains("View Page Source"), page.last == "Inspect" else {
+            return "on the page: \(page)"
+        }
+        NSLog("Usun smoke: menus %@ | %@ | %@", "\(link)", "\(text)", "\(page)")
+
+        // The link's items do what they say.
+        guard let second = URL(string: "tab-two.html", relativeTo: URL(string: model.url))?.absoluteURL else { return "no URL" }
+        model.onWantsNewWindow?(model, second)
+        guard let extra = extras.first else { return "Open Link in New Window opened none" }
+        guard extra.session.current.list.all.map(\.url) == [second.absoluteString] else {
+            return "the new window shows \(extra.session.current.list.all.map(\.url))"
+        }
+        guard model.canSplit?() == true else { return "no room for a split" }
+        model.onWantsSplit?(model, second)
+        guard state.list.split(containing: model.id)?.layout.paneCount == 2 else { return "Open Link in Split View made no split" }
+        return nil
+    }
+}

@@ -5,7 +5,8 @@ import UsunCore
 /// One window's profiles. Each profile the window has shown has its own WindowState (its
 /// tabs), created on the first switch to it; profiles in the background keep their tabs
 /// running, as Usun Terminal's sessions do. The main window (`isSaved`) saves every
-/// profile's tabs and remembers which profile it shows; extra windows save nothing.
+/// profile's tabs and remembers which profile it shows; extra windows show the same
+/// Favorites, Pinned and folders (`SidebarSync`), and don't save their Today tabs.
 /// The main window also prepares the profiles beside the shown one a moment after each
 /// switch (their state, and the page they will show), so switching to them is instant;
 /// a prepared profile that is no longer beside the shown one, and was never shown, is let go.
@@ -183,7 +184,7 @@ final class WindowSession: ObservableObject {
             show(tab, in: state)
         } else if let startURL {
             state.newTab(url: startURL)
-        } else if state.list.isEmpty {
+        } else if state.list.isEmpty || !isSaved {
             state.newTabForTyping(requestsCommandBar: requestsCommandBar)
         }
         state.startArchiving()
@@ -208,9 +209,17 @@ final class WindowSession: ObservableObject {
             return nil
         }
         guard isSaved else {
+            var shared: SharedSidebar?
+            do {
+                shared = try profiles.sidebars.shared(profileID: profileID)
+            } catch {
+                NSLog("Usun: could not read the saved links of %@: %@", profileID, "\(error)")
+            }
             return WindowState(profileRecord: record, profile: context, store: nil,
+                               sidebars: shared == nil ? nil : profiles.sidebars,
                                history: profiles.store.history, bookmarks: profiles.store.bookmarks,
-                               favicons: profiles.favicons)
+                               favicons: profiles.favicons, restoredTabs: shared?.tabs ?? [],
+                               restoredFolders: shared?.folders ?? [], restoredSplits: shared?.splits ?? [])
         }
         let store = profiles.store
         do {
@@ -220,7 +229,7 @@ final class WindowSession: ObservableObject {
             // Only a preference: a failed read just selects the first tab.
             let selected = (try? store.setting(SettingKey.selectedTab(profileID: profileID))) ?? nil
             return WindowState(
-                profileRecord: record, profile: context, store: store,
+                profileRecord: record, profile: context, store: store, sidebars: profiles.sidebars,
                 history: profiles.store.history, bookmarks: profiles.store.bookmarks,
                 favicons: profiles.favicons, restoredTabs: restored, restoredFolders: folders, restoredSplits: splits,
                 selectedID: selected

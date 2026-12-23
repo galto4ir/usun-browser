@@ -7,8 +7,13 @@ import UsunCore
 protocol StartPageProvider: AnyObject {
     /// The current Profile's most visited sites, with their saved icons.
     func startPageSites() -> [StartPageSite]
-    /// The current Profile's history matching what is typed in the search field.
-    func startPageSuggestions(for query: String) -> [HistoryEntry]
+    /// What the current Profile has for the text typed: its tabs and links, bookmarks,
+    /// history, and the address or search itself.
+    func startPageResults(for query: String, completes: Bool) -> [CommandBarItem]
+    func startPageLabel(for item: CommandBarItem) -> CommandBarRowLabel
+    func startPageCompletion(of query: String, for item: CommandBarItem, fillsIn: Bool) -> SearchCompletion
+    /// A result was chosen in the start page over tab `tabID` (nil: the window has no tabs).
+    func startPageChose(_ item: CommandBarItem, tabID: String?)
 }
 
 struct StartPageSite: Identifiable {
@@ -17,59 +22,81 @@ struct StartPageSite: Identifiable {
     var id: String { site.host }
 }
 
-@MainActor
-final class StartPageModel: ObservableObject {
+final class StartPageModel: SearchFieldModel {
     @Published var sites: [StartPageSite] = []
     /// What is typed in the search field.
-    @Published var query = "" { didSet { if query != oldValue { suggest() } } }
-    @Published private(set) var suggestions: [HistoryEntry] = []
-    /// The highlighted row: 0 is the first (what Enter does with the text), 1… the suggestions.
+    @Published private(set) var query = ""
+    /// The best results; the first is what Enter does unless another is picked.
+    @Published private(set) var items: [CommandBarItem] = []
     @Published var highlighted = 0
     /// Bumped to put the keyboard in the search field (a blank tab shown, ⌘L).
     @Published private(set) var focusRequest = 0
     /// Bumped when the user called on the field (the sidebar's address, ⌘L): it jiggles.
     @Published private(set) var nudgeRequest = 0
     weak var provider: StartPageProvider?
+    /// The blank tab the page is shown over (nil: the window has no tabs).
+    var tabID: String?
     /// Opens an address in the blank tab.
     var onOpen: ((String) -> Void)?
+    private var fillsIn = false
+    static let maxRows = 7
 
-    func refresh() { sites = provider?.startPageSites() ?? [] }
+    func refresh() { sites = MainActor.assumeIsolated { provider?.startPageSites() } ?? [] }
     func focus(nudge: Bool = false) {
         focusRequest += 1
         if nudge { nudgeRequest += 1 }
     }
 
-    var resolver: AddressResolver { SearchSettings.shared.resolver }
-    var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// The first row's words: what Enter does with the text.
-    var firstRowTitle: String {
-        resolver.isAddress(trimmed) ? "Open \(trimmed)" : "Search for “\(trimmed)”"
-    }
-    var rowCount: Int { trimmed.isEmpty ? 0 : 1 + suggestions.count }
-
-    func move(_ offset: Int) {
-        guard rowCount > 0 else { return }
-        highlighted = (highlighted + offset + rowCount) % rowCount
+    var completion: SearchCompletion {
+        guard items.indices.contains(highlighted) else { return SearchCompletion() }
+        return MainActor.assumeIsolated {
+            provider?.startPageCompletion(of: query, for: items[highlighted], fillsIn: fillsIn)
+        } ?? SearchCompletion()
     }
 
-    /// Enter: the highlighted suggestion, else the text as an address or a search.
-    func submit() {
-        if highlighted > 0, highlighted - 1 < suggestions.count {
-            open(suggestions[highlighted - 1].url)
-        } else if let url = resolver.resolve(query) {
-            open(url.absoluteString)
-        }
+    func label(for item: CommandBarItem) -> CommandBarRowLabel? {
+        MainActor.assumeIsolated { provider?.startPageLabel(for: item) }
+    }
+
+    func type(_ text: String, completes: Bool) {
+        fillsIn = completes
+        query = text
+        let isBlank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let results = isBlank ? [] : MainActor.assumeIsolated {
+            provider?.startPageResults(for: text, completes: completes)
+        } ?? []
+        items = Array(results.prefix(Self.maxRows))
+        highlighted = 0
+    }
+
+    func moveSelection(by offset: Int) {
+        guard !items.isEmpty else { return }
+        fillsIn = true
+        highlighted = (highlighted + offset + items.count) % items.count
+    }
+
+    /// Enter: the highlighted row.
+    func chooseSelected() {
+        guard items.indices.contains(highlighted) else { return }
+        choose(items[highlighted])
+    }
+
+    func choose(_ item: CommandBarItem) {
+        clear()
+        MainActor.assumeIsolated { provider?.startPageChose(item, tabID: tabID) }
     }
 
     func open(_ url: String) {
+        clear()
         onOpen?(url)
-        query = ""
     }
 
-    private func suggest() {
-        highlighted = 0
-        suggestions = trimmed.isEmpty ? [] : Array((provider?.startPageSuggestions(for: trimmed) ?? []).prefix(6))
+    /// Esc clears the text; with none, the field lets go of the keyboard.
+    func cancel() {
+        if query.isEmpty { NSApp.keyWindow?.makeFirstResponder(nil) } else { clear() }
     }
+
+    private func clear() { type("", completes: false) }
 }
 
 /// What a blank tab shows: the welcome's starfield and planet rim, a greeting, a search
@@ -157,11 +184,14 @@ private struct SiteTile: View {
     }
 }
 
-/// The start page's search field: type, then Enter opens the address or searches; the
-/// Profile's history comes up underneath as you type (↑↓ to pick, Esc to clear).
+/// The start page's search field: the best match is filled in as you type and Enter opens
+/// it; the Profile's tabs, links, bookmarks and history come up underneath (↑↓ to pick, Esc
+/// to clear).
 private struct StartSearchField: View {
     @ObservedObject var model: StartPageModel
-    @FocusState private var focused: Bool
+    @State private var focused = false
+    /// Clicks beside the text (the icon, the edges): they focus the field too.
+    @State private var clicks = 0
     @State private var hovered = false
     /// Bumped when the field is called on (the sidebar's address, ⌘L): it jiggles and glows.
     @State private var nudges = 0
@@ -172,14 +202,8 @@ private struct StartSearchField: View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium))
                 .foregroundColor(lit ? Theme.astralBlue : Theme.muted)
-            TextField("", text: $model.query, prompt: Text("Search or enter address").foregroundColor(Theme.muted))
-                .textFieldStyle(.plain)
-                .font(Theme.ui(16.5)).foregroundColor(Theme.foreground)
-                .focused($focused)
-                .onSubmit { model.submit() }
-                .onKeyPress(.downArrow) { model.move(1); return .handled }
-                .onKeyPress(.upArrow) { model.move(-1); return .handled }
-                .onExitCommand { if model.query.isEmpty { focused = false } else { model.query = "" } }
+            CompletingSearchField(model: model, placeholder: "Search or enter address", fontSize: 16.5,
+                                  focusRequest: model.focusRequest + clicks) { focused = $0 }
             if !focused {
                 Text("⌘L").font(Theme.ui(12.5, .medium)).foregroundColor(Theme.muted)
                     .padding(.horizontal, 8).padding(.vertical, 3)
@@ -200,14 +224,13 @@ private struct StartSearchField: View {
             .scaleEffect(pulse ? 1.06 : 1).opacity(pulse ? 0 : (nudges > 0 ? 0.9 : 0))
             .allowsHitTesting(false))
         .modifier(Jiggle(shakes: CGFloat(nudges)))
-        .onTapGesture { focused = true }
+        .onTapGesture { clicks += 1 }
         .onHover { hovered = $0 }
         .animation(.easeOut(duration: 0.15), value: lit)
         // The rows hang below the field, over the sites, without moving anything.
         .overlay(alignment: .top) {
-            if focused, model.rowCount > 0 { rows.offset(y: 64) }
+            if focused, !model.items.isEmpty { rows.offset(y: 64) }
         }
-        .onChange(of: model.focusRequest) { focused = true }
         .onChange(of: model.nudgeRequest) {
             guard !Theme.reduceMotion else { return }
             pulse = false
@@ -218,12 +241,10 @@ private struct StartSearchField: View {
 
     private var rows: some View {
         VStack(spacing: 2) {
-            row(index: 0, icon: model.resolver.isAddress(model.trimmed) ? "globe" : "magnifyingglass",
-                title: model.firstRowTitle, detail: nil) { model.submit() }
-            ForEach(Array(model.suggestions.enumerated()), id: \.offset) { offset, entry in
-                row(index: offset + 1, icon: "clock.arrow.circlepath",
-                    title: entry.title.isEmpty ? CommandBarRanker.displayURL(entry.url) : entry.title,
-                    detail: CommandBarRanker.displayURL(entry.url)) { model.open(entry.url) }
+            ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                if let label = model.label(for: item) {
+                    row(index: index, label: label) { model.choose(item) }
+                }
             }
         }
         .padding(6)
@@ -232,17 +253,31 @@ private struct StartSearchField: View {
         .shadow(color: .black.opacity(0.45), radius: 30, y: 14)
     }
 
-    private func row(index: Int, icon: String, title: String, detail: String?, action: @escaping () -> Void) -> some View {
+    @ViewBuilder private func icon(_ icon: CommandBarRowLabel.Icon, on: Bool) -> some View {
+        switch icon {
+        case .symbol(let name):
+            Image(systemName: name).font(.system(size: 14, weight: .medium))
+                .foregroundColor(on ? Theme.astralBlue : Theme.muted)
+        case .favicon(let image):
+            Image(nsImage: image).resizable().interpolation(.high).frame(width: 16, height: 16)
+        case .emoji(let emoji):
+            Text(emoji).font(.system(size: 14))
+        }
+    }
+
+    private func row(index: Int, label: CommandBarRowLabel, action: @escaping () -> Void) -> some View {
         let on = model.highlighted == index
         return Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 14, weight: .medium))
-                    .foregroundColor(on ? Theme.astralBlue : Theme.muted).frame(width: 20)
-                Text(title).font(Theme.ui(14.5)).foregroundColor(Theme.foreground).lineLimit(1)
-                if let detail {
-                    Text(detail).font(Theme.ui(12.5)).foregroundColor(Theme.muted).lineLimit(1)
+                icon(label.icon, on: on).frame(width: 20)
+                Text(label.title).font(Theme.ui(14.5)).foregroundColor(Theme.foreground).lineLimit(1)
+                if !label.subtitle.isEmpty, label.subtitle != label.title {
+                    Text(label.subtitle).font(Theme.ui(12.5)).foregroundColor(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if !label.badge.isEmpty {
+                    Text(label.badge).font(Theme.ui(12)).foregroundColor(Theme.muted).lineLimit(1).fixedSize()
+                }
                 if on { Image(systemName: "return").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.muted) }
             }
             .padding(.horizontal, 14).frame(height: 40)

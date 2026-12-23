@@ -349,19 +349,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// ⌘N: brings back the main window (with its saved tabs) if it was closed; otherwise
-    /// opens an extra window on the current profile with one new tab (not saved).
+    /// opens an extra window on the current profile: the same favorites, pinned links and
+    /// folders, and one new tab (its Today tabs aren't saved).
     @objc func usunNewWindow(_ sender: Any?) {
         guard let profiles = profileManager, !UBEngine.isQuitting else { return }
         if !windowControllers.contains(where: { $0.session.isSaved }) {
             openMainWindow()
             return
         }
-        let id = keyController?.session.current.profileRecord.id ?? profiles.lastUsedProfileID
-        guard let session = WindowSession(profiles: profiles, isSaved: false, profileID: id) else {
-            return
-        }
+        openWindow(profileID: keyController?.session.current.profileRecord.id ?? profiles.lastUsedProfileID)
+    }
+
+    /// An extra window on that profile, with a new tab on `url` (nil: a blank one).
+    func openWindow(profileID: String, url: URL? = nil) {
+        guard let profiles = profileManager, !UBEngine.isQuitting,
+              let session = WindowSession(profiles: profiles, isSaved: false, profileID: profileID) else { return }
         show(session)
-        session.showFirstProfile()
+        session.showFirstProfile(startURL: url)
     }
 
     /// Usun Browser › Settings… (⌘,).

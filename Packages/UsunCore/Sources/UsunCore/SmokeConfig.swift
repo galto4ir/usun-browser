@@ -150,6 +150,16 @@ public struct SmokeConfig: Sendable, Equatable {
         /// one on a title bar does, a second one puts it back, one on the page does nothing;
         /// in full screen the sidebar's top row leaves no gap for the traffic lights.
         case windowFrame = "window-frame"
+        /// Several windows: ⌘N's window shows the same favorites, pinned links and folders and
+        /// one new tab; changes go both ways, are saved also while the main window is closed,
+        /// and never close a page open in another window.
+        case newWindow = "new-window"
+        /// The start page's field, typed in letter by letter: the best match is filled in and
+        /// selected, Delete takes it away, a paste isn't completed, Tab keeps it, Return opens it.
+        case searchField = "search-field"
+        /// menu.html right-clicked on a link, an image, a word and the page: the menu's items
+        /// (it isn't shown); a link opens in a new window and in split view.
+        case pageMenu = "page-menu"
         /// Screenshots: screenshot.html (coloured bands, a sticky header, scrolled down) is
         /// captured as it shows, by dragging an area and as a full page (also zoomed in and
         /// with DevTools open); the files in USUN_DOWNLOADS_DIR must have the right sizes and

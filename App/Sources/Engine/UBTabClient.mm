@@ -9,6 +9,18 @@
 namespace {
 /// The context menu's "Inspect" item (user ids must be in MENU_ID_USER_FIRST…LAST).
 constexpr int kCommandInspect = MENU_ID_USER_FIRST;
+/// The app's items (UBPageMenuItem), by their index.
+constexpr int kCommandAppFirst = MENU_ID_USER_FIRST + 100;
+constexpr int kCommandAppLast = MENU_ID_USER_FIRST + 199;
+
+UBMediaKind MediaKind(CefContextMenuParams::MediaType type) {
+  switch (type) {
+    case CM_MEDIATYPE_IMAGE: return UBMediaKindImage;
+    case CM_MEDIATYPE_VIDEO: return UBMediaKindVideo;
+    case CM_MEDIATYPE_AUDIO: return UBMediaKindAudio;
+    default: return UBMediaKindNone;
+  }
+}
 }  // namespace
 
 bool UBIsAllowedPopupURL(const CefString& url) {
@@ -52,11 +64,79 @@ void UBTabClient::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
   if (!IsOwnBrowser(browser)) {
     return;
   }
-  // Keep Chromium's own items; Inspect goes last, as in Chrome.
+  const UBMediaKind media = MediaKind(params->GetMediaType());
+  NSString* link = ToNSString(params->GetLinkUrl());
+  NSString* selection = ToNSString(params->GetSelectionText());
+  NSArray<UBPageMenuItem*>* items = [tab_
+      menuItemsForTarget:[[UBPageMenuTarget alloc]
+                             initWithPageURL:ToNSString(params->GetPageUrl())
+                                     linkURL:link
+                                    mediaURL:media == UBMediaKindNone ? @"" : ToNSString(params->GetSourceUrl())
+                                       media:media
+                                   selection:selection]];
+  const bool on_page = !params->IsEditable() && selection.length == 0;
+  if (on_page && (link.length > 0 || media != UBMediaKindNone)) {
+    // On a link or a picture, as in Chrome: its own items, not the page's.
+    model->Clear();
+  } else if (on_page) {
+    const int forward = model->GetIndexOf(MENU_ID_FORWARD);
+    if (forward >= 0 && model->GetIndexOf(MENU_ID_RELOAD) < 0) {
+      model->InsertItemAt(forward + 1, MENU_ID_RELOAD, "Reload");
+    }
+    model->SetLabel(MENU_ID_VIEW_SOURCE, "View Page Source");
+  }
+  // Chromium's own items stay; the app's go above them, or after Copy.
+  size_t top = 0;
+  for (NSUInteger i = 0; i < items.count && kCommandAppFirst + (int)i <= kCommandAppLast; i++) {
+    UBPageMenuItem* item = items[i];
+    // "&" marks a shortcut letter in Chromium's menus: "&&" is a plain one.
+    const std::string title = [item.title stringByReplacingOccurrencesOfString:@"&" withString:@"&&"].UTF8String;
+    if (item.followsCopy) {
+      const int copy = model->GetIndexOf(MENU_ID_COPY);
+      if (copy >= 0) {
+        model->InsertItemAt(copy + 1, kCommandAppFirst + (int)i, title);
+      } else {
+        model->AddItem(kCommandAppFirst + (int)i, title);
+      }
+    } else if (item.action) {
+      model->InsertItemAt(top++, kCommandAppFirst + (int)i, title);
+    } else {
+      model->InsertSeparatorAt(top++);
+    }
+  }
+  if (top > 0 && model->GetCount() > top) {
+    model->InsertSeparatorAt(top);
+  }
+  if (!params->IsEditable() && selection.length > 0 && model->GetIndexOf(MENU_ID_PRINT) < 0) {
+    model->AddItem(MENU_ID_PRINT, "Print…");
+  }
+  // Inspect goes last, as in Chrome.
   if (model->GetCount() > 0) {
     model->AddSeparator();
   }
   model->AddItem(kCommandInspect, "Inspect");
+}
+
+bool UBTabClient::RunContextMenu(CefRefPtr<CefBrowser> browser,
+                                 CefRefPtr<CefFrame> frame,
+                                 CefRefPtr<CefContextMenuParams> params,
+                                 CefRefPtr<CefMenuModel> model,
+                                 CefRefPtr<CefRunContextMenuCallback> callback) {
+  void (^reader)(NSArray<NSString*>*) = tab_.menuReader;
+  if (!reader || !IsOwnBrowser(browser)) {
+    return false;
+  }
+  tab_.menuReader = nil;
+  NSMutableArray<NSString*>* titles = [NSMutableArray array];
+  for (size_t i = 0; i < model->GetCount(); i++) {
+    [titles addObject:model->GetTypeAt(i) == MENUITEMTYPE_SEPARATOR ? @"-"
+                       : [ToNSString(model->GetLabelAt(i)) stringByReplacingOccurrencesOfString:@"&" withString:@""]];
+  }
+  callback->Cancel();
+  dispatch_async(dispatch_get_main_queue(), ^{
+    reader(titles);
+  });
+  return true;
 }
 
 bool UBTabClient::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
@@ -68,6 +148,13 @@ bool UBTabClient::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
     return false;
   }
   UBTab* tab = tab_;
+  if (command_id >= kCommandAppFirst && command_id <= kCommandAppLast) {
+    const NSUInteger index = command_id - kCommandAppFirst;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [tab chooseMenuItem:index];
+    });
+    return true;
+  }
   switch (command_id) {
     case kCommandInspect: {
       // The click point, in the browser view's coordinates (what DOM.getNodeForLocation expects).

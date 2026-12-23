@@ -196,6 +196,20 @@ final class SmokeRunner {
                     finish(ok: true)
                 }
             }
+        case .newWindow, .searchField, .pageMenu:
+            guard dockStep == 0, title == config.expectedTitle, !selected.isLoading, let window else { return }
+            dockStep = 1
+            Task { @MainActor [self] in
+                let check = WindowsCheck(session: session, window: window)
+                let problem = switch config.scenario {
+                case .newWindow: await check.newWindow(second: secondPageURL)
+                case .searchField: await check.searchField(second: secondPageURL)
+                default: await check.pageMenu()
+                }
+                await check.closeExtras()
+                if let problem { return fail(problem) }
+                finish(ok: true)
+            }
         case .windowFrame:
             if dockStep == 0, title == config.expectedTitle {
                 dockStep = 1

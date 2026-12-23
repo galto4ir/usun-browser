@@ -37,6 +37,35 @@ BOOL IsFetchableIconURL(NSString* url) {
          [scheme isEqualToString:@"data"];
 }
 
+/// Puts one downloaded picture on the clipboard.
+class UBCopyImageCallback : public CefDownloadImageCallback {
+ public:
+  UBCopyImageCallback() = default;
+  UBCopyImageCallback(const UBCopyImageCallback&) = delete;
+  UBCopyImageCallback& operator=(const UBCopyImageCallback&) = delete;
+
+  void OnDownloadImageFinished(const CefString& image_url,
+                               int http_status_code,
+                               CefRefPtr<CefImage> image) override {
+    int width = 0;
+    int height = 0;
+    CefRefPtr<CefBinaryValue> png =
+        image && !image->IsEmpty() ? image->GetAsPNG(1.0f, true, width, height) : nullptr;
+    if (!png || png->GetSize() == 0) {
+      NSBeep();  // the clipboard keeps what it had
+      return;
+    }
+    NSMutableData* data = [NSMutableData dataWithLength:png->GetSize()];
+    png->GetData(data.mutableBytes, data.length, 0);
+    NSPasteboard* pasteboard = NSPasteboard.generalPasteboard;
+    [pasteboard clearContents];
+    [pasteboard setData:data forType:NSPasteboardTypePNG];
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(UBCopyImageCallback);
+};
+
 /// Receives one favicon download (on the UI thread) and hands the image to the tab.
 class UBFaviconCallback : public CefDownloadImageCallback {
  public:
@@ -189,7 +218,41 @@ constexpr char kClosePictureInPictureScript[] =
 @implementation UBPageNotification
 @end
 
+@implementation UBPageMenuTarget
+
+- (instancetype)initWithPageURL:(NSString*)pageURL
+                        linkURL:(NSString*)linkURL
+                       mediaURL:(NSString*)mediaURL
+                          media:(UBMediaKind)media
+                      selection:(NSString*)selection {
+  if ((self = [super init])) {
+    _pageURL = [pageURL copy];
+    _linkURL = [linkURL copy];
+    _mediaURL = [mediaURL copy];
+    _media = media;
+    _selection = [selection copy];
+  }
+  return self;
+}
+
+@end
+
+@implementation UBPageMenuItem
+
+- (instancetype)initWithTitle:(NSString*)title followsCopy:(BOOL)followsCopy action:(void (^)(void))action {
+  if ((self = [super init])) {
+    _title = [title copy];
+    _followsCopy = followsCopy;
+    _action = [action copy];
+  }
+  return self;
+}
+
+@end
+
 @implementation UBTab {
+  /// The app's items of the context menu opened last.
+  NSArray<UBPageMenuItem*>* _menuItems;
   /// Prompts Chromium waits on, by its id.
   NSMutableDictionary<NSNumber*, UBPermissionRequest*>* _permissionPrompts;
   CefRefPtr<UBTabClient> _client;
@@ -912,6 +975,38 @@ UBDevToolsDock g_default_devtools_dock = UBDevToolsDockRight;
   } else {
     [self loadURL:url];
   }
+}
+
+- (NSArray<UBPageMenuItem*>*)menuItemsForTarget:(UBPageMenuTarget*)target {
+  id<UBTabDelegate> delegate = self.delegate;
+  _menuItems = [delegate respondsToSelector:@selector(tab:menuItemsForTarget:)]
+                   ? [delegate tab:self menuItemsForTarget:target]
+                   : @[];
+  return _menuItems;
+}
+
+- (void)chooseMenuItem:(NSUInteger)index {
+  if (index < _menuItems.count && _menuItems[index].action) {
+    _menuItems[index].action();
+  }
+}
+
+- (void)copyImageAtURL:(NSString*)url {
+  if (_browser) {
+    _browser->GetHost()->DownloadImage(url.UTF8String, false, 0, false, new UBCopyImageCallback());
+  }
+}
+
+- (void)readMenuAtPoint:(NSPoint)point completion:(void (^)(NSArray<NSString*>*))completion {
+  if (!_browser) {
+    return;
+  }
+  self.menuReader = completion;
+  CefMouseEvent event;
+  event.x = (int)point.x;
+  event.y = (int)point.y;
+  _browser->GetHost()->SendMouseClickEvent(event, MBT_RIGHT, false, 1);
+  _browser->GetHost()->SendMouseClickEvent(event, MBT_RIGHT, true, 1);
 }
 
 - (void)viewSourceRequested {

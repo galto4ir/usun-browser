@@ -10,11 +10,14 @@ final class ProfileManager: ObservableObject {
     /// `commitPreview`. Only the colour and theme of a preview are used.
     @Published private var previews: [String: ProfileRecord] = [:]
     let store: BrowserStore
+    /// The links every window of a profile shares.
+    let sidebars: SidebarSync
     private let paths: AppPaths
     private var contexts: [String: UBProfileContext] = [:]
 
     init(store: BrowserStore, paths: AppPaths) throws {
         self.store = store
+        sidebars = SidebarSync(store: store)
         self.paths = paths
         profiles = try store.profilesCreatingDefault()
     }

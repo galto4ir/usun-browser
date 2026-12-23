@@ -6,7 +6,7 @@ import UsunCore
 /// be sized exactly.
 struct CommandBarView: View {
     @ObservedObject var model: CommandBarModel
-    @FocusState private var focused: Bool
+    @State private var focusRequest = 0
 
     static let width: CGFloat = 720
     static let fieldHeight: CGFloat = 60
@@ -34,21 +34,7 @@ struct CommandBarView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(Theme.muted)
-                TextField("Search or Enter URL…", text: $model.query)
-                    .textFieldStyle(.plain)
-                    .font(Theme.ui(20))
-                    .foregroundColor(Theme.foreground)
-                    .focused($focused)
-                    .onSubmit { model.chooseSelected() }
-                    .onExitCommand { model.cancel() }
-                    .onKeyPress(.upArrow) {
-                        model.moveSelection(by: -1)
-                        return .handled
-                    }
-                    .onKeyPress(.downArrow) {
-                        model.moveSelection(by: 1)
-                        return .handled
-                    }
+                CompletingSearchField(model: model, placeholder: "Search or Enter URL…", fontSize: 20, focusRequest: focusRequest)
             }
             .padding(.horizontal, 16)
             .frame(height: Self.fieldHeight)
@@ -84,7 +70,7 @@ struct CommandBarView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         // The panel has just become key: focus the field on the next turn. With ⌘L's
         // address in it, the field selects all of it, so typing replaces it.
-        .onAppear { DispatchQueue.main.async { focused = true } }
+        .onAppear { focusRequest += 1 }
     }
 }
 

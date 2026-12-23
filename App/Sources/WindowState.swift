@@ -5,6 +5,7 @@ import UsunCore
 /// The tabs of one window: their sidebar order (`list`), the live TabViewModels and the
 /// selection. The main window (`store` set) saves itself 1 s after each change and
 /// archives idle Today tabs; extra windows (⌘N) have no store and are not restored.
+/// Favorites, Pinned and folders are the same in every window (`SidebarSync`).
 final class WindowState: ObservableObject {
     let profileRecord: ProfileRecord
     let profile: UBProfileContext
@@ -13,11 +14,21 @@ final class WindowState: ObservableObject {
     let bookmarks: BookmarkStore?
     var resolver: AddressResolver { SearchSettings.shared.resolver }
     private let store: BrowserStore?
+    /// The other windows' links follow this one's, and the other way round (nil: the saved
+    /// tabs couldn't be read, so this window's stay its own).
+    private let sidebars: SidebarSync?
+    /// True while this window takes over another's links (nothing to tell the others).
+    private var isAdopting = false
     /// Site icons on disk: tabs that haven't loaded show their saved icon.
     private let favicons: FaviconCache?
     private let now: () -> Date
 
-    @Published private(set) var list: TabList
+    @Published private(set) var list: TabList {
+        didSet {
+            guard let sidebars, !isAdopting, !isShuttingDown, !list.sharesSameItems(as: oldValue) else { return }
+            sidebars.changed(self)
+        }
+    }
     @Published private(set) var selectedID: String?
     @Published var sidebarVisible = true
     /// The folder whose title the sidebar is editing in place (a new folder starts so).
@@ -64,6 +75,7 @@ final class WindowState: ObservableObject {
         profileRecord: ProfileRecord,
         profile: UBProfileContext,
         store: BrowserStore?,
+        sidebars: SidebarSync? = nil,
         history: HistoryStore? = nil,
         bookmarks: BookmarkStore? = nil,
         favicons: FaviconCache? = nil,
@@ -76,16 +88,20 @@ final class WindowState: ObservableObject {
         self.profileRecord = profileRecord
         self.profile = profile
         self.store = store
+        self.sidebars = sidebars
         self.history = history
         self.bookmarks = bookmarks
         self.favicons = favicons
         self.now = now
         let list = TabList(restoredTabs, folders: restoredFolders, splits: restoredSplits)
         self.list = list
-        initialSelection = selectedID.flatMap { list.contains(id: $0) ? $0 : nil } ?? list.tab(forShortcut: 1)?.id
+        // An extra window starts on a new tab, not on one of the links.
+        initialSelection = store == nil ? nil
+            : selectedID.flatMap { list.contains(id: $0) ? $0 : nil } ?? list.tab(forShortcut: 1)?.id
         for record in list.all {
             register(makeModel(record))
         }
+        sidebars?.add(self)
     }
 
     var selected: TabViewModel? { selectedID.flatMap { models[$0] } }
@@ -256,6 +272,15 @@ final class WindowState: ObservableObject {
         tab.requestClose()
     }
 
+    /// Closes a blank Today tab that isn't shown any more; there is nothing to reopen.
+    func closeBlankTab(_ id: String) {
+        guard !isShuttingDown, id != selectedID, let tab = list.tab(id: id), tab.section == .today, tab.splitID == nil,
+              models[id]?.url == "about:blank" else { return }
+        list.remove(id: id)
+        dropModels([tab], wasSelected: false)
+        scheduleSave()
+    }
+
     /// Whether ⌘Z would take back a close (`lastClose`, and that tab is still as it left).
     var canUndoClose: Bool {
         switch lastClose {
@@ -368,6 +393,42 @@ final class WindowState: ObservableObject {
     /// folder (which opens), into Favorites, or to an end of Pinned or Today.
     func drop(_ item: TabListItem, at target: SidebarDropTarget) {
         guard !isShuttingDown, list.drop(item, at: target) else { return }
+        scheduleSave()
+    }
+
+    // MARK: Links shared with the other windows
+
+    /// Another window changed Favorites, Pinned or a folder: takes them over
+    /// (`TabList.adopting`). A page open here is never closed by it.
+    func adopt(_ shared: SharedSidebar) {
+        guard !isShuttingDown else { return }
+        let next = list.adopting(shared, keepingOpen: Set(models.values.filter(\.isLoaded).map(\.id)))
+        guard next != list else { return }
+        let removed = list.all.filter { !next.contains(id: $0.id) }
+        for record in next.all {
+            if let model = models[record.id] {
+                model.adopt(record)
+            } else {
+                register(makeModel(record))
+                // Archived here once, pinned again there: it can't be saved as both.
+                do {
+                    try store?.removeArchivedTab(id: record.id, profileID: profileRecord.id)
+                } catch {
+                    NSLog("Usun: could not take a tab out of the archive: %@", "\(error)")
+                }
+            }
+        }
+        isAdopting = true
+        list = next
+        isAdopting = false
+        if let id = renamingFolderID, next.folder(id: id) == nil { renamingFolderID = nil }
+        if let pending = pendingPane, !next.contains(id: pending.besideTabID) { pendingPane = nil }
+        if let id = initialSelection, !next.contains(id: id) { initialSelection = next.tab(forShortcut: 1)?.id }
+        dropModels(removed, wasSelected: selectedID.map { id in removed.contains { $0.id == id } } ?? false)
+        // The shown split may have a new pane.
+        if let id = selectedID, let split = list.split(containing: id) {
+            for paneID in split.layout.tabIDs { models[paneID]?.load(in: profile) }
+        }
         scheduleSave()
     }
 
@@ -522,6 +583,15 @@ final class WindowState: ObservableObject {
         pendingPane = nil
         guard let model = newTab(url: url, after: pending.besideTabID, select: false) else { return }
         list.insert(model.id, beside: pending.besideTabID, edge: pending.edge)
+        select(model.id)
+        scheduleSave()
+    }
+
+    /// A link opened in split view: a new tab to the right of the tab it is in, focused.
+    func openInSplit(_ url: URL, beside tabID: String) {
+        guard canSplitSelected, list.contains(id: tabID),
+              let model = newTab(url: url, after: tabID, select: false) else { return }
+        list.insert(model.id, beside: tabID, edge: .right)
         select(model.id)
         scheduleSave()
     }
@@ -758,8 +828,14 @@ final class WindowState: ObservableObject {
     }
 
     /// Moves `ids` to the archive (see archiveIdleTabs) and force-closes their browsers.
-    private func archive(_ ids: [String]) {
+    func archive(_ ids: [String]) {
         guard !ids.isEmpty else { return }
+        // A link, archived from an extra window: it leaves every window, so it goes to the
+        // archive like one of the main window's tabs.
+        if store == nil, let sidebars {
+            let links = ids.filter { (list.tab(id: $0)?.section ?? .today) != .today }
+            if !links.isEmpty, !sidebars.archive(links, profileID: profileRecord.id) { return }
+        }
         var remainingList = list
         let records = ids.compactMap { remainingList.remove(id: $0) }
         if let store {
@@ -823,6 +899,15 @@ final class WindowState: ObservableObject {
         model.onWantsNewTab = { [weak self] model, url, background in
             self?.openRequestedTab(url: url, from: model, background: background)
         }
+        model.onWantsNewWindow = { [weak self] _, url in
+            guard let self, !self.isShuttingDown else { return }
+            (NSApp.delegate as? AppDelegate)?.openWindow(profileID: self.profileRecord.id, url: url)
+        }
+        model.canSplit = { [weak self, weak model] in
+            guard let self, let model else { return false }
+            return self.canSplitSelected && self.shownLayout?.contains(model.id) == true
+        }
+        model.onWantsSplit = { [weak self] model, url in self?.openInSplit(url, beside: model.id) }
         model.onWantsViewSource = { [weak self] model in
             self?.viewSource(of: model.id)
         }
