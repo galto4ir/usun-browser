@@ -180,16 +180,22 @@ final class DownloadManager: NSObject, ObservableObject, UBDownloadsDelegate {
 
     func open(_ url: URL) { NSWorkspace.shared.open(url) }
 
-    func showInFinder(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    // Smoke tests replace these, to leave the user's clipboard, Finder and Trash alone.
+    var pasteboard = NSPasteboard.general
+    var reveal: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+    var recycle: (URL, @escaping () -> Void) -> Void = { url, done in
+        NSWorkspace.shared.recycle([url]) { _, _ in done() }
+    }
+
+    func showInFinder(_ url: URL) { reveal(url) }
 
     func copy(_ url: URL) {
-        let board = NSPasteboard.general
-        board.clearContents()
-        board.writeObjects([url as NSURL])
+        pasteboard.clearContents()
+        pasteboard.writeObjects([url as NSURL])
     }
 
     func moveToTrash(_ url: URL) {
-        NSWorkspace.shared.recycle([url]) { [weak self] _, _ in
+        recycle(url) { [weak self] in
             Task { @MainActor in self?.scheduleReload() }
         }
     }
