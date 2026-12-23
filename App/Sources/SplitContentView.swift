@@ -38,13 +38,13 @@ final class PaneView: NSView {
         layer?.cornerRadius = 8
         layer?.masksToBounds = true
         layer?.backgroundColor = Theme.nsBackground.cgColor
-        startModel.onOpen = { [weak self] url in self?.model?.tab?.loadURL(url) }
+        startModel.onOpen = { [weak self] url in self?.model?.open(url) }
         historyModel.onOpen = { [weak self] url, newTab in
             guard let model = self?.model else { return }
             if newTab, let url = URL(string: url) {
                 model.onWantsNewTab?(model, url, false)
             } else {
-                model.tab?.loadURL(url)
+                model.open(url)
             }
         }
         // Subview order: the page, then the start or History page, the crash panel and the

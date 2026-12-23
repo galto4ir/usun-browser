@@ -164,6 +164,8 @@ final class WindowState: ObservableObject {
     @discardableResult
     func newTab(url: URL? = nil, after afterID: String? = nil, select shouldSelect: Bool = true) -> TabViewModel? {
         guard !isShuttingDown else { return nil }
+        // Another app's link opens there: no empty tab stays behind.
+        if let url, ExternalLinks.shared.openChosen(url, window: selected?.tab?.view.window ?? NSApp.keyWindow) { return nil }
         let date = now()
         let record = TabRecord(
             profileID: profileRecord.id, url: url?.absoluteString ?? "about:blank",

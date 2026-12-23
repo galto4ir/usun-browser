@@ -160,6 +160,10 @@ public struct SmokeConfig: Sendable, Equatable {
         /// menu.html right-clicked on a link, an image, a word and the page: the menu's items
         /// (it isn't shown); a link opens in a new window and in split view.
         case pageMenu = "page-menu"
+        /// external.html goes to a macappstore:// address by itself, twice, and by links: each
+        /// asks "Open App Store?" over the page (no error page), a refused site only again
+        /// after a click. Nothing is really opened.
+        case externalLink = "external-link"
         /// Screenshots: screenshot.html (coloured bands, a sticky header, scrolled down) is
         /// captured as it shows, by dragging an area and as a full page (also zoomed in and
         /// with DevTools open); the files in USUN_DOWNLOADS_DIR must have the right sizes and

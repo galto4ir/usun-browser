@@ -4,6 +4,9 @@
 #import "UBStrings.h"
 #import "UBTab+Internal.h"
 
+#include <algorithm>
+#include <set>
+
 #include "include/cef_parser.h"
 
 namespace {
@@ -20,6 +23,40 @@ UBMediaKind MediaKind(CefContextMenuParams::MediaType type) {
     case CM_MEDIATYPE_AUDIO: return UBMediaKindAudio;
     default: return UBMediaKindNone;
   }
+}
+
+/// Whether `url` belongs to another app: its scheme is none that Chromium loads itself.
+bool IsExternalURL(const CefString& url) {
+  static const std::set<std::string> own = {
+      "http", "https", "file", "about", "data", "blob", "filesystem", "javascript", "view-source", "ws", "wss",
+      "chrome", "chrome-error", "chrome-extension", "chrome-search", "chrome-untrusted", "devtools"};
+  std::string text = url.ToString();
+  const size_t colon = text.find(':');
+  if (colon == std::string::npos || colon == 0) {
+    return false;
+  }
+  text.resize(colon);
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
+  return own.count(text) == 0;
+}
+
+bool IsWebURL(const std::string& url) {
+  return url.rfind("https://", 0) == 0 || url.rfind("http://", 0) == 0;
+}
+
+/// The address of the page in `frame`; of the one around it for a frame that is empty (pages
+/// open apps through those). "" if there is none.
+std::string Requester(CefRefPtr<CefFrame> frame) {
+  for (; frame; frame = frame->GetParent()) {
+    const std::string url = frame->GetURL().ToString();
+    if (IsWebURL(url)) {
+      return url;
+    }
+    if (!url.empty() && url.rfind("about:", 0) != 0) {
+      break;
+    }
+  }
+  return std::string();
 }
 }  // namespace
 
@@ -40,9 +77,14 @@ CefRefPtr<CefDownloadHandler> UBTabClient::GetDownloadHandler() {
 }
 
 bool UBTabClient::RequestNewTab(CefRefPtr<CefBrowser> browser,
+                                CefRefPtr<CefFrame> frame,
                                 const CefString& target_url,
                                 WindowOpenDisposition target_disposition,
                                 bool user_gesture) {
+  if (user_gesture && IsExternalURL(target_url) && IsOwnBrowser(browser)) {
+    RequestExternalURL(target_url, true, Requester(frame));
+    return true;
+  }
   if (!user_gesture || target_url.empty() || !UBIsAllowedPopupURL(target_url) ||
       !IsOwnBrowser(browser)) {
     return false;
@@ -54,6 +96,37 @@ bool UBTabClient::RequestNewTab(CefRefPtr<CefBrowser> browser,
   dispatch_async(dispatch_get_main_queue(), ^{
     [tab popupRequestedWithURL:url background:background];
   });
+  return true;
+}
+
+void UBTabClient::RequestExternalURL(const CefString& url, bool user_gesture, const std::string& requester) {
+  NSString* site = ToNSString(requester);
+  NSString* address = ToNSString(url);
+  UBTab* tab = tab_;
+  // Not from inside CEF's callback: the app shows a question.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [tab externalURLRequested:address userGesture:user_gesture requester:site];
+  });
+}
+
+bool UBTabClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
+                                 CefRefPtr<CefFrame> frame,
+                                 CefRefPtr<CefRequest> request,
+                                 bool user_gesture,
+                                 bool is_redirect) {
+  // Another app's address, in the page or a frame of it (Zoom uses one): Chromium would
+  // show ERR_UNKNOWN_URL_SCHEME. The page stays instead, and the user is asked.
+  if (!IsOwnBrowser(browser) || !IsExternalURL(request->GetURL())) {
+    return false;
+  }
+  // After a redirect the frame still shows the page before it, which may have nothing to do
+  // with this. And a frame may send the whole page away: the referrer tells.
+  std::string requester = is_redirect ? std::string() : Requester(frame);
+  const std::string referrer = request->GetReferrerURL().ToString();
+  if (!requester.empty() && IsWebURL(referrer)) {
+    requester = referrer;
+  }
+  RequestExternalURL(request->GetURL(), user_gesture, requester);
   return true;
 }
 
@@ -193,7 +266,7 @@ bool UBTabClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
   // Never let CEF create a native popup: by default it would share this client, and a
   // second browser here would break the one-browser-per-tab model. A popup the user
   // asked for becomes a request for a new tab; anything else is just blocked.
-  RequestNewTab(browser, target_url, target_disposition, user_gesture);
+  RequestNewTab(browser, frame, target_url, target_disposition, user_gesture);
   return true;  // cancel the native popup
 }
 
@@ -460,7 +533,7 @@ bool UBTabClient::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
     case CEF_WOD_NEW_FOREGROUND_TAB:
     case CEF_WOD_NEW_BACKGROUND_TAB:
     case CEF_WOD_NEW_WINDOW:
-      return RequestNewTab(browser, target_url, target_disposition, user_gesture);
+      return RequestNewTab(browser, frame, target_url, target_disposition, user_gesture);
     default:
       return false;
   }

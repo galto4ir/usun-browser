@@ -40,6 +40,8 @@ public final class SitePermissionStore {
     public struct Site: Equatable, Sendable, Identifiable {
         public let origin: String
         public let allowed: [SitePermission: Bool]
+        /// Link types ("zoommtg") it opens in their app without asking.
+        public var appSchemes: [String] = []
         public var id: String { origin }
     }
 
@@ -76,14 +78,41 @@ public final class SitePermissionStore {
         }
     }
 
+    /// Other apps' links are kept as the kind "open:<scheme>": older versions skip those.
+    private static let appPrefix = "open:"
+
+    public func mayOpenApp(scheme: String, origin: String, profileID: String) throws -> Bool {
+        try database.query("SELECT allowed FROM site_permissions WHERE profile_id = ? AND origin = ? AND kind = ?",
+                           [.text(profileID), .text(origin), .text(Self.appPrefix + scheme)]).first?.integer("allowed") == 1
+    }
+
+    /// false: the site has to ask again.
+    public func setMayOpenApp(_ allowed: Bool, scheme: String, origin: String, profileID: String) throws {
+        let kind = Self.appPrefix + scheme
+        if allowed {
+            try database.query("INSERT OR REPLACE INTO site_permissions (profile_id, origin, kind, allowed) VALUES (?, ?, ?, 1)",
+                               [.text(profileID), .text(origin), .text(kind)])
+        } else {
+            try database.query("DELETE FROM site_permissions WHERE profile_id = ? AND origin = ? AND kind = ?",
+                               [.text(profileID), .text(origin), .text(kind)])
+        }
+    }
+
     /// Every site with an answer, by origin.
     public func sites(profileID: String) throws -> [Site] {
         var sites: [String: [SitePermission: Bool]] = [:]
+        var apps: [String: [String]] = [:]
         for row in try database.query("SELECT origin, kind, allowed FROM site_permissions WHERE profile_id = ?", [.text(profileID)]) {
-            guard let origin = row.text("origin"), let kind = row.text("kind").flatMap(SitePermission.init), let allowed = row.integer("allowed")
+            guard let origin = row.text("origin"), let kind = row.text("kind"), let allowed = row.integer("allowed")
             else { continue }
-            sites[origin, default: [:]][kind] = allowed != 0
+            if let kind = SitePermission(rawValue: kind) {
+                sites[origin, default: [:]][kind] = allowed != 0
+            } else if kind.hasPrefix(Self.appPrefix), allowed != 0 {
+                apps[origin, default: []].append(String(kind.dropFirst(Self.appPrefix.count)))
+            }
         }
-        return sites.map { Site(origin: $0.key, allowed: $0.value) }.sorted { $0.origin < $1.origin }
+        return Set(sites.keys).union(apps.keys).map {
+            Site(origin: $0, allowed: sites[$0] ?? [:], appSchemes: (apps[$0] ?? []).sorted())
+        }.sorted { $0.origin < $1.origin }
     }
 }

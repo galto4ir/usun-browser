@@ -963,8 +963,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .command:
             url = nil
         }
-        guard let url, url.scheme?.lowercased() != "mailto" else {
-            if let url { NSWorkspace.shared.open(url) }
+        guard let url, !ExternalLinks.shared.openChosen(url, window: window) else {
             state.cancelPendingPane()
             return
         }
@@ -988,14 +987,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         focusPageSoon()
     }
 
-    /// Loads `address` in the edited tab (⌘L) or a new tab (⌘T). mailto: goes to the Mail
-    /// app instead of a tab.
+    /// Loads `address` in the edited tab (⌘L) or a new tab (⌘T). Another
+    /// app's link (mailto:, zoommtg:) opens there instead.
     private func open(_ address: String, mode: CommandBarMode, editedTabID: String?) {
         guard let url = URL(string: address) else { return }
-        if url.scheme?.lowercased() == "mailto" {
-            NSWorkspace.shared.open(url)
-            return
-        }
+        if ExternalLinks.shared.openChosen(url, window: window) { return }
         if mode == .editCurrent, let id = editedTabID, let tab = state.model(id)?.tab, !tab.isClosed {
             tab.loadURL(url.absoluteString)
         } else {

@@ -282,6 +282,18 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         onWantsViewSource?(self)
     }
 
+    func tab(_ tab: UBTab, wantsExternalURL url: String, userGesture: Bool, requester: String) {
+        ExternalLinks.shared.handle(url, userGesture: userGesture, requester: requester,
+                                    profileID: record.profileID, window: tab.view.window)
+    }
+
+    /// An address the user typed or picked: loads here, or opens in the app it belongs to.
+    func open(_ address: String) {
+        guard let tab else { return }
+        if let url = URL(string: address), ExternalLinks.shared.openChosen(url, window: tab.view.window) { return }
+        tab.loadURL(address)
+    }
+
     func tab(_ tab: UBTab, menuItemsFor target: UBPageMenuTarget) -> [UBPageMenuItem] {
         let media: PageMenuTarget.Media = switch target.media {
         case .image: .image

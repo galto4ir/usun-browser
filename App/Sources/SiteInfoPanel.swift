@@ -83,6 +83,7 @@ struct SiteInfoPanel: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
         ForEach(decided) { permissionRow($0) }
+        appRows
         InfoRow(symbol: "circle.grid.2x2", title: "Cookies and site data",
                 detail: cookies.map { $0.count == 1 ? "1 cookie" : "\($0.count) cookies" }, leads: true) { page = .cookies }
         InfoRow(symbol: "gearshape", title: "Site settings", detail: nil, leads: true) { page = .settings }
@@ -113,6 +114,19 @@ struct SiteInfoPanel: View {
             PermissionPicker(kind: kind, origin: origin, profileID: model.record.profileID)
         }
         .padding(.horizontal, 14).padding(.vertical, 5)
+    }
+
+    /// Other apps' links the site opens without asking.
+    private var appRows: some View {
+        ForEach(permissions.appSchemes(origin: origin, profileID: model.record.profileID), id: \.self) { scheme in
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.up.forward.app").font(.system(size: 12)).frame(width: 18).foregroundStyle(Theme.muted)
+                Text("Open “\(scheme)” links").lineLimit(1)
+                Spacer(minLength: 8)
+                AppLinkPicker(scheme: scheme, origin: origin, profileID: model.record.profileID)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 5)
+        }
     }
 
     // MARK: Cookies
@@ -168,6 +182,7 @@ struct SiteInfoPanel: View {
 
     @ViewBuilder private var settingsPage: some View {
         ForEach(SitePermission.allCases) { permissionRow($0) }
+        appRows
         InfoRow(symbol: "list.bullet", title: "All sites", detail: "In Settings › Privacy", leads: true) {
             close()
             permissions.openSettings()
@@ -202,6 +217,24 @@ struct PermissionPicker: View {
         }
         .labelsHidden().controlSize(.small).fixedSize()
         .accessibilityLabel(kind.title)
+    }
+}
+
+/// Allow, or back to Ask, for one type of another app's links on one site.
+struct AppLinkPicker: View {
+    let scheme: String
+    let origin: String
+    let profileID: String
+
+    var body: some View {
+        Picker("", selection: Binding(get: { true }, set: {
+            PermissionController.shared.setMayOpenApp($0, scheme: scheme, origin: origin, profileID: profileID)
+        })) {
+            Text("Ask").tag(false)
+            Text("Allow").tag(true)
+        }
+        .labelsHidden().controlSize(.small).fixedSize()
+        .accessibilityLabel("Open \(scheme) links")
     }
 }
 
@@ -268,7 +301,7 @@ struct SitePermissionList: View {
     var body: some View {
         let sites = (try? permissions.store?.sites(profileID: profileID)) ?? []
         SettingsGroup(title: "Site permissions") {
-            SettingsRow(title: "Profile", detail: "Notifications, camera, microphone, location and clipboard. Sites with allowed notifications stay awake while their tab is open.",
+            SettingsRow(title: "Profile", detail: "Notifications, camera, microphone, location, clipboard and links to other apps. Sites with allowed notifications stay awake while their tab is open.",
                         divider: true) {
                 Picker("", selection: $profileID) {
                     ForEach(manager.profiles) { Text($0.name).tag($0.id) }
@@ -282,6 +315,11 @@ struct SitePermissionList: View {
                 ForEach(SitePermission.allCases.filter { site.allowed[$0] != nil }) { kind in
                     SettingsRow(title: LoginOrigin.displayName(site.origin), detail: kind.title) {
                         PermissionPicker(kind: kind, origin: site.origin, profileID: profileID)
+                    }
+                }
+                ForEach(site.appSchemes, id: \.self) { scheme in
+                    SettingsRow(title: LoginOrigin.displayName(site.origin), detail: "Open “\(scheme)” links") {
+                        AppLinkPicker(scheme: scheme, origin: site.origin, profileID: profileID)
                     }
                 }
             }

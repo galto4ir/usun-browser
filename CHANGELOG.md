@@ -4,6 +4,23 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**Fixed**
+- Links that belong to another app (the App Store, Zoom, Teams, Spotify…) showed "This site
+  can't be reached". Usun now asks, for example "Open App Store?", and the page stays.
+
+**New**
+- "Always allow" in that question, per site and link type. Take it back in the site panel (the
+  lock) or in Settings › Privacy.
+- App links also work typed in the search field and from bookmarks, without an empty tab.
+- Email links open your mail app at once.
+
+**Better**
+- As in Chrome, a site can ask to open an app only once until you click or type again, and
+  risky link types (files, scripts, network drives) are never opened from a page.
+
+**Development**
+- `make smoke`: an `external-link` scenario.
+
 ## [0.4.0] - 2026-12-23
 
 Your links in every window, and a search that finishes your words.

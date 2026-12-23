@@ -110,6 +110,11 @@ class UBTabClient : public CefClient,
                    const CefString& failedUrl) override;
 
   // CefRequestHandler
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
+                      CefRefPtr<CefFrame> frame,
+                      CefRefPtr<CefRequest> request,
+                      bool user_gesture,
+                      bool is_redirect) override;
   bool OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
                         CefRefPtr<CefFrame> frame,
                         const CefString& target_url,
@@ -138,9 +143,12 @@ class UBTabClient : public CefClient,
   /// Asks the tab (on the next run-loop turn) to open `target_url` in a new tab, if the
   /// user asked for it and the URL may be opened. Returns true if it asked.
   bool RequestNewTab(CefRefPtr<CefBrowser> browser,
+                     CefRefPtr<CefFrame> frame,
                      const CefString& target_url,
                      WindowOpenDisposition target_disposition,
                      bool user_gesture);
+  /// Asks the tab to hand `url` to the app it belongs to, for the site `requester`.
+  void RequestExternalURL(const CefString& url, bool user_gesture, const std::string& requester);
 
   __weak UBTab* tab_;
   int browser_id_ = 0;  // CEF browser ids start at 1; 0 = not created yet
