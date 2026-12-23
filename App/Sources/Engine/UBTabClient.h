@@ -13,7 +13,7 @@ bool UBIsAllowedPopupURL(const CefString& url);
 /// It serves exactly one browser: the first one created with it. Callbacks for any
 /// other browser are ignored (popups are always cancelled, so there should never be one).
 /// Requests to open a page elsewhere (target=_blank, window.open, ⌘-click, middle-click)
-/// become new-tab requests to the UBTab. The page's context menu gets an "Inspect" item.
+/// become new-tab requests to the UBTab. The page's context menu gets the app's items and "Inspect".
 class UBTabClient : public CefClient,
                     public CefContextMenuHandler,
                     public CefLifeSpanHandler,
@@ -56,6 +56,11 @@ class UBTabClient : public CefClient,
                            CefRefPtr<CefFrame> frame,
                            CefRefPtr<CefContextMenuParams> params,
                            CefRefPtr<CefMenuModel> model) override;
+  bool RunContextMenu(CefRefPtr<CefBrowser> browser,
+                      CefRefPtr<CefFrame> frame,
+                      CefRefPtr<CefContextMenuParams> params,
+                      CefRefPtr<CefMenuModel> model,
+                      CefRefPtr<CefRunContextMenuCallback> callback) override;
   bool OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
                             CefRefPtr<CefFrame> frame,
                             CefRefPtr<CefContextMenuParams> params,

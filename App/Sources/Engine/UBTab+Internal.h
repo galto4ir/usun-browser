@@ -20,6 +20,14 @@ constexpr int kTabMessageIDBase = (1 << 30) + (1 << 29);
 @property(nonatomic, readonly) uint64_t promptID;
 @end
 
+@interface UBPageMenuTarget ()
+- (instancetype)initWithPageURL:(NSString*)pageURL
+                        linkURL:(NSString*)linkURL
+                       mediaURL:(NSString*)mediaURL
+                          media:(UBMediaKind)media
+                      selection:(NSString*)selection;
+@end
+
 @interface UBTab ()
 @property(nonatomic, readwrite, copy) NSString* title;
 @property(nonatomic, readwrite) BOOL isLoading;
@@ -89,6 +97,11 @@ constexpr int kTabMessageIDBase = (1 << 30) + (1 << 29);
                   silent:(BOOL)silent;
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
 - (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url;
+/// The page's context menu opens: the app's items for it, kept for `chooseMenuItem:`.
+- (NSArray<UBPageMenuItem*>*)menuItemsForTarget:(UBPageMenuTarget*)target;
+- (void)chooseMenuItem:(NSUInteger)index;
+/// Set while a test reads the menu: it gets the titles, and the menu isn't shown.
+@property(nonatomic, copy, nullable) void (^menuReader)(NSArray<NSString*>* titles);
 /// The page's context menu asked for View Source.
 - (void)viewSourceRequested;
 /// From UBDevToolsClient: its browser exists now / has closed.

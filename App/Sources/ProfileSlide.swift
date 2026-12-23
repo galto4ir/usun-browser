@@ -111,14 +111,20 @@ final class ProfileSlide: ObservableObject {
             profile: profile, favorites: [], pinnedTree: [], today: [], selectedID: nil, favicons: [:]
         )
         let store = session.profiles.store
-        if session.isSaved, let tabs = try? store.openTabs(profileID: id) {
-            let list = TabList(tabs, folders: (try? store.folders(profileID: id)) ?? [],
-                           splits: (try? store.splits(profileID: id)) ?? [])
+        let saved: TabList? = if session.isSaved {
+            (try? store.openTabs(profileID: id)).map {
+                TabList($0, folders: (try? store.folders(profileID: id)) ?? [], splits: (try? store.splits(profileID: id)) ?? [])
+            }
+        } else {
+            // An extra window shows a profile's links, and none of its Today tabs.
+            (try? session.profiles.sidebars.shared(profileID: id)).map { TabList().adopting($0) }
+        }
+        if let list = saved {
             snapshot.favorites = list.favorites
             snapshot.pinnedTree = list.pinnedTree
             snapshot.today = list.today
             snapshot.splitRows = SidebarPeek.Snapshot.splitRows(list)
-            snapshot.selectedID = ((try? store.setting(SettingKey.selectedTab(profileID: id))) ?? nil)
+            snapshot.selectedID = !session.isSaved ? nil : ((try? store.setting(SettingKey.selectedTab(profileID: id))) ?? nil)
                 ?? list.all.first?.id
             let favicons = session.profiles.favicons
             for tab in list.all {

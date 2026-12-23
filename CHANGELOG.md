@@ -4,6 +4,28 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**New**
+- New windows (⌘N) show your favorites, pinned links and folders. They are the same in every
+  window: add, rename, move or remove one and all windows follow, and it is saved, also while
+  the main window is closed. Each window keeps its own Today tabs and its own page in a link.
+- The search field fills in the best match as you type, like Spotlight: "git" becomes
+  "github.com — Open". Return opens it, Delete takes the filled-in part away, → or Tab keeps
+  it. On the start page and in the command bar (⌘T, ⌘L).
+- The start page's search also finds your open tabs, pinned links and bookmarks.
+- Right-click in a page, as in Chrome: open a link in a new tab, a new window or split view,
+  download it or copy its address; open, save or copy an image; search the web for the
+  selected text; Reload and Print.
+
+**Better**
+- A link removed in one window never closes its page in another: it moves to Today there.
+
+**Known limits**
+- Today tabs of extra windows are still not restored after quitting.
+
+**Development**
+- `make smoke`: `new-window`, `search-field` and `page-menu` scenarios. Runs no longer change
+  the window size the installed app remembers.
+
 ## [0.3.3] - 2026-12-22
 
 Downloads you can cancel.

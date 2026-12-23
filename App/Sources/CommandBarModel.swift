@@ -42,7 +42,7 @@ struct CommandBarRowLabel {
 /// row. Each change of the query gathers this window's open tabs, the other profiles'
 /// open tabs and the shown profile's archived tabs, bookmarks and history, and ranks them
 /// (`CommandBarRanker`). The window controller carries out the chosen result.
-final class CommandBarModel: ObservableObject {
+final class CommandBarModel: SearchFieldModel {
     let mode: CommandBarMode
     /// The tab ⌘L edits (nil for ⌘T).
     let editedTabID: String?
@@ -54,6 +54,16 @@ final class CommandBarModel: ObservableObject {
     }
     @Published private(set) var items: [CommandBarItem] = []
     @Published var selectedIndex = 0
+    /// What the field shows after the query: nothing until something was typed or picked
+    /// (⌘L opens with the whole address selected).
+    var completion: SearchCompletion {
+        guard hasTyped, items.indices.contains(selectedIndex) else { return SearchCompletion() }
+        return Self.completion(of: query, for: items[selectedIndex], fillsIn: fillsIn, in: session)
+    }
+    private var hasTyped = false
+    /// Whether the selected row's text is filled in: after a typed character or ↑/↓, not
+    /// after a deletion or a paste.
+    private var fillsIn = false
 
     /// A result was chosen (Return or a click).
     var onChoose: ((CommandBarItem) -> Void)?
@@ -79,8 +89,17 @@ final class CommandBarModel: ObservableObject {
         refresh()
     }
 
+    func type(_ text: String, completes: Bool) {
+        hasTyped = true
+        fillsIn = completes
+        guard text != query else { return objectWillChange.send() }
+        query = text
+    }
+
     func moveSelection(by offset: Int) {
         guard !items.isEmpty else { return }
+        hasTyped = true
+        fillsIn = true
         selectedIndex = min(max(selectedIndex + offset, 0), items.count - 1)
     }
 
@@ -98,9 +117,31 @@ final class CommandBarModel: ObservableObject {
     }
 
     func label(for item: CommandBarItem) -> CommandBarRowLabel {
+        Self.label(for: item, in: session, goBadge: mode == .newTab ? "New Tab" : "")
+    }
+
+    /// The end of the field's text for a selected row: the rest of its name if the query
+    /// starts it, and what Return does; else its name.
+    static func completion(of query: String, for item: CommandBarItem, fillsIn: Bool,
+                           in session: WindowSession) -> SearchCompletion {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return SearchCompletion() }
+        let action: String
+        switch item {
+        case .search: return SearchCompletion(hint: "— Search \(SearchSettings.shared.engine.displayName)")
+        case .openTab: action = "Switch to Tab"
+        case .command: action = "Run"
+        default: action = "Open"
+        }
+        if let rest = item.completion(of: query), fillsIn || rest.isEmpty {
+            return SearchCompletion(suffix: rest, hint: "— \(action)")
+        }
+        return SearchCompletion(hint: "— \(label(for: item, in: session).title)")
+    }
+
+    static func label(for item: CommandBarItem, in session: WindowSession, goBadge: String = "") -> CommandBarRowLabel {
         switch item {
         case .command(let command):
-            return CommandBarRowLabel(icon: .symbol(Self.symbol(forCommand: command.id)), title: command.title,
+            return CommandBarRowLabel(icon: .symbol(symbol(forCommand: command.id)), title: command.title,
                                       subtitle: "", badge: command.shortcut)
         case .openTab(let tab):
             let address = CommandBarRanker.displayURL(tab.url)
@@ -110,7 +151,7 @@ final class CommandBarModel: ObservableObject {
                                           title: tab.displayTitle, subtitle: address, badge: "Switch to Tab")
             }
             let profile = session.profiles.profile(tab.profileID)
-            return CommandBarRowLabel(icon: profile.map(Self.icon(of:)) ?? .emoji("•"), title: tab.displayTitle,
+            return CommandBarRowLabel(icon: profile.map(icon(of:)) ?? .emoji("•"), title: tab.displayTitle,
                                       subtitle: address, badge: profile?.name ?? "Other Profile")
         case .archivedTab(let tab):
             return CommandBarRowLabel(icon: .symbol("archivebox"), title: tab.displayTitle,
@@ -126,7 +167,7 @@ final class CommandBarModel: ObservableObject {
         case .go(let url):
             return CommandBarRowLabel(icon: .symbol("arrow.up.right"),
                                       title: "Go to \(CommandBarRanker.displayURL(url.absoluteString))",
-                                      subtitle: "", badge: mode == .newTab ? "New Tab" : "")
+                                      subtitle: "", badge: goBadge)
         case .search(let query, _):
             return CommandBarRowLabel(icon: .symbol("magnifyingglass"),
                                       title: "Search \(SearchSettings.shared.engine.displayName) for “\(query)”",
@@ -137,37 +178,45 @@ final class CommandBarModel: ObservableObject {
     // MARK: Private
 
     private func refresh() {
+        items = Self.results(for: query, in: session, excludedTabIDs: excludedTabIDs.union(editedTabID.map { [$0] } ?? []),
+                             commands: commands, completes: fillsIn)
+        selectedIndex = 0
+    }
+
+    /// Everything the profile the window shows has for `query`, ranked.
+    static func results(for query: String, in session: WindowSession, excludedTabIDs: Set<String>,
+                        commands: [CommandBarCommand], completes: Bool, searchFirst: Bool = false) -> [CommandBarItem] {
         let state = session.current
         let profileID = state.profileRecord.id
         let store = session.profiles.store
         var sources = CommandBarSources()
         sources.currentProfileTabs = state.list.all
-        sources.excludedTabIDs = excludedTabIDs.union(editedTabID.map { [$0] } ?? [])
+        sources.excludedTabIDs = excludedTabIDs
         sources.commands = commands
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            sources.otherProfileTabs = otherProfileTabs()
+            sources.otherProfileTabs = otherProfileTabs(session)
             do {
                 sources.archivedTabs = try store.searchArchivedTabs(
-                    profileID: profileID, query: trimmed, limit: Self.archivedCandidates
+                    profileID: profileID, query: trimmed, limit: archivedCandidates
                 )
                 sources.bookmarks = try store.bookmarks.search(
-                    profileID: profileID, query: trimmed, limit: Self.bookmarkCandidates
+                    profileID: profileID, query: trimmed, limit: bookmarkCandidates
                 )
                 sources.history = try store.history.search(
-                    profileID: profileID, query: trimmed, limit: Self.historyCandidates
+                    profileID: profileID, query: trimmed, limit: historyCandidates
                 )
             } catch {
                 NSLog("Usun: the command bar could not search: %@", "\(error)")
             }
         }
-        items = CommandBarRanker(resolver: SearchSettings.shared.resolver).results(for: query, in: sources, now: Date())
-        selectedIndex = 0
+        return CommandBarRanker(resolver: SearchSettings.shared.resolver)
+            .results(for: query, in: sources, now: Date(), completes: completes, searchFirst: searchFirst)
     }
 
     /// Every other profile's open tabs: live, if this window has shown that profile;
     /// otherwise as saved.
-    private func otherProfileTabs() -> [TabRecord] {
+    private static func otherProfileTabs(_ session: WindowSession) -> [TabRecord] {
         let currentID = session.current.profileRecord.id
         return session.profiles.profiles.filter { $0.id != currentID }.flatMap { profile -> [TabRecord] in
             if let state = session.states[profile.id] { return state.list.all }

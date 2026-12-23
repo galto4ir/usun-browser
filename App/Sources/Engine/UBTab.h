@@ -91,6 +91,34 @@ typedef NS_ENUM(NSInteger, UBPermissionAnswer) {
 @property(nonatomic, readonly) BOOL silent;
 @end
 
+typedef NS_ENUM(NSInteger, UBMediaKind) {
+  UBMediaKindNone,
+  UBMediaKindImage,
+  UBMediaKindVideo,
+  UBMediaKindAudio,
+};
+
+/// What was right-clicked in the page ("" for what isn't there).
+@interface UBPageMenuTarget : NSObject
+@property(nonatomic, readonly, copy) NSString* pageURL;
+@property(nonatomic, readonly, copy) NSString* linkURL;
+@property(nonatomic, readonly, copy) NSString* mediaURL;
+@property(nonatomic, readonly) UBMediaKind media;
+@property(nonatomic, readonly, copy) NSString* selection;
+@end
+
+/// An item the app adds to the page's right-click menu; one without an action is a separator.
+@interface UBPageMenuItem : NSObject
+@property(nonatomic, readonly, copy) NSString* title;
+@property(nonatomic, readonly, copy, nullable) void (^action)(void);
+/// Goes right after Copy instead of on top.
+@property(nonatomic, readonly) BOOL followsCopy;
+- (instancetype)initWithTitle:(NSString*)title
+                  followsCopy:(BOOL)followsCopy
+                       action:(nullable void (^)(void))action NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 typedef NS_ENUM(NSInteger, UBConnection) {
   /// Not a web page, or nothing loaded.
   UBConnectionNone,
@@ -144,6 +172,9 @@ typedef NS_ENUM(NSInteger, UBConnection) {
 /// That request needs no answer any more (its page went away).
 - (void)tab:(UBTab*)tab permissionRequestEnded:(UBPermissionRequest*)request;
 - (void)tab:(UBTab*)tab notification:(UBPageNotification*)notification;
+/// The page was right-clicked: the app's own items for its menu. The chosen one's action
+/// runs on the main thread, outside Chromium's call.
+- (NSArray<UBPageMenuItem*>*)tab:(UBTab*)tab menuItemsForTarget:(UBPageMenuTarget*)target;
 @end
 
 /// One Chromium browser. Put `view` in a window; it fills whatever frame you give it.
@@ -230,6 +261,13 @@ typedef NS_ENUM(NSInteger, UBConnection) {
 /// Clicks the page at `point` (its own coordinates, top-left origin) as the mouse would.
 /// For tests: the window may be in the background.
 - (void)clickPageAtPoint:(NSPoint)point;
+
+/// Right-clicks the page at `point` and gives its menu's titles ("-" for a separator)
+/// without showing it. For tests.
+- (void)readMenuAtPoint:(NSPoint)point completion:(void (^)(NSArray<NSString*>* titles))completion;
+
+/// Puts the picture at `url` (as the page has it) on the clipboard.
+- (void)copyImageAtURL:(NSString*)url;
 
 /// Fills a saved login into the login form of frame `frameID` (UBLoginEvent). Nothing is
 /// filled unless the frame shows `origin` ("https://example.com") right then: checked here

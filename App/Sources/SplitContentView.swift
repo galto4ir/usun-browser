@@ -23,6 +23,7 @@ final class PaneView: NSView {
     init(tabID: String, startPage provider: StartPageProvider?, history historyProvider: HistoryPageProvider?) {
         self.tabID = tabID
         startModel.provider = provider
+        startModel.tabID = tabID
         historyModel.provider = historyProvider
         start = OverlayHostingView(rootView: StartPageView(model: startModel))
         history = OverlayHostingView(rootView: HistoryPageView(model: historyModel))

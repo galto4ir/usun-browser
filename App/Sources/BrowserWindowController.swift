@@ -162,7 +162,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             self.dropOverlay.isHidden = dragging == nil || dragging !== self.state || self.state.selectedID == nil
         }
 
-        if session.isSaved {
+        if session.isSaved, SmokeRunner.isConfigured {
+            window.center()  // the saved place is the installed app's: tests leave it alone
+        } else if session.isSaved {
             // The main window remembers its size and place.
             window.setFrameAutosaveName(Self.autosaveName)
             if !window.setFrameUsingName(Self.autosaveName) { window.center() }
@@ -1504,7 +1506,26 @@ extension BrowserWindowController: HistoryPageProvider {
 
 extension BrowserWindowController: StartPageProvider {
     func startPageSites() -> [StartPageSite] { state.startPageSites() }
-    func startPageSuggestions(for query: String) -> [HistoryEntry] {
-        (try? state.history?.search(profileID: state.profileRecord.id, query: query, limit: 6)) ?? []
+    /// No commands here, and the search comes first unless something starts with the text:
+    /// a blank tab is mostly for searching.
+    func startPageResults(for query: String, completes: Bool) -> [CommandBarItem] {
+        CommandBarModel.results(for: query, in: session, excludedTabIDs: state.selectedID.map { [$0] } ?? [],
+                                commands: [], completes: completes, searchFirst: true)
+    }
+
+    func startPageLabel(for item: CommandBarItem) -> CommandBarRowLabel {
+        CommandBarModel.label(for: item, in: session)
+    }
+
+    func startPageCompletion(of query: String, for item: CommandBarItem, fillsIn: Bool) -> SearchCompletion {
+        CommandBarModel.completion(of: query, for: item, fillsIn: fillsIn, in: session)
+    }
+
+    func startPageChose(_ item: CommandBarItem, tabID: String?) {
+        let blankState = state
+        choose(item, mode: tabID == nil ? .newTab : .editCurrent, editedTabID: tabID)
+        // Went to another tab: the blank one it was picked from has done its job.
+        guard case .openTab = item, let tabID, blankState.selectedID != tabID || state !== blankState else { return }
+        blankState.closeBlankTab(tabID)
     }
 }

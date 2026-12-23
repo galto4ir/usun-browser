@@ -39,6 +39,11 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     var onClosed: ((TabViewModel) -> Void)?
     /// The page asked for a new tab (URL, open in background).
     var onWantsNewTab: ((TabViewModel, URL, Bool) -> Void)?
+    /// Right-click › Open Link in New Window.
+    var onWantsNewWindow: ((TabViewModel, URL) -> Void)?
+    /// Right-click › Open Link in Split View, and whether there is room for it.
+    var onWantsSplit: ((TabViewModel, URL) -> Void)?
+    var canSplit: (() -> Bool)?
     /// The page's context menu asked for View Source.
     var onWantsViewSource: ((TabViewModel) -> Void)?
     /// The main frame committed a different page (a visit, for the history). Only
@@ -133,6 +138,16 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         guard next != record else { return }
         record = next
         onChange?()
+    }
+
+    /// Another window renamed the link, or gave it its address or title: shown here too,
+    /// without telling `onChange` (the window has it already).
+    func adopt(_ other: TabRecord) {
+        guard record.url != other.url || record.title != other.title || record.customTitle != other.customTitle
+        else { return }
+        record = other
+        if favicon == nil { cachedHost = nil }  // the other window may have saved one since
+        readCachedFavicon()
     }
 
     // MARK: Site icons
@@ -265,6 +280,40 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
 
     func tabWants(toViewSource tab: UBTab) {
         onWantsViewSource?(self)
+    }
+
+    func tab(_ tab: UBTab, menuItemsFor target: UBPageMenuTarget) -> [UBPageMenuItem] {
+        let media: PageMenuTarget.Media = switch target.media {
+        case .image: .image
+        case .video: .video
+        case .audio: .audio
+        default: .none
+        }
+        let menu = PageMenu(
+            for: PageMenuTarget(pageURL: target.pageURL, linkURL: target.linkURL, mediaURL: target.mediaURL,
+                                media: media, selection: target.selection),
+            resolver: SearchSettings.shared.resolver, canSplit: canSplit?() ?? false
+        )
+        let item = { [weak self] (item: PageMenuItem, followsCopy: Bool) in
+            UBPageMenuItem(title: item.title, followsCopy: followsCopy) { self?.perform(item.action) }
+        }
+        let separator = [UBPageMenuItem(title: "", followsCopy: false, action: nil)]
+        return Array(menu.groups.map { $0.map { item($0, false) } }.joined(separator: separator))
+            + (menu.search.map { [item($0, true)] } ?? [])
+    }
+
+    private func perform(_ action: PageMenuAction) {
+        switch action {
+        case .openInNewTab(let url): onWantsNewTab?(self, url, true)
+        case .openInNewWindow(let url): onWantsNewWindow?(self, url)
+        case .openInSplit(let url): onWantsSplit?(self, url)
+        case .show(let url): onWantsNewTab?(self, url, false)
+        case .download(let address): tab?.startDownload(ofURL: address)
+        case .copyImage(let address): tab?.copyImage(atURL: address)
+        case .copyText(let text):
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
     }
 
     func tabRendererDidCrash(_ tab: UBTab) {
