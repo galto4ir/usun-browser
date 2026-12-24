@@ -4,6 +4,8 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.5.0] - 2026-12-24
+
 Incognito windows.
 
 **New**
@@ -16,6 +18,14 @@ Incognito windows.
 
 **Changed**
 - New Profile is now ⌥⌘N; ⇧⌘N opens an incognito window.
+
+**Known limits**
+- Extensions can't be allowed in incognito yet.
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only.
+
+## Development notes for 0.5.0
 
 **Development**
 - `make smoke`: an `incognito` scenario, which searches the whole data folder for traces.
