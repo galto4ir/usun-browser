@@ -4,6 +4,22 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+Incognito windows.
+
+**New**
+- New Incognito Window (⇧⌘N, File menu or command bar): a dark window that belongs to no
+  Profile. Its cookies, logins, site data and permissions stay in memory and are gone when the
+  last incognito window closes. History is never recorded.
+- Passwords, extensions, bookmarks and notifications are off there. Downloads and screenshots
+  are kept, without the "Where from" address. A page crash is logged without its site.
+- Links from other apps still open in a normal window.
+
+**Changed**
+- New Profile is now ⌥⌘N; ⇧⌘N opens an incognito window.
+
+**Development**
+- `make smoke`: an `incognito` scenario, which searches the whole data folder for traces.
+
 ## [0.4.2] - 2026-12-23
 
 Actions for your latest downloads.

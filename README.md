@@ -26,6 +26,7 @@ default, with no lists downloaded behind your back.
 
 - **Arc-style sidebar:** address, a favorites grid, Pinned tabs with folders, then Today.
 - **Profiles** with their own logins, cookies, history and theme, switched with a swipe or a click.
+- **Incognito windows** (⇧⌘N): nothing about them is saved, and the last one to close ends the session.
 - **Per-Profile themes:** colour, light or dark, intensity and grain, over a glass window.
 - **Split view:** up to four tabs side by side (⌘D).
 - A command bar (⌘T / ⌘L) over open and archived tabs, bookmarks and history.
@@ -80,7 +81,7 @@ with `security find-identity -v -p codesigning`.
 
 | | Action | Keys |
 |---|---|---|
-| **Profiles** | New profile | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>N</kbd> |
+| **Profiles** | New profile | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>N</kbd> |
 | | Edit current profile | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>,</kbd> · Settings › Profiles |
 | | Switch profile | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> · <kbd>⌥</kbd><kbd>⌘</kbd><kbd>↑</kbd>/<kbd>↓</kbd> · two-finger swipe on the sidebar · click an icon |
 | **Tabs** | New tab (command bar) | <kbd>⌘</kbd><kbd>T</kbd> |
@@ -109,6 +110,7 @@ with `security find-identity -v -p codesigning`.
 | **Import** | Import from another browser | File › Import from Another Browser… |
 | **Windows** | Settings | <kbd>⌘</kbd><kbd>,</kbd> |
 | | New window | <kbd>⌘</kbd><kbd>N</kbd> |
+| | New incognito window | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>N</kbd> |
 | | Close window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>W</kbd> |
 | | Show / hide sidebar | <kbd>⌘</kbd><kbd>S</kbd> |
 
@@ -136,6 +138,15 @@ cookies and data, and choose what the site may do. A site that wants to send not
 use the camera, microphone, location or clipboard asks once; Settings › Privacy lists your
 answers. Notifications arrive only while the site's tab is open and loaded in Usun: push
 messages to a closed tab or a closed Usun are not supported, nor is sharing the screen.
+
+## Incognito windows
+
+An incognito window belongs to no Profile: you are signed out everywhere and see none of your
+favorites or history. All incognito windows share one session. When the last one closes, its
+cookies, logins, site data and permissions are gone; its history is never recorded. Passwords,
+extensions, bookmarks and notifications are off there. Files you download and screenshots you
+save stay, without the address they came from. Websites, your network and your internet provider
+can still see what you do.
 
 ## Chrome extensions
 

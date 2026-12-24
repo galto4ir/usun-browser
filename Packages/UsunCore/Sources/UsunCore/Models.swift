@@ -56,6 +56,15 @@ public struct ProfileRecord: Equatable, Sendable, Identifiable {
         grain: ProfileTheme.firstProfile.grain,
         glass: ProfileTheme.firstProfile.glass
     )
+
+    /// What incognito windows show instead of a Profile. Never saved: it only exists in
+    /// `BrowserStore.incognito()`. Real ids are "personal" or start with "p-" (`newID`).
+    public static let incognito = ProfileRecord(
+        id: "incognito", name: "Incognito", icon: "symbol:eyeglasses", color: "#15151c", position: 0,
+        appearance: .dark, intensity: 1, grain: 0, glass: 0
+    )
+
+    public static func isIncognito(_ profileID: String) -> Bool { profileID == incognito.id }
 }
 
 extension ProfileRecord {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser|update-notice|window-frame|download-cancel|new-window|search-field|page-menu|external-link|download-list
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser|update-notice|window-frame|download-cancel|new-window|incognito|search-field|page-menu|external-link|download-list
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -76,6 +76,9 @@
 #             puts it back; one on the page doesn't
 #   new-window  ⌘N's window shows the same favorites, pinned links and folders; changes go both
 #             ways and are saved also while the main window is closed
+#   incognito  what an incognito window stores is shared by incognito windows, unseen by the
+#             Profile and gone with the last one; no address, cookie or log of it is anywhere in
+#             the data folder afterwards (the Profile's own page is, so the search does work)
 #   search-field  the start page's field fills in the best match as you type (Delete, Tab, Return)
 #   page-menu  the right-click menu on a link, an image, a word and the page
 #   download-list  the buttons in the list above the Library button
@@ -402,6 +405,44 @@ if want window-frame; then
 fi
 if want new-window; then
   run_app new-window smoke.html new-window "Usun Smoke OK" "$WORK/new-window" smoke.html
+fi
+if want incognito; then
+  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 -I -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT/tests/Fixtures" >/dev/null 2>&1 &
+  SERVER_PID=$!
+  for _ in $(seq 1 20); do
+    curl -sf "http://localhost:$port/incognito.html" >/dev/null && break
+    sleep 0.25
+  done
+  mkdir -p "$WORK/incognito-downloads"
+  USUN_DOWNLOADS_DIR="$WORK/incognito-downloads" \
+    run_app incognito "http://localhost:$port/smoke.html?usun-normal-marker" incognito "Usun Smoke OK" "$WORK/incognito" "smoke.html?usun-normal-marker" 60
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=""
+  # Files holding a text as UTF-8 or UTF-16 (Chromium uses both), or in their name.
+  holding() {
+    python3 -I - "$WORK/incognito" "$1" <<'PY'
+import os, sys
+root, text = sys.argv[1:]
+needles = [text.encode(), text.encode("utf-16-le")]
+for folder, _, names in os.walk(root):
+    for name in names:
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            data = open(path, "rb").read()
+            if text in path or any(needle in data for needle in needles):
+                print(path)
+PY
+  }
+  [ -n "$(holding usun-normal-marker)" ] || { echo "The search finds nothing at all (incognito)" >&2; exit 1; }
+  left=$(holding usun-secret-marker)
+  if [ -n "$left" ]; then
+    echo "Incognito browsing was written to disk (incognito):" >&2
+    echo "$left" >&2
+    exit 1
+  fi
+  [ -f "$WORK/incognito/crashes.log" ] || { echo "The crash was not logged (incognito)" >&2; exit 1; }
 fi
 if want search-field; then
   run_app search-field smoke.html search-field "Usun Smoke OK" "$WORK/search-field" tab-two.html

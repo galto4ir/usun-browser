@@ -5,6 +5,8 @@ import UsunCore
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let paths: AppPaths
     private var profileManager: ProfileManager?
+    /// The session all incognito windows share: made with the first, let go after the last.
+    private var incognitoProfiles: ProfileManager?
     private var windowControllers: [BrowserWindowController] = []
     private var smokeRunner: SmokeRunner?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
@@ -30,12 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// Links clicked in other apps, and web page files opened with Usun: new tabs in the
-    /// front window, on the Profile it shows.
+    /// front window (never an incognito one), on the Profile it shows.
     func application(_ application: NSApplication, open urls: [URL]) {
         let links = urls.filter(IncomingLink.isAllowed)
         guard canOpenLinks else { return waitingLinks += links }
         guard !links.isEmpty, !UBEngine.isQuitting else { return }
-        guard let controller = browserController ?? openMainWindow() else { return }
+        guard let controller = profileController() else { return }
         for link in links { controller.state.newTab(url: link) }
         guard !SmokeRunner.isConfigured, let window = controller.window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
@@ -95,7 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         PasswordController.shared.load(from: opened.store)
         PasswordController.shared.openSettings = { [weak self] in self?.showSettings(.passwords) }
         PermissionController.shared.load(from: opened.store)
-        PermissionController.shared.context = { [weak profiles] in profiles?.context(for: $0) }
+        PermissionController.shared.context = { [weak self, weak profiles] in
+            (ProfileRecord.isIncognito($0) ? self?.incognitoProfiles : profiles)?.context(for: $0)
+        }
+        PermissionController.shared.incognitoStore = { [weak self] in self?.incognitoProfiles?.store.permissions }
         PermissionController.shared.openSettings = { [weak self] in self?.showSettings(.privacy) }
         SiteNotifications.shared.findTab = { [weak self] id in
             self?.windowControllers.lazy.flatMap(\.session.allModels).first { $0.id == id }
@@ -111,8 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             TaskManagerWindowController.shared.model.liveTabs = { [weak self] in self?.liveTabs() ?? [] }
             DownloadManager.shared.start()
             UpdateChecker.shared.load(from: opened.store)
-            DownloadManager.shared.openInNewTab = { [weak self] url in
-                if let url = URL(string: url) { self?.keyController?.state.newTab(url: url) }
+            DownloadManager.shared.openInNewTab = { [weak self] url, isIncognito in
+                guard let self, let url = URL(string: url) else { return }
+                if isIncognito { openIncognitoWindow(url: url) } else { openInProfileWindow(url) }
             }
         }
         // Before any tab exists: the engine must know the list and settings first.
@@ -127,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         for profile in profiles.profiles {
             do {
                 let hosts = try opened.store.siteIconHosts(profileID: profile.id)
-                try profiles.favicons.removeIcons(keepingHosts: hosts, profileID: profile.id)
+                try profiles.favicons?.removeIcons(keepingHosts: hosts, profileID: profile.id)
             } catch {
                 NSLog("Usun: could not remove old site icons: %@", "\(error)")
             }
@@ -235,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let controller = BrowserWindowController(session: session)
         controller.onClose = { [weak self, weak controller] in
             self?.windowControllers.removeAll { $0 === controller }
+            self?.endIncognitoIfUnused()
         }
         controller.onNewProfile = { [weak controller] in controller?.beginCreatingProfile() }
         controller.onCreateProfile = { [weak self, weak controller] name, icon, color, theme in
@@ -260,13 +267,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func openNotifyingTab(_ model: TabViewModel?, profileID: String, origin: String) {
         if !SmokeRunner.isConfigured { NSApp.activate(ignoringOtherApps: true) }
         if let model, windowControllers.contains(where: { $0.showNotifyingTab(model) }) { return }
-        if windowControllers.isEmpty { openMainWindow() }
         openTab(origin, profileID: profileID)
     }
 
     /// Opens `address` in a new tab of that profile, in the window used last.
     private func openTab(_ address: String, profileID: String) {
-        guard let controller = keyController, let url = URL(string: address),
+        guard let controller = profileController(), let url = URL(string: address),
               controller.session.switchTo(profileID, requestsCommandBar: false) else { return }
         if !SmokeRunner.isConfigured { controller.window?.makeKeyAndOrderFront(nil) }
         controller.session.current.newTab(url: url)
@@ -274,12 +280,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Usun Browser › Extensions: the Web Store, or chrome://extensions, for the shown profile.
     @objc func usunShowExtensionStore(_ sender: Any?) {
-        guard let state = keyController?.session.current else { return }
+        guard let state = profileController()?.session.current else { return }
         ExtensionController.shared.showStore(profileID: state.profileRecord.id)
     }
 
     @objc func usunManageExtensions(_ sender: Any?) {
-        guard let state = keyController?.session.current else { return }
+        guard let state = profileController()?.session.current else { return }
         ExtensionController.shared.showManager(state.profile, profileID: state.profileRecord.id)
     }
 
@@ -357,11 +363,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             openMainWindow()
             return
         }
-        openWindow(profileID: keyController?.session.current.profileRecord.id ?? profiles.lastUsedProfileID)
+        let shown = keyController.flatMap { $0.session.isIncognito ? nil : $0.session.current.profileRecord.id }
+        openWindow(profileID: shown ?? profiles.lastUsedProfileID)
+    }
+
+    /// ⇧⌘N: another window of the incognito session, which starts with the first one.
+    @objc func usunNewIncognitoWindow(_ sender: Any?) { openIncognitoWindow() }
+
+    func openIncognitoWindow(url: URL? = nil) {
+        guard profileManager != nil, !UBEngine.isQuitting else { return }
+        endIncognitoIfUnused()  // the last window may have closed a moment ago
+        do {
+            let profiles = try incognitoProfiles ?? ProfileManager(incognito: ())
+            guard let session = WindowSession(profiles: profiles, isSaved: false,
+                                              profileID: ProfileRecord.incognito.id) else {
+                return showWarning("Incognito isn’t available", detail: "Chromium could not start an incognito session.")
+            }
+            incognitoProfiles = profiles
+            show(session)
+            session.showFirstProfile(startURL: url)
+        } catch {
+            showWarning("Incognito isn’t available", detail: "\(error)")
+        }
+    }
+
+    /// No incognito window is left: lets go of the session's store and Chromium context, and
+    /// with them its cookies, storage, cache and answers. (Its tabs still closing hold the
+    /// context a moment longer; a new window gets another one.)
+    private func endIncognitoIfUnused() {
+        guard let ending = incognitoProfiles,
+              !windowControllers.contains(where: { $0.session.isIncognito && !$0.session.current.isShuttingDown })
+        else { return }
+        MainActor.assumeIsolated { DownloadManager.shared.forgetIncognito() }
+        incognitoProfiles = nil
+        ending.tearDown()
+    }
+
+    /// Opens `url` in a window with the user's Profiles, in front.
+    func openInProfileWindow(_ url: URL) {
+        guard let controller = profileController() else { return }
+        controller.state.newTab(url: url)
+        if !SmokeRunner.isConfigured { controller.window?.makeKeyAndOrderFront(nil) }
     }
 
     /// An extra window on that profile, with a new tab on `url` (nil: a blank one).
     func openWindow(profileID: String, url: URL? = nil) {
+        if ProfileRecord.isIncognito(profileID) { return openIncognitoWindow(url: url) }
         guard let profiles = profileManager, !UBEngine.isQuitting,
               let session = WindowSession(profiles: profiles, isSaved: false, profileID: profileID) else { return }
         show(session)
@@ -379,7 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let settings = SettingsWindowController.shared
         settings.model.actions = SettingsWindowController.Actions(
             openURL: { [weak self] url in
-                guard let controller = self?.browserController, let target = URL(string: url) else { return }
+                guard let controller = self?.profileController(), let target = URL(string: url) else { return }
                 if InternalPage(url: url) == .history {
                     controller.usunShowHistory(nil)
                 } else {
@@ -388,40 +435,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 controller.window?.makeKeyAndOrderFront(nil)
             },
             importBrowser: { [weak self] in
-                guard let self, let controller = self.browserController, self.canImport else { return }
+                guard let self, self.canImport, let controller = self.profileController() else { return }
                 controller.window?.makeKeyAndOrderFront(nil)
                 self.presentImportFlow(on: controller, mode: .menu)
             },
             showHistory: { [weak self] in
-                guard let controller = self?.browserController else { return }
+                guard let controller = self?.profileController() else { return }
                 controller.window?.makeKeyAndOrderFront(nil)
                 controller.usunShowHistory(nil)
             },
             clearHistory: { [weak self] in
-                guard let controller = self?.browserController else { return }
+                guard let controller = self?.profileController() else { return }
                 controller.window?.makeKeyAndOrderFront(nil)
                 controller.confirmClearHistory()
             },
             newProfile: { [weak self] in
-                guard let controller = self?.browserController else { return }
+                guard let controller = self?.profileController() else { return }
                 controller.window?.makeKeyAndOrderFront(nil)
                 controller.beginCreatingProfile()
             },
             editProfile: { [weak self] id in
-                guard let controller = self?.browserController, let record = self?.profileManager?.profile(id) else { return }
+                guard let controller = self?.profileController(), let record = self?.profileManager?.profile(id) else { return }
                 controller.window?.makeKeyAndOrderFront(nil)
                 controller.beginEditingProfile(record)
             },
             showTaskManager: { MainActor.assumeIsolated { TaskManagerWindowController.shared.show() } },
             showCrashLog: { CrashReporter.shared.revealLog() },
-            reloadPage: { [weak self] in self?.browserController?.state.selected?.tab?.reload() },
+            reloadPage: { [weak self] in self?.frontController?.state.selected?.tab?.reload() },
             profiles: { [weak self] in self?.profileManager }
         )
         settings.show(section)
     }
 
-    /// The browser window Settings acts on: the frontmost one.
-    private var browserController: BrowserWindowController? {
+    /// The frontmost window with the user's Profiles, for whatever belongs to one (Settings,
+    /// links from other apps, notifications). With only incognito windows, or none, open:
+    /// the main window, opened again.
+    private func profileController() -> BrowserWindowController? {
+        NSApp.orderedWindows.lazy.compactMap { $0.windowController as? BrowserWindowController }
+            .first { !$0.session.isIncognito && !$0.session.current.isShuttingDown }
+            ?? windowControllers.first { !$0.session.isIncognito && !$0.session.current.isShuttingDown }
+            ?? openMainWindow()
+    }
+
+    /// The frontmost window, incognito or not.
+    private var frontController: BrowserWindowController? {
         NSApp.orderedWindows.lazy.compactMap { $0.windowController as? BrowserWindowController }.first
             ?? windowControllers.first
     }
@@ -456,7 +513,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Profiles
 
     @objc func usunNewProfile(_ sender: Any?) {
-        keyController?.beginCreatingProfile()
+        guard let controller = keyController, !controller.session.isIncognito else { return }
+        controller.beginCreatingProfile()
     }
 
     @objc func usunEditProfile(_ sender: Any?) {
@@ -466,7 +524,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func usunDeleteProfile(_ sender: Any?) {
-        guard let controller = keyController else { return }
+        guard let controller = keyController, !controller.session.isIncognito else { return }
         confirmDeleteProfile(controller.session.current.profileRecord.id, in: controller)
     }
 
@@ -474,7 +532,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// File › Import from Another Browser…
     @objc func usunImport(_ sender: Any?) {
-        if let controller = keyController { presentImportFlow(on: controller, mode: .menu) }
+        guard let controller = keyController, !controller.session.isIncognito else { return }
+        presentImportFlow(on: controller, mode: .menu)
     }
 
     /// The welcome or import card, while one is open (only one in the app at a time).
@@ -531,14 +590,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return controller.window?.attachedSheet == nil && !controller.isShowingCard
     }
 
+    /// Profiles, extensions and importing don't exist in an incognito window.
+    private var incognitoIsKey: Bool { keyController?.session.isIncognito ?? false }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(usunImport(_:)):
-            return keyController?.window?.attachedSheet == nil && canImport
+            return !incognitoIsKey && keyController?.window?.attachedSheet == nil && canImport
+        case #selector(usunShowExtensionStore(_:)), #selector(usunManageExtensions(_:)):
+            return !incognitoIsKey
         case #selector(usunNewProfile(_:)), #selector(usunEditProfile(_:)):
-            return keyWindowIsFree
+            return keyWindowIsFree && !incognitoIsKey
         case #selector(usunDeleteProfile(_:)):
-            return keyWindowIsFree && (profileManager?.profiles.count ?? 0) > 1
+            return keyWindowIsFree && !incognitoIsKey && (profileManager?.profiles.count ?? 0) > 1
         case #selector(usunDockDevTools(_:)):
             BrowserWindowController.validateDockItem(item, tab: tabOfKeyDevToolsWindow)
             return true
@@ -664,6 +728,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             controller.close()
         }
         windowControllers.removeAll()
+        incognitoProfiles?.tearDown()
+        incognitoProfiles = nil
         profileManager?.tearDown()
         profileManager = nil
     }

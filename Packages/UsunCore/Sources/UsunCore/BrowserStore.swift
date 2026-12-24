@@ -50,6 +50,14 @@ public final class BrowserStore {
         try migrate()
     }
 
+    /// A store for one incognito session: in memory, gone when it is let go, with the
+    /// incognito stand-in as its only profile.
+    public static func incognito() throws -> BrowserStore {
+        let store = try BrowserStore(database: Database(path: ":memory:"))
+        try store.insertProfile(.incognito)
+        return store
+    }
+
     /// Opens the store at `url`, creating it if needed.
     ///
     /// Only a file that is positively damaged (SQLite says it is corrupt or not a database,

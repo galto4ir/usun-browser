@@ -256,7 +256,9 @@ final class ImportController {
                 ? ImportSummary.Profile(profileID: "", name: reading.profile.name)
                 : Importer(store: self.profiles.store).run(reading.profile)
             if !entry.profileID.isEmpty {
-                Self.saveIcons(reading.icons, profileID: entry.profileID, in: self.profiles.favicons)
+                if let favicons = self.profiles.favicons {
+                    Self.saveIcons(reading.icons, profileID: entry.profileID, in: favicons)
+                }
             }
             entry.cookiesFound += reading.undecrypted
             if !entry.profileID.isEmpty, !reading.logins.isEmpty {

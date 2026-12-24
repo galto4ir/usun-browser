@@ -24,6 +24,9 @@ final class WindowSession: ObservableObject {
     /// with the switch itself.
     static let prepareDelay: TimeInterval = 1.0
 
+    /// An incognito window: nothing it does is saved.
+    var isIncognito: Bool { profiles.isIncognito }
+
     /// The shown profile changed: the window rebinds to `current`.
     var onSwitch: ((WindowState) -> Void)?
     /// A profile's saved tabs couldn't be read (message, detail).
@@ -217,7 +220,9 @@ final class WindowSession: ObservableObject {
             }
             return WindowState(profileRecord: record, profile: context, store: nil,
                                sidebars: shared == nil ? nil : profiles.sidebars,
-                               history: profiles.store.history, bookmarks: profiles.store.bookmarks,
+                               // Incognito windows record neither, not even in memory.
+                               history: profiles.isIncognito ? nil : profiles.store.history,
+                               bookmarks: profiles.isIncognito ? nil : profiles.store.bookmarks,
                                favicons: profiles.favicons, restoredTabs: shared?.tabs ?? [],
                                restoredFolders: shared?.folders ?? [], restoredSplits: shared?.splits ?? [])
         }

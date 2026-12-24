@@ -14,8 +14,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// Its name must not be "Default" (any case): that is Chromium's own profile folder.
 /// Returns nil if CEF cannot create the request context.
 - (nullable instancetype)initWithCachePath:(NSString*)cachePath NS_DESIGNATED_INITIALIZER;
+/// A context that keeps everything in memory (CEF's "incognito mode") and shares nothing with
+/// any other. It is gone once it and its tabs are let go. Only for incognito windows: a
+/// Profile whose folder can't be opened must never end up here.
+- (nullable instancetype)initInMemory NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
+/// Empty for one in memory.
 @property(nonatomic, readonly, copy) NSString* cachePath;
 
 /// Sets a cookie for `url` (http or https) in this profile. `completion` runs on the
