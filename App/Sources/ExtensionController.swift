@@ -180,55 +180,58 @@ struct ExtensionList: View {
     var body: some View {
         let controller = ExtensionController.shared
         let profileID = model.record.profileID
-        let items = controller.installed(in: context).filter(\.isEnabled)
+        // None run in incognito: only the captures are left.
+        let items = model.isIncognito ? [] : controller.installed(in: context).filter(\.isEnabled)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 CaptureTile(title: "Capture Area", symbol: "camera.viewfinder", help: "Draw a rectangle, then copy or save it (⇧⌘2)") { capture(.area) }
                 CaptureTile(title: "Full Page", symbol: "doc.text.viewfinder", help: "Capture the whole page, top to bottom") { capture(.fullPage) }
             }
             .disabled(!ScreenshotController.canCapture(model))
-            .padding([.horizontal, .top], 12).padding(.bottom, 4)
-            HStack {
-                Text("Extensions").font(Theme.ui(14, .semibold))
-                Spacer()
-                CloseGlyph(help: "Close", action: close)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-            if items.isEmpty {
-                Text("No extensions in this Profile yet.").font(Theme.ui(12)).foregroundStyle(Theme.muted)
-                    .padding(.horizontal, 14).padding(.vertical, 12)
-            } else {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(items) { item in
-                            Row(action: {
-                                close()
-                                // The popover has to be gone before the popup takes the keyboard.
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                    controller.open(item, over: model, context: context)
+            .padding([.horizontal, .top], 12).padding(.bottom, model.isIncognito ? 8 : 4)
+            if !model.isIncognito {
+                HStack {
+                    Text("Extensions").font(Theme.ui(14, .semibold))
+                    Spacer()
+                    CloseGlyph(help: "Close", action: close)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+                if items.isEmpty {
+                    Text("No extensions in this Profile yet.").font(Theme.ui(12)).foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 14).padding(.vertical, 12)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(items) { item in
+                                Row(action: {
+                                    close()
+                                    // The popover has to be gone before the popup takes the keyboard.
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                        controller.open(item, over: model, context: context)
+                                    }
+                                }) {
+                                    ExtensionIcon(item: item, size: 20)
+                                    Text(item.name).lineLimit(1)
+                                    Spacer(minLength: 0)
                                 }
-                            }) {
-                                ExtensionIcon(item: item, size: 20)
-                                Text(item.name).lineLimit(1)
-                                Spacer(minLength: 0)
                             }
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                    .frame(height: min(CGFloat(items.count) * 36 + 8, 330))
                 }
-                .frame(height: min(CGFloat(items.count) * 36 + 8, 330))
-            }
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-            Row(action: { close(); controller.showStore(profileID: profileID) }) {
-                Image(systemName: "bag").frame(width: 20).foregroundStyle(Theme.muted)
-                Text("Chrome Web Store")
-                Spacer(minLength: 0)
-            }
-            Row(action: { close(); controller.showManager(context, profileID: profileID) }) {
-                Image(systemName: "gearshape").frame(width: 20).foregroundStyle(Theme.muted)
-                Text("Manage extensions")
-                Spacer(minLength: 0)
+                Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+                Row(action: { close(); controller.showStore(profileID: profileID) }) {
+                    Image(systemName: "bag").frame(width: 20).foregroundStyle(Theme.muted)
+                    Text("Chrome Web Store")
+                    Spacer(minLength: 0)
+                }
+                Row(action: { close(); controller.showManager(context, profileID: profileID) }) {
+                    Image(systemName: "gearshape").frame(width: 20).foregroundStyle(Theme.muted)
+                    Text("Manage extensions")
+                    Spacer(minLength: 0)
+                }
             }
         }
         .padding(.bottom, 4)

@@ -5,6 +5,8 @@ import UsunCore
 /// Where the start page gets its sites and what its search bar does (the window).
 @MainActor
 protocol StartPageProvider: AnyObject {
+    /// An incognito window: the page says what is kept instead of greeting.
+    var startPageIsIncognito: Bool { get }
     /// The current Profile's most visited sites, with their saved icons.
     func startPageSites() -> [StartPageSite]
     /// What the current Profile has for the text typed: its tabs and links, bookmarks,
@@ -40,6 +42,8 @@ final class StartPageModel: SearchFieldModel {
     var onOpen: ((String) -> Void)?
     private var fillsIn = false
     static let maxRows = 7
+
+    var isIncognito: Bool { MainActor.assumeIsolated { provider?.startPageIsIncognito ?? false } }
 
     func refresh() { sites = MainActor.assumeIsolated { provider?.startPageSites() } ?? [] }
     func focus(nudge: Bool = false) {
@@ -109,13 +113,15 @@ struct StartPageView: View {
             WelcomeCardBackground()
             TimelineView(.everyMinute) { context in
                 VStack(spacing: 0) {
-                    Text(Self.greeting(at: context.date))
+                    let incognito = model.isIncognito
+                    Text(incognito ? "Incognito" : Self.greeting(at: context.date))
                         .font(Theme.display(46)).foregroundColor(Theme.foreground)
                         .shadow(color: Theme.cosmicViolet.opacity(0.45), radius: 30)
-                    Text(context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                    Text(incognito ? "Usun forgets this session when you close its last window."
+                        : context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                         .font(Theme.ui(16)).foregroundColor(Theme.muted).padding(.top, 8)
                     StartSearchField(model: model).padding(.top, 34).zIndex(1)
-                    sites.padding(.top, 40)
+                    if incognito { IncognitoNotes().padding(.top, 40) } else { sites.padding(.top, 40) }
                 }
                 .frame(maxWidth: 640)
                 .padding(.horizontal, 40)
@@ -145,6 +151,28 @@ struct StartPageView: View {
         case 12..<18: return "Good afternoon"
         case 18..<23: return "Good evening"
         default: return "Hello, night owl"
+        }
+    }
+}
+
+/// What an incognito window forgets, what stays, and who can still see it.
+private struct IncognitoNotes: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            note("eraser", "Forgotten", "History, cookies, logins, site data and permissions.")
+            note("arrow.down.circle", "Kept", "Files you download and screenshots you save.")
+            note("eye", "Still visible", "Websites, your network and your internet provider can see what you do.")
+        }
+        .frame(maxWidth: 460, alignment: .leading)
+    }
+
+    private func note(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 14)).foregroundColor(Theme.muted).frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Theme.ui(14, .medium)).foregroundColor(Theme.foreground)
+                Text(text).font(Theme.ui(13.5)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

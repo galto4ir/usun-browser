@@ -15,6 +15,7 @@
 @property(nonatomic, readwrite) int64_t speed;
 @property(nonatomic, readwrite) int percent;
 @property(nonatomic, readwrite) UBDownloadState state;
+@property(nonatomic, readwrite, getter=isIncognito) BOOL incognito;
 @end
 
 @implementation UBDownloadItem
@@ -27,6 +28,7 @@ struct Entry {
   NSString* path = nil;  // where it is saved, as chosen when it started
   UBDownloadItem* last = nil;  // as last reported
   UBDownloadState state = UBDownloadStateInProgress;
+  bool incognito = false;
 };
 std::map<uint32_t, Entry> g_entries;
 
@@ -59,6 +61,8 @@ class UBDownloadHandler : public CefDownloadHandler {
     Entry& entry = g_entries[download_item->GetId()];
     entry.tab = TabForBrowser(browser);
     entry.path = path;
+    // Only a context in memory has no cache path (UBProfileContext).
+    entry.incognito = browser->GetHost()->GetRequestContext()->GetCachePath().empty();
     callback->Continue(path.UTF8String, false);
     return true;
   }
@@ -81,6 +85,7 @@ class UBDownloadHandler : public CefDownloadHandler {
     UBDownloadItem* item = [[UBDownloadItem alloc] init];
     item.identifier = identifier;
     item.path = found->second.path;
+    item.incognito = found->second.incognito;
     item.url = ToNSString(download_item->GetURL());
     item.originalURL = ToNSString(download_item->GetOriginalUrl());
     item.receivedBytes = download_item->GetReceivedBytes();

@@ -28,6 +28,8 @@ typedef NS_ENUM(NSInteger, UBDownloadState) {
 /// 0–100, or -1 when the total is unknown.
 @property(nonatomic, readonly) int percent;
 @property(nonatomic, readonly) UBDownloadState state;
+/// It came from an incognito tab: where from must not be recorded.
+@property(nonatomic, readonly, getter=isIncognito) BOOL incognito;
 @end
 
 @protocol UBDownloadsDelegate <NSObject>

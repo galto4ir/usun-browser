@@ -60,11 +60,20 @@ final class PermissionController: ObservableObject {
 
     func load(from store: BrowserStore) { self.store = store.permissions }
 
+    /// The incognito session's own answers, forgotten with it (nil: no such window is open).
+    var incognitoStore: () -> SitePermissionStore? = { nil }
+
+    private func store(for profileID: String) -> SitePermissionStore? {
+        ProfileRecord.isIncognito(profileID) ? incognitoStore() : store
+    }
+
     // MARK: Answers
 
     func decision(_ kind: SitePermission, origin: String, profileID: String) -> Bool? {
+        // macOS would keep an incognito site's notifications, with its name.
+        if kind == .notifications, ProfileRecord.isIncognito(profileID) { return false }
         do {
-            return try store?.decision(kind, origin: origin, profileID: profileID)
+            return try store(for: profileID)?.decision(kind, origin: origin, profileID: profileID)
         } catch {
             NSLog("Usun: could not read a site permission: %@", "\(error)")
             return false
@@ -73,8 +82,9 @@ final class PermissionController: ObservableObject {
 
     /// The user's choice; nil: the site has to ask again.
     func set(_ allowed: Bool?, _ kind: SitePermission, origin: String, profileID: String) {
+        if kind == .notifications, ProfileRecord.isIncognito(profileID) { return }
         do {
-            try store?.set(allowed, kind, origin: origin, profileID: profileID)
+            try store(for: profileID)?.set(allowed, kind, origin: origin, profileID: profileID)
         } catch {
             NSLog("Usun: could not save a site permission: %@", "\(error)")
             return
@@ -85,12 +95,12 @@ final class PermissionController: ObservableObject {
     }
 
     func mayOpenApp(scheme: String, origin: String, profileID: String) -> Bool {
-        (try? store?.mayOpenApp(scheme: scheme, origin: origin, profileID: profileID)) ?? false
+        (try? store(for: profileID)?.mayOpenApp(scheme: scheme, origin: origin, profileID: profileID)) ?? false
     }
 
     func setMayOpenApp(_ allowed: Bool, scheme: String, origin: String, profileID: String) {
         do {
-            try store?.setMayOpenApp(allowed, scheme: scheme, origin: origin, profileID: profileID)
+            try store(for: profileID)?.setMayOpenApp(allowed, scheme: scheme, origin: origin, profileID: profileID)
             revision += 1
         } catch {
             NSLog("Usun: could not save a site permission: %@", "\(error)")
@@ -99,7 +109,7 @@ final class PermissionController: ObservableObject {
 
     /// Link types the site opens in their app without asking.
     func appSchemes(origin: String, profileID: String) -> [String] {
-        ((try? store?.sites(profileID: profileID)) ?? []).first { $0.origin == origin }?.appSchemes ?? []
+        ((try? store(for: profileID)?.sites(profileID: profileID)) ?? []).first { $0.origin == origin }?.appSchemes ?? []
     }
 
     /// The tab's site may notify: it must stay awake for that.

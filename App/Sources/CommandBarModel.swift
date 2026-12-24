@@ -13,6 +13,7 @@ enum CommandBarMode {
 /// Ids of the commands the command bar offers (spec §6.4; splits come with split view).
 enum CommandBarCommandID {
     static let newProfile = "new-profile"
+    static let newIncognitoWindow = "new-incognito-window"
     static let toggleSidebar = "toggle-sidebar"
     static let copyURL = "copy-url"
     static let archiveTab = "archive-tab"
@@ -239,6 +240,7 @@ final class CommandBarModel: SearchFieldModel {
     private static func symbol(forCommand id: String) -> String {
         switch id {
         case CommandBarCommandID.newProfile: "person.crop.circle.badge.plus"
+        case CommandBarCommandID.newIncognitoWindow: "eyeglasses"
         case CommandBarCommandID.toggleSidebar: "sidebar.left"
         case CommandBarCommandID.copyURL: "link"
         case CommandBarCommandID.archiveTab: "archivebox"

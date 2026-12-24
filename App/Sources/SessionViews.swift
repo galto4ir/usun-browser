@@ -84,7 +84,13 @@ struct SessionSidebar: View {
                 session.states[profileID]?.select(tabID)
             }
             .opacity(library.peeking ? 0 : 1)
-            UpdateNotice { _ = session.current.newTab(url: $0) }
+            UpdateNotice { url in
+                if session.isIncognito {
+                    (NSApp.delegate as? AppDelegate)?.openInProfileWindow(url)
+                } else {
+                    _ = session.current.newTab(url: url)
+                }
+            }
                 .opacity(library.peeking ? 0 : 1)
             MemoryFooter()
                 .opacity(library.peeking ? 0 : 1)
@@ -271,14 +277,19 @@ struct ProfileBar: View {
             // As wide as the "+", so the icons sit in the middle of the sidebar.
             LibraryButton(isOpen: libraryOpen, action: onLibrary, onHover: onLibraryHover)
             // Centred while they fit; scrolling once there are too many.
-            ViewThatFits(in: .horizontal) {
-                profileIcons
-                    .frame(maxWidth: .infinity)
-                ScrollView(.horizontal, showsIndicators: false) {
+            // An incognito window has no Profiles to switch to.
+            if profiles.isIncognito {
+                Spacer(minLength: 0)
+            } else {
+                ViewThatFits(in: .horizontal) {
                     profileIcons
+                        .frame(maxWidth: .infinity)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        profileIcons
+                    }
                 }
+                .excludedFromProfileSwipe()
             }
-            .excludedFromProfileSwipe()
             Button { showingNewMenu.toggle() } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 11, weight: .medium))
@@ -294,7 +305,7 @@ struct ProfileBar: View {
             }
             .buttonStyle(.plain)
             .foregroundColor(hoveringNew || showingNewMenu ? palette.primaryText.color : palette.secondaryText.color)
-            .help("New Profile, Folder, Split or Tab")
+            .help(profiles.isIncognito ? "New Folder, Split or Tab" : "New Profile, Folder, Split or Tab")
             .onHover { hoveringNew = $0 }
             .popover(isPresented: $showingNewMenu, arrowEdge: .top) {
                 newMenu
@@ -324,8 +335,9 @@ struct ProfileBar: View {
 
     private var newMenu: some View {
                 NewItemMenu(items: [
-                    [
-                        .init(title: "New Profile", symbol: "plus.square.on.square", shortcut: "⇧⌘N") { onNew() },
+                    (profiles.isIncognito ? [] : [
+                        .init(title: "New Profile", symbol: "plus.square.on.square", shortcut: "⌥⌘N") { onNew() },
+                    ]) + [
                         .init(title: "New Folder", symbol: "folder", shortcut: nil) { menu.newFolder(currentID) },
                     ],
                     [

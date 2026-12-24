@@ -76,6 +76,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     var url: String { record.url }
     var displayTitle: String { record.displayTitle }
     var isLoaded: Bool { tab != nil }
+    /// A tab of an incognito window: app-wide code must not record anything about it.
+    var isIncognito: Bool { ProfileRecord.isIncognito(record.profileID) }
 
     /// The memory of the renderer process the page runs in, in bytes (nil while it isn't
     /// loaded or before the page has started loading). Read when asked, e.g. on hover.
@@ -330,7 +332,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
 
     func tabRendererDidCrash(_ tab: UBTab) {
         lastCrash = CrashReporter.shared.pageCrashed(
-            url: tab.url, status: tab.terminationStatus, code: tab.terminationCode)
+            // An incognito page is logged without its site.
+            url: isIncognito ? "" : tab.url, status: tab.terminationStatus, code: tab.terminationCode)
         isCrashed = true
     }
 

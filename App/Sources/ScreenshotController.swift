@@ -235,7 +235,7 @@ final class ScreenshotController {
         guard let model else { return }
         let name = Screenshot.fileName(url: model.url, date: Date())
         // The site only: a page's whole address can hold private tokens, and files get shared.
-        let source = LoginOrigin.of(model.url) ?? ""
+        let source = model.isIncognito ? "" : LoginOrigin.of(model.url) ?? ""
         end()
         onEnd?()
         let run = self.run

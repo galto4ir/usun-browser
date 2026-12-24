@@ -111,7 +111,8 @@ final class PasswordController: ObservableObject {
     // MARK: What pages report
 
     func handle(_ event: UBLoginEvent, in model: TabViewModel) {
-        guard let origin = LoginOrigin.of(event.url) else { return }
+        // Incognito: nothing is filled in, offered or saved.
+        guard !model.isIncognito, let origin = LoginOrigin.of(event.url) else { return }
         switch event.kind {
         case .fieldFocused:
             showPicker(for: event, origin: origin, in: model)

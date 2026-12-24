@@ -12,7 +12,9 @@ final class ProfileManager: ObservableObject {
     let store: BrowserStore
     /// The links every window of a profile shares.
     let sidebars: SidebarSync
-    private let paths: AppPaths
+    /// nil for an incognito session: nothing of it goes to disk.
+    private let paths: AppPaths?
+    var isIncognito: Bool { paths == nil }
     private var contexts: [String: UBProfileContext] = [:]
 
     init(store: BrowserStore, paths: AppPaths) throws {
@@ -22,8 +24,18 @@ final class ProfileManager: ObservableObject {
         profiles = try store.profilesCreatingDefault()
     }
 
-    /// The site icons on disk (`AppPaths.favicons`).
-    var favicons: FaviconCache { FaviconCache(root: paths.favicons) }
+    /// An incognito session: a store and a Chromium context in memory, sharing nothing with
+    /// the Profiles. Its windows read everything through this, so they never reach the
+    /// user's data. It ends when it is torn down and let go.
+    init(incognito: Void) throws {
+        store = try BrowserStore.incognito()
+        sidebars = SidebarSync(store: store)
+        paths = nil
+        profiles = try store.profiles()
+    }
+
+    /// The site icons on disk (`AppPaths.favicons`); nil in incognito.
+    var favicons: FaviconCache? { paths.map { FaviconCache(root: $0.favicons) } }
 
     /// The profile as saved: what any change starts from.
     func profile(_ id: String) -> ProfileRecord? {
@@ -58,13 +70,18 @@ final class ProfileManager: ObservableObject {
     }
 
     /// The profile's Chromium request context (its own cookies, storage and logins),
-    /// created on first use. nil if CEF can't create it: callers must never fall back
-    /// to an in-memory profile.
+    /// created on first use; in memory only for an incognito session. nil if CEF can't
+    /// create it: callers must never fall back to an in-memory profile.
     func context(for id: String) -> UBProfileContext? {
         if let context = contexts[id] { return context }
-        guard profile(id) != nil,
-              let context = UBProfileContext(cachePath: paths.profileDirectory(id: id).path)
-        else { return nil }
+        guard profile(id) != nil else { return nil }
+        let made: UBProfileContext?
+        if let paths {
+            made = UBProfileContext(cachePath: paths.profileDirectory(id: id).path)
+        } else {
+            made = UBProfileContext(inMemory: ())
+        }
+        guard let context = made else { return nil }
         contexts[id] = context
         return context
     }
@@ -134,6 +151,7 @@ final class ProfileManager: ObservableObject {
     /// recorded; never a folder just because its profile has no row), with their site icons
     /// (`FaviconCache`), then forgets them. Call at launch, before any context exists.
     func removeDeletedProfileFolders() {
+        guard let paths else { return }
         let files = FileManager.default
         let pending: [String]
         do {

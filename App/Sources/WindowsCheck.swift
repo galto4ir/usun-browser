@@ -39,6 +39,92 @@ struct WindowsCheck {
         _ = await until { extras.isEmpty }
     }
 
+    // MARK: incognito
+
+    /// Every address here holds this; scripts/smoke.sh then looks for it in the data folder.
+    private static let marker = "usun-secret-marker"
+
+    func incognito(url: URL) async -> String? {
+        guard let app = NSApp.delegate as? AppDelegate else { return "no app" }
+        func address(_ page: String, _ query: String) -> URL? { URL(string: "\(page)?\(query)", relativeTo: url)?.absoluteURL }
+        guard let page = address("incognito.html", Self.marker), let login = address("login.html", "send=\(Self.marker)"),
+              let file = address("usun-download.txt", Self.marker), let outside = address("smoke.html", "usun-normal-marker"),
+              let origin = LoginOrigin.of(url.absoluteString) else { return "bad address \(url)" }
+        let id = ProfileRecord.incognito.id
+        let permissions = PermissionController.shared
+        let profile = state.profile
+        let made = await withCheckedContinuation { done in
+            profile.setCookie(UBCookie(name: "usun_profile", value: "1"), forURL: page.absoluteString) { done.resume(returning: $0) }
+        }
+        guard made else { return "no cookie in the Profile" }
+
+        /// Opens the page in a tab of `window` and gives back what it says it found.
+        func visit(in window: BrowserWindowController) async -> (TabViewModel, String)? {
+            guard let tab = window.session.current.newTab(url: page),
+                  await until({ tab.tab?.title.hasPrefix("Usun Incognito") == true }) else { return nil }
+            return (tab, tab.tab?.title ?? "")
+        }
+
+        app.usunNewIncognitoWindow(nil)
+        guard let first = extras.first, first.session.isIncognito else { return "⇧⌘N opened no incognito window" }
+        if let window = first.window { await snapshot("incognito", of: window) }
+        guard let (tab, title) = await visit(in: first) else { return "the page didn't load" }
+        guard title.hasSuffix("found: nothing") else { return "first window: \(title)" }
+
+        // Answers are the session's own; notifications stay blocked.
+        permissions.set(true, .camera, origin: origin, profileID: id)
+        permissions.set(true, .notifications, origin: origin, profileID: id)
+        guard permissions.decision(.camera, origin: origin, profileID: id) == true,
+              permissions.decision(.notifications, origin: origin, profileID: id) == false,
+              permissions.decision(.camera, origin: origin, profileID: state.profileRecord.id) == nil else {
+            return "wrong permission answers"
+        }
+
+        guard let form = first.session.current.newTab(url: login),
+              await until({ form.tab?.title == "LOGIN DONE" }) else { return "the login page didn't finish" }
+        try? await Task.sleep(for: .seconds(1))
+        guard PasswordController.shared.prompt == nil else { return "asked to save an incognito password" }
+
+        var saved: URL?
+        DownloadManager.shared.onFinished = { saved = $0 }
+        tab.tab?.startDownload(ofURL: file.absoluteString)
+        guard await until({ saved != nil }), let saved else { return "the download didn't finish" }
+        guard getxattr(saved.path, "com.apple.metadata:kMDItemWhereFroms", nil, 0, 0, 0) < 0 else {
+            return "the download says where it is from"
+        }
+
+        app.usunNewIncognitoWindow(nil)
+        guard let second = extras.first(where: { $0 !== first }) else { return "no second incognito window" }
+        guard let (_, shared) = await visit(in: second) else { return "the page didn't load in the second window" }
+        guard shared.hasSuffix("found: COOKIE STORAGE") else { return "second window: \(shared)" }
+        let cookies = await withCheckedContinuation { done in
+            profile.cookies(forURL: page.absoluteString) { done.resume(returning: $0.map(\.name)) }
+        }
+        guard cookies == ["usun_profile"] else { return "the Profile's cookies: \(cookies)" }
+
+        // Another app's link belongs in the Profile's window.
+        let before = state.list.all.count
+        app.application(NSApp, open: [outside])
+        guard state.list.all.count == before + 1 else { return "a link from another app went to an incognito window" }
+
+        tab.tab?.loadURL("chrome://crash")
+        guard await until({ tab.isCrashed }) else { return "the page didn't crash" }
+        guard let crash = tab.lastCrash, case .page(host: nil, _, _) = crash.kind else {
+            return "the crash was logged as \(String(describing: tab.lastCrash))"
+        }
+
+        await closeExtras()
+        guard extras.isEmpty else { return "the incognito windows didn't close" }
+        // The closed windows are let go on the next turn, and the session with them.
+        guard await until({ permissions.decision(.camera, origin: origin, profileID: id) == nil }) else {
+            return "a permission was kept"
+        }
+        app.usunNewIncognitoWindow(nil)
+        guard let last = extras.first, let (_, after) = await visit(in: last) else { return "no window after the session" }
+        guard after.hasSuffix("found: nothing") else { return "after the session ended: \(after)" }
+        return nil
+    }
+
     // MARK: new-window
 
     func newWindow(second: URL) async -> String? {

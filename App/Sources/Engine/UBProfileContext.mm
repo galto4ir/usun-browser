@@ -259,6 +259,19 @@ class UBContentBlockingHandler : public CefRequestContextHandler {
   return self;
 }
 
+- (nullable instancetype)initInMemory {
+  if (!(self = [super init])) {
+    return nil;
+  }
+  _cachePath = @"";
+  CefRequestContextSettings settings;  // no cache_path: nothing is stored on disk
+  _requestContext = CefRequestContext::CreateContext(settings, new UBContentBlockingHandler());
+  if (!_requestContext) {
+    return nil;
+  }
+  return self;
+}
+
 - (CefRefPtr<CefRequestContext>)requestContext {
   return _requestContext;
 }

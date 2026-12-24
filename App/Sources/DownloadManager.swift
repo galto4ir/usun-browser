@@ -11,6 +11,7 @@ struct ActiveDownload: Identifiable, Equatable {
     var totalBytes: Int64
     var speed: Int64
     var state: UBDownloadState
+    var isIncognito = false
 
     var name: String { url.lastPathComponent }
     /// 0...1, nil when the total is unknown.
@@ -43,7 +44,8 @@ final class DownloadManager: NSObject, ObservableObject, UBDownloadsDelegate {
     /// A download finished since the Library was last looked at (the button's dot).
     @Published private(set) var hasUnseenFinished = false
     /// Opens a URL in a new tab of the window in front: a retry whose tab has closed.
-    var openInNewTab: ((String) -> Void)?
+    /// (address, whether it belongs in an incognito window)
+    var openInNewTab: ((String, Bool) -> Void)?
     /// Called after each download finishes (smoke runs).
     var onFinished: ((URL) -> Void)?
 
@@ -114,19 +116,24 @@ final class DownloadManager: NSObject, ObservableObject, UBDownloadsDelegate {
         let referrer = item.originalURL
         let received = item.receivedBytes, total = item.totalBytes, speed = item.speed
         let state = item.state
+        let isIncognito = item.isIncognito
         MainActor.assumeIsolated {
             update(id: id, url: url, source: source, original: referrer, received: received, total: total,
-                   speed: speed, state: state)
+                   speed: speed, state: state, isIncognito: isIncognito)
         }
     }
 
     private func update(id: UInt32, url: URL, source: String, original: String, received: Int64, total: Int64,
-                        speed: Int64, state: UBDownloadState) {
+                        speed: Int64, state: UBDownloadState, isIncognito: Bool) {
         let index = active.firstIndex { $0.id == id }
         switch state {
         case .complete:
             if let index { active.remove(at: index) }
-            Self.recordSource(url: url, sources: [source, original])
+            if isIncognito {
+                removexattr(url.path, Self.whereFromsKey, 0)  // Chromium may have written it
+            } else {
+                Self.recordSource(url: url, sources: [source, original])
+            }
             hasUnseenFinished = true
             ensureWatching()
             scheduleReload()
@@ -135,7 +142,7 @@ final class DownloadManager: NSObject, ObservableObject, UBDownloadsDelegate {
             if let index { active.remove(at: index) }
         default:
             let download = ActiveDownload(id: id, url: url, sourceURL: source, receivedBytes: received,
-                                          totalBytes: total, speed: speed, state: state)
+                                          totalBytes: total, speed: speed, state: state, isIncognito: isIncognito)
             if let index { active[index] = download } else { active.insert(download, at: 0) }
         }
     }
@@ -174,8 +181,13 @@ final class DownloadManager: NSObject, ObservableObject, UBDownloadsDelegate {
     func retry(_ download: ActiveDownload) {
         active.removeAll { $0.id == download.id }
         if !UBDownloads.shared.retry(download.id, url: download.sourceURL) {
-            openInNewTab?(download.sourceURL)
+            openInNewTab?(download.sourceURL, download.isIncognito)
         }
+    }
+
+    /// The incognito session ended: its unfinished downloads leave the list, with their addresses.
+    func forgetIncognito() {
+        for download in active where download.isIncognito { cancel(download) }
     }
 
     func open(_ url: URL) { NSWorkspace.shared.open(url) }

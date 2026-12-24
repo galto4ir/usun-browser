@@ -2,8 +2,8 @@ import AppKit
 import UsunCore
 
 /// The menu bar. Shortcuts follow Usun Terminal where they overlap (⌘T, ⌘W, ⌘1–9,
-/// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌘⇧N, ⇧⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
-/// browser conventions elsewhere (⌘L, ⌘[ / ⌘], ⌘⇧T, ⌥⌘I, ⌥⌘U, ⌘⇧D, ⇧⌘B).
+/// ⌘⇧[ / ⌘⇧], ⌃Tab, and the Profile menu's ⌥⌘N, ⇧⌘, ⌥⌘1–9 and ⌥⌘↑ / ⌥⌘↓) and
+/// browser conventions elsewhere (⇧⌘N, ⌘L, ⌘[ / ⌘], ⌘⇧T, ⌥⌘I, ⌥⌘U, ⌘⇧D, ⇧⌘B).
 enum MainMenu {
     static func make() -> NSMenu {
         let main = NSMenu()
@@ -25,6 +25,7 @@ enum MainMenu {
         let file = submenu(in: main, title: "File")
         file.addItem(item("New Tab", #selector(BrowserWindowController.usunNewTab(_:)), "t"))
         file.addItem(item("New Window", #selector(AppDelegate.usunNewWindow(_:)), "n"))
+        file.addItem(item("New Incognito Window", #selector(AppDelegate.usunNewIncognitoWindow(_:)), "n", [.command, .shift]))
         file.addItem(item("Reopen Closed Tab", #selector(BrowserWindowController.usunReopenClosedTab(_:)), "t", [.command, .shift]))
         file.addItem(item("Open Location…", #selector(BrowserWindowController.usunOpenLocation(_:)), "l"))
         file.addItem(.separator())
@@ -106,7 +107,7 @@ enum MainMenu {
         }
 
         let profile = submenu(in: main, title: "Profile")
-        profile.addItem(item("New Profile…", #selector(AppDelegate.usunNewProfile(_:)), "n", [.command, .shift]))
+        profile.addItem(item("New Profile…", #selector(AppDelegate.usunNewProfile(_:)), "n", [.command, .option]))
         profile.addItem(item("Edit Profile…", #selector(AppDelegate.usunEditProfile(_:)), ",", [.command, .shift]))
         profile.addItem(item("Delete Profile…", #selector(AppDelegate.usunDeleteProfile(_:)), ""))
         profile.addItem(.separator())

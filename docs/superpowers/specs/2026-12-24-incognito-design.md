@@ -1,6 +1,6 @@
 # Incognito windows — design
 
-Date: 2026-12-24. Status: design approved by the user; spec awaiting review.
+Date: 2026-12-24. Status: approved by the user; built on `feature/incognito`.
 
 ## Goal
 
@@ -33,7 +33,7 @@ window starts clean. Quitting ends it too, and incognito windows never come back
 | Cookies, logins, site storage, cache | In memory, until the session ends |
 | History, bookmarks | Not recorded; their commands are off |
 | Tabs | Not saved or archived. ⇧⌘T works while the window is open |
-| Favorites, pinned links, folders | Starts with none; made ones last as long as the window |
+| Favorites, pinned links, folders | Starts with none; made ones are shared by the incognito windows until the session ends |
 | Site icons | Shown while the tab lives, never written |
 | Camera, microphone, location, clipboard, links to apps | Asked again; answers last for the session |
 | Notifications | Always blocked: macOS would keep them, with the site's name |
@@ -65,7 +65,7 @@ CEF's incognito mode). The existing initializer keeps refusing to fall back to m
 factory: on disk for Profiles, in memory for incognito.
 
 **App-wide code.** These reach the real store directly, so each asks whether the tab is
-incognito (a property of its `TabViewModel`, set from the session):
+incognito (`ProfileRecord.isIncognito`: the made-up Profile has an id no real one can have):
 
 - `PermissionController`: uses the session's own store; refuses notifications.
 - `PasswordController`: ignores the tab's login events.
@@ -83,8 +83,8 @@ incognito window is in front.
 
 - Chromium can't create the context: an alert says incognito isn't available. Never falls back
   to a normal window.
-- The last incognito window closes during one of its downloads: Usun asks first, as at quit,
-  because ending the session cancels it.
+- An incognito window closes during one of its downloads: Usun asks first, as at quit, because
+  a download ends with its tab and an incognito one can't be retried later.
 - Usun crashes: the data was only in memory, so there is nothing to clean up.
 
 ## Limits

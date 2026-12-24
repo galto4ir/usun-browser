@@ -196,13 +196,14 @@ final class SmokeRunner {
                     finish(ok: true)
                 }
             }
-        case .newWindow, .searchField, .pageMenu, .externalLink, .downloadList:
+        case .newWindow, .incognito, .searchField, .pageMenu, .externalLink, .downloadList:
             guard dockStep == 0, title == config.expectedTitle, !selected.isLoading, let window else { return }
             dockStep = 1
             Task { @MainActor [self] in
                 let check = WindowsCheck(session: session, window: window)
                 let problem = switch config.scenario {
                 case .newWindow: await check.newWindow(second: secondPageURL)
+                case .incognito: await check.incognito(url: config.url)
                 case .downloadList: await check.downloadList()
                 case .externalLink: await check.externalLink()
                 case .searchField: await check.searchField(second: secondPageURL)
@@ -1856,11 +1857,11 @@ final class SmokeRunner {
         let iconFile = URL(fileURLWithPath: ProcessInfo.processInfo.environment["USUN_SMOKE_IMPORT_ROOT"] ?? "")
             .appendingPathComponent("Arc/SidebarItemsFaviconCache")
             .appendingPathComponent(ArcSidebar.iconCacheName(forItemID: "tab-icon"))
-        let icon = profiles.favicons.pngData(forURL: "https://icon.usun.test/some/page", profileID: id)
+        let icon = profiles.favicons?.pngData(forURL: "https://icon.usun.test/some/page", profileID: id)
         if icon == nil || icon != (try? Data(contentsOf: iconFile)) {
             problems.append("the cached icon of icon.usun.test is \(icon.map { "\($0.count) other bytes" } ?? "missing")")
         }
-        if profiles.favicons.pngData(forURL: "https://icon.usun.test/", profileID: ProfileRecord.firstProfile.id) != nil {
+        if profiles.favicons?.pngData(forURL: "https://icon.usun.test/", profileID: ProfileRecord.firstProfile.id) != nil {
             problems.append("the cached icon leaked into the first profile")
         }
         let bookmarks = ((try? store.bookmarks.all(profileID: id)) ?? []).map(\.url)

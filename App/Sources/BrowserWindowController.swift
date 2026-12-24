@@ -877,9 +877,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     private func availableCommands() -> [CommandBarCommand] {
-        var commands = [
+        var commands = session.isIncognito ? [] : [
             CommandBarCommand(id: CommandBarCommandID.newProfile, title: "New Profile",
-                              keywords: ["create", "add"], shortcut: "⇧⌘N"),
+                              keywords: ["create", "add"], shortcut: "⌥⌘N"),
+        ]
+        commands += [
+            CommandBarCommand(id: CommandBarCommandID.newIncognitoWindow, title: "New Incognito Window",
+                              keywords: ["private", "secret"], shortcut: "⇧⌘N"),
             CommandBarCommand(id: CommandBarCommandID.toggleSidebar,
                               title: state.sidebarVisible ? "Hide Sidebar" : "Show Sidebar",
                               keywords: ["sidebar", "toggle"], shortcut: "⌘S"),
@@ -889,7 +893,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
                 commands.append(CommandBarCommand(id: CommandBarCommandID.copyURL, title: "Copy URL",
                                                   keywords: ["link", "address"]))
             }
-            if HistoryStore.isRecorded(selected.url) {
+            if !session.isIncognito, HistoryStore.isRecorded(selected.url) {
                 commands.append(CommandBarCommand(
                     id: CommandBarCommandID.bookmark,
                     title: state.isBookmarked(selected.id) ? "Remove Bookmark" : "Bookmark This Page",
@@ -913,8 +917,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             commands.append(CommandBarCommand(id: CommandBarCommandID.siteBlocking, title: siteBlockingTitle(site),
                                               keywords: ["ads", "trackers", "block", "allow"]))
         }
-        commands.append(CommandBarCommand(id: CommandBarCommandID.clearHistory, title: "Clear History…",
-                                          keywords: ["delete", "forget", "erase"]))
+        if !session.isIncognito {
+            commands.append(CommandBarCommand(id: CommandBarCommandID.clearHistory, title: "Clear History…",
+                                              keywords: ["delete", "forget", "erase"]))
+        }
         return commands
     }
 
@@ -1004,6 +1010,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         switch commandID {
         case CommandBarCommandID.newProfile:
             onNewProfile?()
+        case CommandBarCommandID.newIncognitoWindow:
+            (NSApp.delegate as? AppDelegate)?.openIncognitoWindow()
         case CommandBarCommandID.toggleSidebar:
             state.sidebarVisible.toggle()
         case CommandBarCommandID.copyURL:
@@ -1183,7 +1191,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// History › Show Full History (⌘Y): this Profile's History tab, opened if needed.
     @objc func usunShowHistory(_ sender: Any?) {
-        guard !isShowingCard else { return }
+        guard !isShowingCard, !session.isIncognito else { return }
         if let open = state.list.all.first(where: { InternalPage(url: $0.url) == .history }) {
             state.select(open.id)
         } else if let url = URL(string: InternalPage.history.url) {
@@ -1307,6 +1315,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if isShowingCard { return false }
         let tab = state.selected
         switch item.action {
+        // An incognito window has no history, bookmarks or Profiles.
+        case #selector(usunShowHistory(_:)), #selector(usunClearHistory(_:)), #selector(usunToggleBookmark(_:)),
+             #selector(usunSelectProfileNumber(_:)):
+            if session.isIncognito { return false }
+        default: break
+        }
+        switch item.action {
         case #selector(usunGoBack(_:)):
             return tab?.canGoBack ?? false
         case #selector(usunGoForward(_:)):
@@ -1392,6 +1407,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     func windowDidDeminiaturize(_ notification: Notification) { updatePictureInPicture() }
     func windowDidChangeOcclusionState(_ notification: Notification) { updatePictureInPicture() }
 
+    /// An incognito window's downloads end with it and leave nothing to retry: ask first.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard session.isIncognito, !SmokeRunner.isConfigured else { return true }
+        let running = session.allModels.filter { $0.tab.map(UBDownloads.shared.isDownloading(from:)) == true }
+        guard !running.isEmpty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "This incognito window is still downloading"
+        alert.informativeText = "Closing it cancels its downloads."
+        alert.addButton(withTitle: "Close and Cancel Downloads")
+        alert.addButton(withTitle: "Keep Downloading")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     func windowWillClose(_ notification: Notification) {
         appActivityObservers.forEach(NotificationCenter.default.removeObserver)
         appActivityObservers = []
@@ -1418,6 +1446,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             NSEvent.removeMonitor(undoMonitor)
             self.undoMonitor = nil
         }
+        library.suggest.close()  // its page holds the profile's context too
         // Save first: the browsers closing below must not change the saved tabs.
         session.shutDown()
         for model in session.allModels {
@@ -1501,6 +1530,7 @@ extension BrowserWindowController: HistoryPageProvider {
 }
 
 extension BrowserWindowController: StartPageProvider {
+    var startPageIsIncognito: Bool { session.isIncognito }
     func startPageSites() -> [StartPageSite] { state.startPageSites() }
     /// No commands here, and the search comes first unless something starts with the text:
     /// a blank tab is mostly for searching.

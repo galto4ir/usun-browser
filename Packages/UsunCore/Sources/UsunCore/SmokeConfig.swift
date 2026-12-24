@@ -154,6 +154,12 @@ public struct SmokeConfig: Sendable, Equatable {
         /// one new tab; changes go both ways, are saved also while the main window is closed,
         /// and never close a page open in another window.
         case newWindow = "new-window"
+        /// Incognito windows, from `url` on a local web server: incognito.html doesn't see the
+        /// Profile's cookie, and what it stores is seen by a second incognito window, never by
+        /// the Profile, and by no window once both have closed. No password is offered to be
+        /// saved, a download has no "Where from", a crash is logged without its site, and a
+        /// link from another app opens in the normal window.
+        case incognito
         /// The start page's field, typed in letter by letter: the best match is filled in and
         /// selected, Delete takes it away, a paste isn't completed, Tab keeps it, Return opens it.
         case searchField = "search-field"

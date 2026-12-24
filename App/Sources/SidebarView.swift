@@ -92,7 +92,7 @@ struct SidebarView: View, Equatable {
                                 ? "Add This Tab to Favorites" : "New Tab"
                         )
                         .padding(.bottom, 8)
-                        ProfileLabelRow(profile: profile, menu: profileMenu)
+                        ProfileLabelRow(profile: profile, menu: ProfileRecord.isIncognito(profile.id) ? nil : profileMenu)
                         ForEach(pinnedRows) { row in
                             pinnedRow(row)
                         }
@@ -137,8 +137,12 @@ struct SidebarView: View, Equatable {
     }
 
     /// The Profile menu, for right-clicks on the sidebar's empty area.
-    private var profileMenuItems: some View {
-        ProfileMenuItems(model: profileMenu, profileID: profile.id, anchor: .labelRow)
+    @ViewBuilder private var profileMenuItems: some View {
+        if ProfileRecord.isIncognito(profile.id) {
+            Button("New Folder") { profileMenu.newFolder(profile.id) }
+        } else {
+            ProfileMenuItems(model: profileMenu, profileID: profile.id, anchor: .labelRow)
+        }
     }
 
     @ViewBuilder

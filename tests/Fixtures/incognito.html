@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Loading</title></head>
+<body>
+<p>Leaves its address's ?marker everywhere a page can; its title says what it found here before.</p>
+<script>
+  const marker = location.search.slice(1);
+  const found = [];
+  if (document.cookie.includes("usun_profile")) found.push("PROFILE-COOKIE");
+  if (document.cookie.includes("usun_incognito")) found.push("COOKIE");
+  if (localStorage.getItem("usun_incognito")) found.push("STORAGE");
+  document.cookie = "usun_incognito=" + marker + "; max-age=3600";
+  localStorage.setItem("usun_incognito", marker);
+  console.error("incognito page: " + marker);
+  const done = () => { document.title = "Usun Incognito found: " + (found.join(" ") || "nothing"); };
+  const open = indexedDB.open(marker, 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("s").put(marker, "k");
+  open.onsuccess = done;
+  open.onerror = () => { document.title = "Usun Incognito IndexedDB failed"; };
+</script>
+</body>
+</html>

@@ -128,7 +128,7 @@ final class ProfileSlide: ObservableObject {
                 ?? list.all.first?.id
             let favicons = session.profiles.favicons
             for tab in list.all {
-                if let data = favicons.pngData(forURL: tab.url, profileID: id), let image = NSImage(data: data) {
+                if let data = favicons?.pngData(forURL: tab.url, profileID: id), let image = NSImage(data: data) {
                     snapshot.favicons[tab.id] = image
                 }
             }
