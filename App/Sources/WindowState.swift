@@ -434,6 +434,73 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
+    // MARK: Moving a tab to another window
+
+    /// Whether tab `id` can get a window of its own: not a pane of a split, nor the only
+    /// Today tab of an extra window, which is that already.
+    func canMoveToNewWindow(_ id: String) -> Bool {
+        guard !isShuttingDown, models[id] != nil, let tab = list.tab(id: id), tab.splitID == nil else { return false }
+        return isSaved || tab.section != .today || list.today.count > 1
+    }
+
+    /// The menus' "Move to New Window".
+    func requestNewWindow(for id: String) {
+        (NSApp.delegate as? AppDelegate)?.moveToNewWindow(id, from: self)
+    }
+
+    /// Lets go of tab `id` with its live page, for another window to `receive`. A Today tab
+    /// leaves this sidebar; a favorite or pinned tab stays, unloaded, as every window has it.
+    func handOver(_ id: String) -> TabViewModel? {
+        guard canMoveToNewWindow(id), let model = models[id], let tab = list.tab(id: id) else { return nil }
+        let wasSelected = selectedID == id
+        let next = wasSelected ? list.selectionAfterRemoving(id: id) : nil
+        if pendingPane?.besideTabID == id { pendingPane = nil }
+        if closingBackgroundTab?.id == id || closingBackgroundTab?.returnTo == id { closingBackgroundTab = nil }
+        lastNewTabRequest[id] = nil
+        lastClose = nil
+        objectWillChange.send()
+        if tab.section == .today {
+            if isSaved { model.returnsToMainWindow = true }
+            models[id] = nil
+            list.remove(id: id)
+        } else {
+            register(makeModel(model.record))
+        }
+        if wasSelected {
+            selectedID = nil
+            selectedSink = nil
+            // This window lets go of the page's view before another one takes it.
+            onSelectionChange?(nil)
+            selectAfterRemoval(next, avoiding: id)
+        }
+        scheduleSave()
+        return model
+    }
+
+    /// Takes over a tab another window handed over, and shows it.
+    func receive(_ model: TabViewModel) {
+        guard !isShuttingDown else { return }
+        objectWillChange.send()
+        register(model)  // in place of this window's unloaded copy of a favorite or pinned tab
+        if !list.contains(id: model.id) { list.add(model.record) }
+        select(model.id)
+        if model.isInPictureInPicture { model.tab?.exitPictureInPicture() }
+    }
+
+    /// Today tabs that were moved out of the main window and are still open here.
+    var tabsForMainWindow: [TabRecord] {
+        list.all.filter { $0.section == .today && models[$0.id]?.returnsToMainWindow == true }
+    }
+
+    /// Adds `records` to Today, not loaded (the main window, as the app quits).
+    func takeBack(_ records: [TabRecord]) {
+        for record in records where !list.contains(id: record.id) {
+            register(makeModel(record))
+            list.add(record)
+        }
+        scheduleSave()
+    }
+
     // MARK: Favorites and folders
 
     /// "Add to Favorites", or a tab dropped on the grid: the tab goes to the end of Favorites.
@@ -598,11 +665,19 @@ final class WindowState: ObservableObject {
         scheduleSave()
     }
 
-    /// A sidebar tab dropped on a pane's edge.
+    /// A sidebar tab dropped on a pane's edge (its own pane: that edge of the whole split).
     func dropTab(_ tabID: String, beside paneID: String, edge: SplitEdge) {
-        guard !isShuttingDown, list.insert(tabID, beside: paneID, edge: edge) else { return }
+        guard !isShuttingDown, list.insert(tabID, beside: paneID, edge: edge)
+                || list.movePane(tabID, beside: paneID, edge: edge) else { return }
         select(tabID)
         scheduleSave()
+    }
+
+    /// Whether `dropTab` would do anything: a tab joins the pane's split, or a pane of that
+    /// split moves in it.
+    func canDropTab(_ tabID: String, beside paneID: String, edge: SplitEdge) -> Bool {
+        var copy = list
+        return copy.insert(tabID, beside: paneID, edge: edge) || copy.movePane(tabID, beside: paneID, edge: edge)
     }
 
     /// ⌥⌘← / ⌥⌘→: the previous or next pane in reading order.
@@ -649,6 +724,12 @@ final class WindowState: ObservableObject {
                 remove(model)
             }
         }
+    }
+
+    /// The split header's layout buttons: the same panes side by side, stacked or in a grid.
+    func arrangeSplit(_ splitID: String, _ arrangement: SplitLayout.Arrangement) {
+        guard let layout = list.split(id: splitID)?.layout.arranged(arrangement) else { return }
+        resizeSplit(splitID, to: layout)
     }
 
     /// A divider was dragged or double-clicked.
@@ -897,6 +978,10 @@ final class WindowState: ObservableObject {
         }
         model.onClosed = { [weak self] model in
             self?.browserDidClose(model)
+        }
+        model.onWantsPageFocus = { [weak self, weak model] in
+            guard let self, let model, self.selectedID == model.id else { return }
+            self.onPageFocusRequest?()
         }
         model.onWantsNewTab = { [weak self] model, url, background in
             self?.openRequestedTab(url: url, from: model, background: background)

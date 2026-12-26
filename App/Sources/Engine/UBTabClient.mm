@@ -490,6 +490,20 @@ void UBTabClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   [tab_ stateChanged];
 }
 
+void UBTabClient::OnFindResult(CefRefPtr<CefBrowser> browser,
+                               int identifier,
+                               int count,
+                               const CefRect& selectionRect,
+                               int activeMatchOrdinal,
+                               bool finalUpdate) {
+  if (IsOwnBrowser(browser)) {
+    [tab_ foundMatch:MAX(activeMatchOrdinal, 0)
+                 of:MAX(count, 0)
+                 at:NSMakeRect(selectionRect.x, selectionRect.y, selectionRect.width, selectionRect.height)
+            isFinal:finalUpdate];
+  }
+}
+
 bool UBTabClient::OnAutoResize(CefRefPtr<CefBrowser> browser, const CefSize& new_size) {
   if (IsOwnBrowser(browser)) {
     [tab_ contentResized:NSMakeSize(new_size.width, new_size.height)];

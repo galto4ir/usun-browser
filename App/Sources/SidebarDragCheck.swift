@@ -22,6 +22,9 @@ final class SidebarDragCheck {
     /// Runs every check; nil, or what went wrong.
     func run() async -> String? {
         tracker.isButtonDown = { [weak self] in self?.isButtonDown ?? false }
+        // Inside the window, wherever the real mouse is: outside, a tab gets its own window.
+        let middle = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        tracker.pointer = { middle }
         for index in 0..<8 {
             guard let tab = state.newTab(select: false) else { return "could not make a tab" }
             state.rename(tab.id, to: "Tab \(index)")
@@ -275,7 +278,7 @@ final class SidebarDragCheck {
 }
 
 /// A drag as AppKit describes it to a view, with one text on its own pasteboard.
-private final class DragInfo: NSObject, NSDraggingInfo {
+final class DragInfo: NSObject, NSDraggingInfo {
     let draggingPasteboard: NSPasteboard
     var draggingLocation = NSPoint.zero
     private weak var window: NSWindow?
@@ -287,11 +290,12 @@ private final class DragInfo: NSObject, NSDraggingInfo {
         self.window = window
         super.init()
         Self.board.clearContents()
-        Self.board.setString(text, forType: .string)
+        Self.board.setString(text, forType: SidebarDragItem.pasteboardType)
     }
 
     var draggingDestinationWindow: NSWindow? { window }
-    var draggingSourceOperationMask: NSDragOperation { [.move, .copy, .generic] }
+    /// What SwiftUI's drags allow (measured): a drop that answers `.move` is refused.
+    var draggingSourceOperationMask: NSDragOperation { .copy }
     var draggedImageLocation: NSPoint { draggingLocation }
     var draggedImage: NSImage? { nil }
     var draggingSource: Any? { nil }

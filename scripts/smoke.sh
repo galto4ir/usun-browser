@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke tests: launch the built app on local pages with throwaway data folders
-# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser|update-notice|window-frame|download-cancel|new-window|incognito|search-field|page-menu|external-link|download-list
+# and check what it did. Runs every scenario; SMOKE_ONLY=page|popup|download|session|profiles|devtools|passwords|permissions|extensions|sidebar-drag|command-bar|blocking|import|welcome|split-view|fedcm|sleep|codecs|task-manager|history|settings|pip|screenshot|default-browser|update-notice|window-frame|download-cancel|new-window|tab-to-window|find|incognito|search-field|page-menu|external-link|download-list
 # runs one (devtools also runs devtools-dock and devtools-close).
 #   page     smoke.html renders (its JavaScript sets the title); the tab knows its renderer
 #            process and the memory meter counts it with the app's other processes
@@ -76,6 +76,9 @@
 #             puts it back; one on the page doesn't
 #   new-window  ⌘N's window shows the same favorites, pinned links and folders; changes go both
 #             ways and are saved also while the main window is closed
+#   tab-to-window  a tab dropped outside the windows gets its own, with its live page; Esc
+#             cancels; quitting puts it back; dropped on a page's edge, a tab makes a split
+#   find  ⌘F searches the page: matches counted, next and previous, no results, Esc
 #   incognito  what an incognito window stores is shared by incognito windows, unseen by the
 #             Profile and gone with the last one; no address, cookie or log of it is anywhere in
 #             the data folder afterwards (the Profile's own page is, so the search does work)
@@ -405,6 +408,12 @@ if want window-frame; then
 fi
 if want new-window; then
   run_app new-window smoke.html new-window "Usun Smoke OK" "$WORK/new-window" smoke.html
+fi
+if want tab-to-window; then
+  run_app tab-to-window smoke.html tab-to-window "Usun Smoke OK" "$WORK/tab-to-window" smoke.html
+fi
+if want find; then
+  run_app find smoke.html find "Usun Smoke OK" "$WORK/find" smoke.html
 fi
 if want incognito; then
   port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')

@@ -65,6 +65,20 @@ final class SidebarSync {
         }
     }
 
+    /// The app quits: Today tabs moved to an extra window go back to the main window's, or
+    /// to its saved tabs if it isn't open.
+    func returnToMain(_ records: [TabRecord], profileID: String) {
+        guard !records.isEmpty else { return }
+        if let main = mainState(profileID) { return main.takeBack(records) }
+        do {
+            var list = try savedList(profileID)
+            for record in records { list.add(record) }
+            try store.replaceOpenTabs(profileID: profileID, with: list.all, folders: list.folders, splits: list.splits)
+        } catch {
+            NSLog("Usun: could not save the moved tabs: %@", "\(error)")
+        }
+    }
+
     private func savedList(_ profileID: String) throws -> TabList {
         TabList(try store.openTabs(profileID: profileID), folders: try store.folders(profileID: profileID),
                 splits: try store.splits(profileID: profileID))

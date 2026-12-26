@@ -15,6 +15,7 @@ final class PaneView: NSView {
     private let history: NSHostingView<HistoryPageView>
     private let crash: NSHostingView<CrashedTabPanel>
     private let ring = RingView()
+    private let findBar = FindBarView()
     private weak var model: TabViewModel?
     /// The bound tab's address (nil without one).
     var boundURL: String? { model?.record.url }
@@ -54,6 +55,8 @@ final class PaneView: NSView {
             view.autoresizingMask = [.width, .height]
             addSubview(view)
         }
+        addSubview(findBar, positioned: .below, relativeTo: ring)
+        findBar.onReturnFocus = { [weak self] in self?.model?.onWantsPageFocus?() }
         crash.isHidden = true
         start.isHidden = true
         history.isHidden = true
@@ -62,6 +65,14 @@ final class PaneView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// The find bar stays at the top right, clear of the page's scrollbar; narrower in a narrow pane.
+    override func layout() {
+        super.layout()
+        let size = FindBarView.size
+        let width = min(size.width, max(bounds.width - 36, 0))
+        findBar.frame = NSRect(x: bounds.maxX - 24 - width, y: bounds.maxY - 12 - size.height, width: width, height: size.height)
+    }
 
     /// Shows `model`'s page and follows its DevTools and crashes.
     func bind(_ model: TabViewModel?) {
@@ -72,6 +83,7 @@ final class PaneView: NSView {
         start.isHidden = true
         history.isHidden = true
         layOutTab()
+        findBar.bind(model?.find)
         guard let model else { return }
         sinks.append(model.$devToolsRevision.dropFirst().sink { [weak self] _ in
             // After the change is published (the tab has updated its state by then).
@@ -152,6 +164,7 @@ final class PaneView: NSView {
     func release() {
         sinks = []
         model = nil
+        findBar.bind(nil)
         content.show(page: nil, devTools: nil, inspectedPageBounds: .zero)
     }
 }
@@ -341,20 +354,26 @@ final class SplitContentView: NSView {
 
 /// Covers the content area during a sidebar tab drag (`TabDragTracker`): pages are drag
 /// destinations themselves, so a drop on them never reaches `SplitContentView`. Shows
-/// the band of the pane edge under the pointer and drops the tab there.
+/// the band of the pane edge under the pointer and drops the tab there. The shown tab can't
+/// go beside itself: dropped anywhere on its own page, it gets a new window, or, as a pane
+/// of a split, moves to that edge of the split.
 final class DropOverlayView: NSView {
     /// The pane frames to aim at (the content view's, same coordinates); nil: none.
     var frames: () -> SplitFrames? = { nil }
     /// Whether that tab may go beside that pane.
-    var canDrop: (_ tabID: String, _ paneID: String) -> Bool = { _, _ in false }
+    var canDrop: (_ tabID: String, _ paneID: String, _ edge: SplitEdge) -> Bool = { _, _, _ in false }
     var onDrop: ((_ tabID: String, _ paneID: String, _ edge: SplitEdge) -> Void)?
+
+    /// Whether that tab, dropped on its own page, can get a new window.
+    var canMoveToNewWindow: (_ tabID: String) -> Bool = { _ in false }
+    var onMoveToNewWindow: ((_ tabID: String, _ screenPoint: NSPoint) -> Void)?
 
     private let band = NSView()
     override var isFlipped: Bool { true }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        registerForDraggedTypes([.string])
+        registerForDraggedTypes([SidebarDragItem.pasteboardType])
         band.wantsLayer = true
         band.layer?.backgroundColor = NSColor(srgbRed: 0, green: 0xC2 / 255.0, blue: 1, alpha: 0.25).cgColor
         band.layer?.cornerRadius = 8
@@ -369,15 +388,16 @@ final class DropOverlayView: NSView {
         didSet { if isHidden { band.isHidden = true } }
     }
 
-    private func target(_ info: NSDraggingInfo) -> (tabID: String, paneID: String, edge: SplitEdge, rect: CGRect)? {
-        guard let payload = info.draggingPasteboard.string(forType: .string),
-              case .tab(let tabID) = SidebarDragItem(payload: payload) else { return nil }
+    /// `edge` nil: the tab is over its own page, for a new window.
+    private func target(_ info: NSDraggingInfo) -> (tabID: String, paneID: String, edge: SplitEdge?, rect: CGRect)? {
+        guard case .tab(let tabID)? = TabDragTracker.shared.item else { return nil }
         let point = convert(info.draggingLocation, from: nil)
         guard let pane = frames()?.panes.first(where: { $0.rect.contains(point) }),
-              pane.tabID != SplitLayout.placeholderID,
-              let edge = SplitFrames.dropEdge(at: point, in: pane.rect),
-              canDrop(tabID, pane.tabID) else { return nil }
-        var rect = pane.rect
+              pane.tabID != SplitLayout.placeholderID else { return nil }
+        if pane.tabID == tabID, canMoveToNewWindow(tabID) { return (tabID, tabID, nil, pane.rect) }
+        guard let edge = SplitFrames.dropEdge(at: point, in: pane.rect),
+              canDrop(tabID, pane.tabID, edge) else { return nil }
+        var rect = pane.tabID == tabID ? bounds : pane.rect
         switch edge {
         case .left: rect.size.width /= 2
         case .right: rect.origin.x += rect.width / 2; rect.size.width /= 2
@@ -393,7 +413,8 @@ final class DropOverlayView: NSView {
         guard let target = target(sender) else { band.isHidden = true; return [] }
         band.frame = target.rect
         band.isHidden = false
-        return .move
+        // SwiftUI's drags only allow a copy; AppKit refuses a drop that answers anything else.
+        return sender.draggingSourceOperationMask.contains(.move) ? .move : .copy
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) { band.isHidden = true }
@@ -401,7 +422,12 @@ final class DropOverlayView: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         band.isHidden = true
         guard let target = target(sender) else { return false }
-        onDrop?(target.tabID, target.paneID, target.edge)
+        if let edge = target.edge {
+            onDrop?(target.tabID, target.paneID, edge)
+        } else if let point = window?.convertPoint(toScreen: sender.draggingLocation) {
+            // Not inside AppKit's drop: the page leaves this window.
+            DispatchQueue.main.async { [weak self] in self?.onMoveToNewWindow?(target.tabID, point) }
+        }
         TabDragTracker.shared.ended()
         return true
     }

@@ -68,6 +68,14 @@ final class WindowSession: ObservableObject {
         scheduleNeighbours()
     }
 
+    /// Shows a tab another window handed over, instead of a new one.
+    func showFirstProfile(moving model: TabViewModel) {
+        current.showInitialTab()
+        current.receive(model)
+        current.startArchiving()
+        scheduleNeighbours()
+    }
+
     /// Shows `profileID`'s tabs. The first time, its state is created (restored in the main
     /// window). With `tab` (one of that profile's tabs, chosen in the command bar), that tab
     /// is selected if the window has it, or its URL opens as a new tab, before anything

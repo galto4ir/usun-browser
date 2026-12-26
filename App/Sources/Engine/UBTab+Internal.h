@@ -96,6 +96,7 @@ constexpr int kTabMessageIDBase = (1 << 30) + (1 << 29);
                      tag:(NSString*)tag
                   silent:(BOOL)silent;
 - (void)faviconURLsChanged:(NSArray<NSString*>*)urls;
+- (void)foundMatch:(NSInteger)active of:(NSInteger)count at:(NSRect)rect isFinal:(BOOL)isFinal;
 - (void)faviconLoaded:(NSImage*)icon forURL:(NSString*)url;
 - (void)externalURLRequested:(NSString*)url userGesture:(BOOL)userGesture requester:(NSString*)requester;
 /// The page's context menu opens: the app's items for it, kept for `chooseMenuItem:`.

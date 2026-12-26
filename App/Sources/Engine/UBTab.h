@@ -167,6 +167,9 @@ typedef NS_ENUM(NSInteger, UBConnection) {
 - (void)tab:(UBTab*)tab didCommitURL:(NSString*)url;
 /// Something happened with a login form in the page (http and https frames only).
 - (void)tab:(UBTab*)tab loginEvent:(UBLoginEvent*)event;
+/// Matches of findText: so far, and the highlighted one (from 1; 0: not known yet, or none).
+/// Called several times for one search; `isFinal` is YES for the last.
+- (void)tab:(UBTab*)tab foundMatch:(NSInteger)active of:(NSInteger)count isFinal:(BOOL)isFinal;
 /// The page asks for a permission; answer the request now or later.
 - (void)tab:(UBTab*)tab requestsPermission:(UBPermissionRequest*)request;
 /// That request needs no answer any more (its page went away).
@@ -302,6 +305,12 @@ typedef NS_ENUM(NSInteger, UBConnection) {
 /// (fully zoomed in or out, or already at the default size for UBZoomCommandResetZoom).
 - (BOOL)canZoom:(UBZoomCommand)command;
 - (void)zoom:(UBZoomCommand)command;
+
+/// Highlights `text` in the page (any case) and goes to the first match; for the same text
+/// again, to the next one or the previous one. The answers come to tab:foundMatch:….
+- (void)findText:(NSString*)text forward:(BOOL)forward;
+/// Removes the highlights.
+- (void)stopFinding;
 
 #pragma mark Screenshots
 

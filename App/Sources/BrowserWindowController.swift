@@ -146,16 +146,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             self.state.resizeSplit(split.id, to: layout)
         }
         dropOverlay.frames = { [weak self] in self?.splitContent.frames }
-        dropOverlay.canDrop = { [weak self] tabID, paneID in
-            guard let self, tabID != paneID, let tab = self.state.list.tab(id: tabID), tab.section != .favorite,
-                  self.state.list.tab(id: paneID)?.section != .favorite,
-                  tab.splitID == nil else { return false }
-            // Counted on the list, not the shown layout: with 3 panes and an empty pane
-            // waiting, the dropped tab takes the empty pane's place (selecting it cancels that).
-            return (self.state.list.split(containing: paneID)?.layout.paneCount ?? 1) < SplitLayout.maxPanes
+        // Asked of the list, not the shown layout: with 3 panes and an empty pane waiting,
+        // the dropped tab takes the empty pane's place (selecting it cancels that).
+        dropOverlay.canDrop = { [weak self] tabID, paneID, edge in
+            self?.state.canDropTab(tabID, beside: paneID, edge: edge) ?? false
         }
         dropOverlay.onDrop = { [weak self] tabID, paneID, edge in
             self?.state.dropTab(tabID, beside: paneID, edge: edge)
+        }
+        dropOverlay.canMoveToNewWindow = { [weak self] in self?.state.canMoveToNewWindow($0) ?? false }
+        dropOverlay.onMoveToNewWindow = { [weak self] tabID, point in
+            guard let self else { return }
+            (NSApp.delegate as? AppDelegate)?.moveToNewWindow(tabID, from: self.state, at: point)
         }
         TabDragTracker.shared.observe(self) { [weak self] dragging in
             guard let self else { return }
@@ -1058,6 +1060,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func usunReopenClosedTab(_ sender: Any?) { state.reopenClosedTab() }
     @objc func usunNextTab(_ sender: Any?) { state.selectNeighbor(offset: 1) }
     @objc func usunPreviousTab(_ sender: Any?) { state.selectNeighbor(offset: -1) }
+    /// ⌘F: the find bar over the focused page; on the History page, its search field.
+    @objc func usunFind(_ sender: Any?) {
+        guard let tab = state.selected else { return }
+        if tab.canFind { tab.find.open() } else { _ = splitContent.focusOverlay(tab.id) }
+    }
+    @objc func usunFindNext(_ sender: Any?) { state.selected?.find.step(forward: true) }
+    @objc func usunFindPrevious(_ sender: Any?) { state.selected?.find.step(forward: false) }
+    @objc func usunMoveTabToNewWindow(_ sender: Any?) { state.selectedID.map(state.requestNewWindow(for:)) }
     @objc func usunToggleSidebar(_ sender: Any?) { state.sidebarVisible.toggle() }
     @objc func usunSplitRight(_ sender: Any?) { state.beginSplit(.right) }
     @objc func usunSplitDown(_ sender: Any?) { state.beginSplit(.bottom) }
@@ -1348,6 +1358,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return tab.flatMap { AddressResolver.viewSourceURL(for: $0.url) } != nil
         case #selector(usunReopenClosedTab(_:)):
             return state.canReopenClosedTab
+        case #selector(usunFind(_:)):
+            return tab.map { $0.canFind || InternalPage(url: $0.url) == .history } ?? false
+        case #selector(usunFindNext(_:)), #selector(usunFindPrevious(_:)):
+            return tab.map { $0.canFind && !$0.find.query.isEmpty } ?? false
+        case #selector(usunMoveTabToNewWindow(_:)):
+            return state.selectedID.map(state.canMoveToNewWindow) ?? false
         case #selector(usunNextTab(_:)), #selector(usunPreviousTab(_:)):
             return state.list.slots.count > 1
         case #selector(usunSelectTabNumber(_:)):

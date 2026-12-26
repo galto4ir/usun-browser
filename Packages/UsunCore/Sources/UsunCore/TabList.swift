@@ -464,6 +464,17 @@ public struct TabList: Equatable, Sendable {
         splits[index].layout = layout
     }
 
+    /// Moves a pane within its split (`SplitLayout.moving`) and focuses it. False if the two
+    /// aren't in one split, or nothing would move.
+    @discardableResult
+    public mutating func movePane(_ tabID: String, beside paneID: String, edge: SplitEdge) -> Bool {
+        guard let split = split(containing: tabID),
+              let layout = split.layout.moving(tabID, beside: paneID, edge: edge) else { return false }
+        setSplitLayout(id: split.id, layout)
+        setSplitFocus(id: split.id, tabID: tabID)
+        return true
+    }
+
     public mutating func setSplitFocus(id: String, tabID: String) {
         guard let index = splits.firstIndex(where: { $0.id == id }), splits[index].layout.contains(tabID) else { return }
         splits[index].focusedTabID = tabID
