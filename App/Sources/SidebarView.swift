@@ -79,7 +79,9 @@ struct SidebarView: View, Equatable {
                             actions: FavoritesGrid.Actions(
                                 onRemove: { state.removeFromFavorites($0) },
                                 onClose: { state.closeTab($0) },
-                                onDragStart: { TabDragTracker.shared.began(.tab($0), state: state, ontoPanes: false) },
+                                onDragStart: { TabDragTracker.shared.began(.tab($0), state: state, ontoPanes: true) },
+                                canMoveToNewWindow: { state.canMoveToNewWindow($0) },
+                                onMoveToNewWindow: { state.requestNewWindow(for: $0) },
                                 dropDelegate: { id in
                                     delegate(.place(id.map { .beforeFavorite($0) } ?? .endOfFavorites))
                                 },
@@ -98,10 +100,10 @@ struct SidebarView: View, Equatable {
                         }
                         TodayDivider(showsClear: !state.list.today.isEmpty) { state.clearToday() }
                             .dropLine(marker.target == .endOfPinned, .top)
-                            .onDrop(of: [.text], delegate: delegate(.place(.endOfPinned)))
+                            .onDrop(of: [SidebarDragItem.type], delegate: delegate(.place(.endOfPinned)))
                         NewTabRow { state.requestCommandBar(.newTab) }
                             .dropLine(marker.target == .topOfToday, .bottom)
-                            .onDrop(of: [.text], delegate: delegate(.place(.topOfToday)))
+                            .onDrop(of: [SidebarDragItem.type], delegate: delegate(.place(.topOfToday)))
                         ForEach(state.list.today) { record in
                             row(record, depth: 0)
                         }
@@ -110,7 +112,7 @@ struct SidebarView: View, Equatable {
                             .frame(height: 40)
                             .contentShape(Rectangle())
                             .dropLine(marker.target == .endOfToday, .top)
-                            .onDrop(of: [.text], delegate: delegate(.place(.endOfToday)))
+                            .onDrop(of: [SidebarDragItem.type], delegate: delegate(.place(.endOfToday)))
                             .contextMenu { profileMenuItems }
                     }
                     // The selection pill glides to the new row; rows open, close and move.
@@ -165,13 +167,13 @@ struct SidebarView: View, Equatable {
                 onDragStart: { TabDragTracker.shared.began(.folder(folder.id), state: state, ontoPanes: false) }
             ))
             .dropMarker(marker.target, for: .folder(folder.id), depth: depth)
-            .onDrop(of: [.text], delegate: delegate(.row(.folder(folder.id), folder: folderKind(folder))))
+            .onDrop(of: [SidebarDragItem.type], delegate: delegate(.row(.folder(folder.id), folder: folderKind(folder))))
             .transition(rowTransition)
         case .empty(let folderID, let depth):
             // The "Empty" line of an open folder takes drops into that folder.
             EmptyFolderRow(depth: depth)
                 .contentShape(Rectangle())
-                .onDrop(of: [.text], delegate: delegate(.place(.row(.folder(folderID), .into))))
+                .onDrop(of: [SidebarDragItem.type], delegate: delegate(.place(.row(.folder(folderID), .into))))
                 .transition(rowTransition)
         }
     }
@@ -202,6 +204,12 @@ struct SidebarView: View, Equatable {
                 actions: SplitRow.Actions(
                     onSelect: { state.focusSplitPane($0) },
                     onRemoveFromSplit: { state.removeFromSplit($0) },
+                    canMovePane: { state.canDropTab($0, beside: $0, edge: $1) },
+                    onMovePane: { state.dropTab($0, beside: $0, edge: $1) },
+                    onDragStart: { TabDragTracker.shared.began(.tab($0), state: state, ontoPanes: true) },
+                    onRowDragStart: { TabDragTracker.shared.began(.tab(record.id), state: state, ontoPanes: false) },
+                    onClose: { state.closeTab($0) },
+                    onArrange: { state.arrangeSplit(split.id, $0) },
                     onSeparate: { state.separateTabs(split.id) },
                     onCloseSplit: { state.closeSplit(split.id) },
                     onMoveToFolder: { state.moveTab(record.id, toFolder: $0) }
@@ -211,13 +219,8 @@ struct SidebarView: View, Equatable {
             .padding(.leading, PinnedRow.indent(depth))
             .contentShape(Rectangle())
             .dropMarker(marker.target, for: .tab(record.id), depth: depth)
-            // A split drags as a whole (its lead's id), and only within the sidebar: it
-            // never offers the panes' drop bands, which would pull one tab out of it.
-            .onDrag {
-                TabDragTracker.shared.began(.tab(record.id), state: state, ontoPanes: false)
-                return NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString)
-            }
-            .onDrop(of: [.text], delegate: delegate(.row(.tab(record.id))))
+            .onDrop(of: [SidebarDragItem.type], delegate: delegate(
+                .row(.tab(record.id), height: SplitCard<EmptyView>.height(panes: split.layout.paneCount))))
             .transition(rowTransition)
         } else if let model = state.model(record.id) {
             TabRowView(
@@ -231,7 +234,9 @@ struct SidebarView: View, Equatable {
                     folderID: record.folderID,
                     onAddToFavorites: { state.addToFavorites(record.id) },
                     onMoveToFolder: { state.moveTab(record.id, toFolder: $0) },
-                    onNewFolder: { state.newFolder(moving: record.id) }
+                    onNewFolder: { state.newFolder(moving: record.id) },
+                    canMoveToNewWindow: state.canMoveToNewWindow(record.id),
+                    onMoveToNewWindow: { state.requestNewWindow(for: record.id) }
                 ),
                 onSelect: { state.select(record.id) },
                 onClose: { state.closeTab(record.id) },
@@ -246,7 +251,7 @@ struct SidebarView: View, Equatable {
             .padding(.leading, PinnedRow.indent(depth))
             .contentShape(Rectangle())
             .dropMarker(marker.target, for: .tab(record.id), depth: depth)
-            .onDrop(of: [.text], delegate: delegate(.row(.tab(record.id))))
+            .onDrop(of: [SidebarDragItem.type], delegate: delegate(.row(.tab(record.id))))
             .transition(rowTransition)
         }
     }
@@ -419,6 +424,8 @@ struct TabRowView: View {
         var onMoveToFolder: (String) -> Void
         /// A new folder at the top of Pinned with the tab in it.
         var onNewFolder: () -> Void
+        var canMoveToNewWindow: Bool
+        var onMoveToNewWindow: () -> Void
     }
 
     @ObservedObject var model: TabViewModel
@@ -527,6 +534,8 @@ struct TabRowView: View {
                 if !menu.folders.isEmpty { Divider() }
                 Button("New Folder", action: menu.onNewFolder)
             }
+            Button("Move to New Window", action: menu.onMoveToNewWindow)
+                .disabled(!menu.canMoveToNewWindow)
             Divider()
             Button(isPinned ? "Unpin Tab" : "Pin Tab", action: onTogglePin)
             Button("Rename…", action: onStartRename)
@@ -540,7 +549,7 @@ struct TabRowView: View {
         }
         .onDrag {
             onDragStart()
-            return NSItemProvider(object: SidebarDragItem.tab(model.id).payload as NSString)
+            return SidebarDragItem.tab(model.id).itemProvider
         }
     }
 
@@ -644,12 +653,25 @@ struct NewTabLabel: View {
     }
 }
 
-/// What a sidebar row drags, as text: a tab's id, or "folder:" and a folder's id.
+/// What a sidebar row drags: a tab's id, or "folder:" and a folder's id. Its type is Usun's
+/// own (Info.plist), not text: other apps and the desktop must not take the id as a drop.
 enum SidebarDragItem: Equatable {
     case tab(String)
     case folder(String)
 
     static let folderPrefix = "folder:"
+    static let type = UTType(exportedAs: "dev.usun.browser.sidebar-item")
+    static let pasteboardType = NSPasteboard.PasteboardType(type.identifier)
+
+    var itemProvider: NSItemProvider {
+        let provider = NSItemProvider()
+        let data = Data(payload.utf8)
+        provider.registerDataRepresentation(forTypeIdentifier: Self.type.identifier, visibility: .all) { done in
+            done(data, nil)
+            return nil
+        }
+        return provider
+    }
 
     var payload: String {
         switch self {
@@ -681,6 +703,14 @@ final class TabDragTracker {
     private weak var marked: DropMarker?
     /// Replaced in smoke tests, whose drags have no mouse.
     var isButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+    var pointer: () -> NSPoint = { NSEvent.mouseLocation }
+    /// How many keys were ever pressed. A key pressed during a drag (Esc) cancels the drag,
+    /// and AppKit keeps that key to itself.
+    var keyPresses: () -> UInt32 = { CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown) }
+    /// A tab was let go outside every browser window, at this point of the screen.
+    var onDropOutside: ((_ tabID: String, _ state: WindowState, _ point: NSPoint) -> Void)?
+    /// The sidebar the drag started in.
+    private weak var source: WindowState?
 
     /// Told the window state whose sidebar started the drag; nil: the drag ended.
     private var observers: [ObjectIdentifier: (WindowState?) -> Void] = [:]
@@ -698,18 +728,36 @@ final class TabDragTracker {
     func began(_ item: TabListItem, state: WindowState, ontoPanes: Bool) {
         finishMarking()
         self.item = item
+        source = state
+        let keysBefore = keyPresses()
         notify(ontoPanes ? state : nil)
         timer?.invalidate()
         // In every run loop mode, so it also runs while AppKit tracks the drag. The button
-        // must be up twice in a row: the drop itself arrives just after it comes up.
+        // must stay up for a moment: the drop itself arrives just after it comes up.
         var ups = 0
-        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
             ups = self.isButtonDown() ? 0 : ups + 1
-            if ups >= 2 { self.ended() }
+            // At once, while the pointer is still where the button came up.
+            if ups == 1, self.keyPresses() == keysBefore { self.dropOutside() }
+            if ups >= 3 { self.ended() }
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    /// The button came up: a tab over no browser window gets a window of its own.
+    private func dropOutside() {
+        guard case .tab(let id)? = item, let source, source.canMoveToNewWindow(id) else { return }
+        let point = pointer()
+        let isOverBrowser = NSApp.windows.contains {
+            $0.isVisible && !$0.isMiniaturized && $0.isOnActiveSpace && $0.windowController is BrowserWindowController
+                && $0.frame.contains(point)
+        }
+        guard !isOverBrowser else { return }
+        finishMarking()
+        // Not inside AppKit's drag tracking.
+        DispatchQueue.main.async { [weak self] in self?.onDropOutside?(id, source, point) }
     }
 
     func ended() {
@@ -753,7 +801,7 @@ final class DropMarker: ObservableObject {
 struct TabDropDelegate: DropDelegate {
     enum Target {
         /// A Pinned or Today row; `folder` tells a folder row's kind.
-        case row(TabListItem, folder: TabList.FolderRowKind? = nil)
+        case row(TabListItem, folder: TabList.FolderRowKind? = nil, height: CGFloat = Theme.tabRowHeight)
         case place(SidebarDropTarget)
     }
 
@@ -787,8 +835,8 @@ struct TabDropDelegate: DropDelegate {
 
     private func place(_ info: DropInfo) -> SidebarDropTarget {
         switch target {
-        case .row(let item, let folder):
-            return .row(item, TabList.dropZone(atY: info.location.y, height: Theme.tabRowHeight, folder: folder,
+        case .row(let item, let folder, let height):
+            return .row(item, TabList.dropZone(atY: info.location.y, height: height, folder: folder,
                                               draggingFolder: TabDragTracker.shared.item?.isFolder ?? false))
         case .place(let place):
             return place
@@ -798,7 +846,7 @@ struct TabDropDelegate: DropDelegate {
     /// Whether the pointer was last reported here (another place may have been entered already).
     private func isMine(_ shown: SidebarDropTarget) -> Bool {
         switch target {
-        case .row(let item, _):
+        case .row(let item, _, _):
             if case .row(item, _) = shown { return true }
             return false
         case .place(let place): return shown == place

@@ -27,6 +27,8 @@ struct FavoritesGrid: View {
         /// Unloads the favorite (its browser closes; it stays in Favorites).
         var onClose: (String) -> Void
         var onDragStart: (String) -> Void
+        var canMoveToNewWindow: (String) -> Bool
+        var onMoveToNewWindow: (String) -> Void
         /// Drops before the tile with this id, or (nil) at the end of the grid.
         var dropDelegate: (String?) -> TabDropDelegate
         /// Where the drag over the sidebar would drop, for the line or the outline.
@@ -60,6 +62,8 @@ struct FavoritesGrid: View {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(model(record.id)?.url ?? record.url, forType: .string)
                             }
+                            Button("Move to New Window") { actions.onMoveToNewWindow(record.id) }
+                                .disabled(!actions.canMoveToNewWindow(record.id))
                             KeepAwakeToggle(tabID: record.id)
                             Divider()
                             Button("Unload Tab") { actions.onClose(record.id) }
@@ -69,14 +73,14 @@ struct FavoritesGrid: View {
                         // Dragged out of the grid onto Pinned or Today, it leaves Favorites.
                         .onDrag {
                             actions.onDragStart(record.id)
-                            return NSItemProvider(object: SidebarDragItem.tab(record.id).payload as NSString)
+                            return SidebarDragItem.tab(record.id).itemProvider
                         }
                         .overlay(alignment: .leading) {
                             if actions.dropTarget == .beforeFavorite(record.id) {
                                 Capsule().fill(Theme.astralBlue).frame(width: 2).offset(x: -4).allowsHitTesting(false)
                             }
                         }
-                        .onDrop(of: [.text], delegate: actions.dropDelegate(record.id))
+                        .onDrop(of: [SidebarDragItem.type], delegate: actions.dropDelegate(record.id))
                 } else {
                     tile
                 }
@@ -102,7 +106,7 @@ private struct GridDrop: ViewModifier {
 
     func body(content: Content) -> some View {
         if let delegate {
-            content.onDrop(of: [.text], delegate: delegate)
+            content.onDrop(of: [SidebarDragItem.type], delegate: delegate)
         } else {
             content
         }

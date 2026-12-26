@@ -154,6 +154,13 @@ public struct SmokeConfig: Sendable, Equatable {
         /// one new tab; changes go both ways, are saved also while the main window is closed,
         /// and never close a page open in another window.
         case newWindow = "new-window"
+        /// A tab dropped outside the windows moves to a new one with its live page (move.html
+        /// doesn't load again); a cancelled drag moves nothing; pinned tabs stay in both
+        /// windows; quitting puts Today tabs back. A tab dropped on each edge of a page splits it.
+        case tabToWindow = "tab-to-window"
+        /// Find in Page: ⌘F, typing, next and previous (it wraps), no results, Esc; the bar
+        /// belongs to its tab and closes on another page.
+        case find
         /// Incognito windows, from `url` on a local web server: incognito.html doesn't see the
         /// Profile's cookie, and what it stores is seen by a second incognito window, never by
         /// the Profile, and by no window once both have closed. No password is offered to be

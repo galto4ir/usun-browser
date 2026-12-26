@@ -4,6 +4,25 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+**New**
+- Find in Page (⌘F): a bar at the page's top right with the number of matches. Return or ⌘G goes
+  to the next one, ⇧⌘G to the previous one, Esc closes it. Each tab keeps its own search.
+- Drag a tab out of the window, or drop the current tab on its own page, to give it a window of its own, as in Arc. The page moves as it
+  is, without loading again. Also "Move to New Window" in the tab's menu and the Tab menu.
+  Favorites and pinned tabs stay in both windows.
+- Move a pane of a split: drag its half of the split's row onto the left, right, top or bottom
+  edge of a page, or right-click it › Move Pane.
+- A split in the sidebar is a card, as in Usun Terminal. Point at it for Side by Side, Stacked,
+  Grid (3 or 4 panes), Separate Tabs and Close Split; each pane has its own ×.
+- Quitting puts Today tabs you moved out back in the main window.
+
+**Fixed**
+- Dragging a sidebar tab onto the left, right, top or bottom edge of a page makes a split
+  again: macOS refused every such drop.
+
+**Development**
+- `make smoke`: `tab-to-window` and `find` scenarios; played drags now allow only what real ones do.
+
 ## [0.5.0] - 2026-12-24
 
 Incognito windows.

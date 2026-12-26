@@ -36,6 +36,66 @@ final class TabListSplitTests: XCTestCase {
         XCTAssertEqual(list.today.map(\.position), Array(list.today.indices), file: file, line: line)
     }
 
+    func testMovingAPaneWithinItsSplit() {
+        // Stacked, as Facebook over Google: every edge of the other pane, and its own.
+        for beside in ["a", "c"] {
+            for (edge, axis, order) in [(SplitEdge.left, SplitAxis.row, ["c", "a"]), (.right, .row, ["a", "c"]),
+                                        (.top, .column, ["c", "a"])] {
+                var list = sample()
+                XCTAssertTrue(list.insert("c", beside: "a", edge: .bottom))
+                XCTAssertTrue(list.movePane("c", beside: beside, edge: edge))
+                let split = list.split(containing: "c")
+                XCTAssertEqual(split?.layout, .split(axis, order.map { .pane($0) }, [0.5, 0.5]))
+                XCTAssertEqual(split?.focusedTabID, "c")
+                assertConsistent(list)
+                // Loaded again from what is saved, it is the same.
+                let loaded = TabList(list.all, folders: list.folders, splits: list.splits)
+                XCTAssertEqual(loaded.split(containing: "c")?.layout, split?.layout)
+            }
+            var list = sample()
+            list.insert("c", beside: "a", edge: .bottom)
+            let before = list
+            XCTAssertFalse(list.movePane("c", beside: beside, edge: .bottom), "already there")
+            XCTAssertFalse(list.movePane("c", beside: "b", edge: .left), "not in the split")
+            XCTAssertFalse(list.movePane("b", beside: "b", edge: .left), "in no split")
+            XCTAssertEqual(list, before)
+        }
+    }
+
+    func testArrangements() {
+        let four = SplitLayout.row(["a", "b", "c", "d"])!
+        XCTAssertEqual(four.arrangement, .sideBySide)
+        for arrangement in SplitLayout.Arrangement.allCases {
+            let layout = four.arranged(arrangement)
+            XCTAssertEqual(layout?.arrangement, arrangement)
+            XCTAssertEqual(layout?.tabIDs, four.tabIDs)
+            XCTAssertNotNil(layout.flatMap { SplitLayout(json: $0.json) }, "it can be saved")
+        }
+        XCTAssertEqual(four.arranged(.grid), .split(.column, [
+            .split(.row, [.pane("a"), .pane("b")], [0.5, 0.5]), .split(.row, [.pane("c"), .pane("d")], [0.5, 0.5]),
+        ], [0.5, 0.5]))
+        XCTAssertEqual(SplitLayout.row(["a", "b", "c"])!.arranged(.grid), .split(.column, [
+            .split(.row, [.pane("a"), .pane("b")], [0.5, 0.5]), .pane("c"),
+        ], [0.5, 0.5]))
+        XCTAssertNil(SplitLayout.row(["a", "b"])!.arranged(.grid))
+        XCTAssertNil(SplitLayout.pane("a").arranged(.stacked))
+        XCTAssertNil(SplitLayout.split(.row, [.pane("a"), four.arranged(.stacked)!], [0.5, 0.5]).arrangement)
+    }
+
+    func testMovingAPaneAmongSeveral() {
+        var list = sample()
+        list.insert("b", beside: "a", edge: .right)
+        list.insert("c", beside: "b", edge: .bottom)  // a | (b / c)
+        XCTAssertTrue(list.movePane("c", beside: "c", edge: .top))
+        guard case .split(.column, let rows, _)? = list.split(containing: "a")?.layout else { return XCTFail("not stacked") }
+        XCTAssertEqual(rows.map(\.tabIDs), [["c"], ["a", "b"]])
+        XCTAssertTrue(list.movePane("c", beside: "a", edge: .left))
+        guard case .split(.row, let columns, let shares)? = list.split(containing: "a")?.layout else { return XCTFail("not a row") }
+        XCTAssertEqual(columns, [.pane("c"), .pane("a"), .pane("b")])
+        XCTAssertEqual(shares.reduce(0, +), 1, accuracy: 0.0001)
+        assertConsistent(list)
+    }
+
     func testSplittingTwoTabsMakesOneRow() {
         var list = sample()
         XCTAssertTrue(list.insert("c", beside: "a", edge: .right))

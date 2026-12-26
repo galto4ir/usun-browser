@@ -10,6 +10,7 @@
 
 #import <ImageIO/ImageIO.h>
 
+#include <cmath>
 #include <signal.h>
 #include "UBBlocker.h"
 #include "include/cef_devtools_message_observer.h"
@@ -273,6 +274,7 @@ constexpr char kClosePictureInPictureScript[] =
   BOOL _autoEnterPending;         // asked, the page hasn't entered yet
   BOOL _autoEnterCancelled;       // and since then the user came back: leave once it enters
   CefRefPtr<CefUnresponsiveProcessCallback> _unresponsive;  // while not responding
+  NSString* _findText;  // what Find in Page searches
   /// Our open protocol calls, by id, and the observer that hears their replies meanwhile.
   NSMutableDictionary<NSNumber*, void (^)(NSData* _Nullable)>* _protocolCalls;
   CefRefPtr<CefRegistration> _protocolRegistration;
@@ -406,6 +408,104 @@ static NSString* EngineURL(NSString* url) {
 - (void)zoom:(UBZoomCommand)command {
   if (_browser) {
     _browser->GetHost()->Zoom(ToCefZoomCommand(command));
+  }
+}
+
+- (void)findText:(NSString*)text forward:(BOOL)forward {
+  if (_browser && !_closing && text.length > 0) {
+    _findText = [text copy];
+    _browser->GetHost()->Find(CefString(text.UTF8String), forward, /*matchCase=*/false,
+                              /*findNext=*/true);  // false would only count, selecting no match
+  }
+}
+
+- (void)stopFinding {
+  if (_browser && !_closing) {
+    _findText = nil;
+    _browser->GetHost()->StopFinding(true);
+  }
+}
+
+/// CEF 158 asks Chromium to find without scrolling to the match (chromiumembedded/cef#4372,
+/// fixed in later versions), so the page is scrolled here. `rect`: where the match is now,
+/// seen from the page's top left corner. Its text is looked up there, so that a box that
+/// scrolls inside the page scrolls too; otherwise only the page does.
+- (void)scrollToMatch:(NSRect)rect {
+  if (!_browser || _closing || !_findText || NSIsEmptyRect(rect)) {
+    return;
+  }
+  NSData* text = [NSJSONSerialization dataWithJSONObject:@[ _findText ] options:0 error:nil];
+  NSString* script = [NSString stringWithFormat:
+      @"((text, x, y, w, h) => {"
+       "  const scale = %f;"
+       "  x /= scale; y /= scale; w /= scale; h /= scale;"
+       "  const wanted = text.toLowerCase();"
+       "  const near = (r, dx, dy) => Math.abs(r.left + dx - x) < 3 && Math.abs(r.top + dy - y) < 3;"
+       "  const look = (root, dx, dy) => {"
+       "    const doc = root.ownerDocument || root;"
+       "    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);"
+       "    for (let node; (node = walker.nextNode());) {"
+       "      if (node.nodeType === 1) {"
+       "        let inner = node.shadowRoot, ix = dx, iy = dy;"
+       "        if (node.localName === 'iframe') {"
+       "          try { inner = node.contentDocument; } catch { inner = null; }"
+       "          const r = node.getBoundingClientRect();"
+       "          ix += r.left + node.clientLeft; iy += r.top + node.clientTop;"
+       "        }"
+       "        const found = inner && look(inner, ix, iy);"
+       "        if (found) return found;"
+       "        continue;"
+       "      }"
+       "      const lower = node.data.toLowerCase();"
+       "      if (lower.length !== node.data.length) continue;"
+       "      for (let at = lower.indexOf(wanted); at >= 0; at = lower.indexOf(wanted, at + 1)) {"
+       "        const range = doc.createRange();"
+       "        range.setStart(node, at); range.setEnd(node, at + wanted.length);"
+       "        if (near(range.getBoundingClientRect(), dx, dy)) return range;"
+       "      }"
+       "    }"
+       "    return null;"
+       "  };"
+       "  const shift = (from, to, low, high) => from >= low && to <= high ? 0 : (from + to - low - high) / 2;"
+       "  const range = look(document, 0, 0);"
+       "  if (!range) {"
+       "    scrollBy({left: shift(x, x + w, 0, innerWidth), top: shift(y, y + h, 0, innerHeight), behavior: 'instant'});"
+       "    return;"
+       "  }"
+       "  const start = range.startContainer;"
+       "  for (let el = start.parentNode; el; el = el.parentNode || el.host) {"
+       "    if (el.nodeType !== 1 || el === el.ownerDocument.scrollingElement) continue;"
+       "    if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) continue;"
+       "    const style = getComputedStyle(el);"
+       "    if (style.overflowY === 'visible' && style.overflowX === 'visible') continue;"
+       "    const r = range.getBoundingClientRect(), box = el.getBoundingClientRect();"
+       "    const left = box.left + el.clientLeft, top = box.top + el.clientTop;"
+       "    el.scrollBy({left: shift(r.left, r.right, left, left + el.clientWidth),"
+       "                 top: shift(r.top, r.bottom, top, top + el.clientHeight), behavior: 'instant'});"
+       "  }"
+       "  let r = range.getBoundingClientRect(), dx = 0, dy = 0;"
+       "  for (let view = start.ownerDocument.defaultView; view; view = view.frameElement && view.parent) {"
+       "    view.scrollBy({left: shift(r.left + dx, r.right + dx, 0, view.innerWidth),"
+       "                   top: shift(r.top + dy, r.bottom + dy, 0, view.innerHeight), behavior: 'instant'});"
+       "    r = range.getBoundingClientRect();"
+       "    const frame = view.frameElement;"
+       "    if (!frame) break;"
+       "    const f = frame.getBoundingClientRect();"
+       "    dx += f.left + frame.clientLeft; dy += f.top + frame.clientTop;"
+       "  }"
+       "})(...%@, %f, %f, %f, %f)",
+      std::pow(1.2, _browser->GetHost()->GetZoomLevel()),
+      [[NSString alloc] initWithData:text encoding:NSUTF8StringEncoding],
+      rect.origin.x, rect.origin.y, rect.size.width, rect.size.height];
+  [self call:@"Runtime.evaluate" params:@{@"expression" : script} reply:^(NSData*) {}];
+}
+
+- (void)foundMatch:(NSInteger)active of:(NSInteger)count at:(NSRect)rect isFinal:(BOOL)isFinal {
+  if (isFinal && active > 0) {
+    [self scrollToMatch:rect];
+  }
+  if ([self.delegate respondsToSelector:@selector(tab:foundMatch:of:isFinal:)]) {
+    [self.delegate tab:self foundMatch:active of:count isFinal:isFinal];
   }
 }
 

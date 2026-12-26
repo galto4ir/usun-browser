@@ -211,6 +211,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @discardableResult
     private func openMainWindow(startURL: URL? = nil) -> BrowserWindowController? {
         guard let profiles = profileManager else { return nil }
+        TabDragTracker.shared.onDropOutside = { [weak self] id, state, point in
+            self?.moveToNewWindow(id, from: state, at: point)
+        }
         let id = profiles.lastUsedProfileID
         guard let session = WindowSession(
             profiles: profiles, isSaved: true, profileID: id,
@@ -237,8 +240,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @discardableResult
-    private func show(_ session: WindowSession) -> BrowserWindowController {
+    private func show(_ session: WindowSession, frame: NSRect? = nil) -> BrowserWindowController {
         let controller = BrowserWindowController(session: session)
+        if let frame { controller.window?.setFrame(frame, display: false) }
         controller.onClose = { [weak self, weak controller] in
             self?.windowControllers.removeAll { $0 === controller }
             self?.endIncognitoIfUnused()
@@ -413,6 +417,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
               let session = WindowSession(profiles: profiles, isSaved: false, profileID: profileID) else { return }
         show(session)
         session.showFirstProfile(startURL: url)
+    }
+
+    /// Gives tab `id` of `state` a window of its own, on the same Profile (or incognito
+    /// session). Its page moves as it is, without loading again. `point`: where it was
+    /// dropped on the screen; nil: beside its old window.
+    @discardableResult
+    func moveToNewWindow(_ id: String, from state: WindowState, at point: NSPoint? = nil) -> BrowserWindowController? {
+        let profileID = state.profileRecord.id
+        guard !UBEngine.isQuitting, state.canMoveToNewWindow(id),
+              let profiles = ProfileRecord.isIncognito(profileID) ? incognitoProfiles : profileManager,
+              let session = WindowSession(profiles: profiles, isSaved: false, profileID: profileID),
+              let model = state.handOver(id) else { return nil }
+        let old = windowControllers.first { $0.session.states[profileID] === state }?.window
+        let controller = show(session, frame: old.flatMap { Self.frame(besides: $0, at: point) })
+        session.showFirstProfile(moving: model)
+        session.current.onPageFocusRequest?()
+        return controller
+    }
+
+    /// A new window's frame: the old one's size, its sidebar under `point`, on that screen.
+    private static func frame(besides old: NSWindow, at point: NSPoint?) -> NSRect? {
+        let isFullScreen = old.styleMask.contains(.fullScreen)
+        guard !isFullScreen || point != nil else { return nil }
+        let corner = point.map { NSPoint(x: $0.x - 100, y: $0.y + 60) }
+            ?? NSPoint(x: old.frame.minX + 24, y: old.frame.maxY - 24)
+        let screen = point.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? old.screen
+        guard let area = screen?.visibleFrame else { return nil }
+        let size = NSSize(width: min(old.frame.width, area.width), height: min(old.frame.height, area.height))
+        return NSRect(x: min(max(corner.x, area.minX), area.maxX - size.width),
+                      y: min(max(corner.y - size.height, area.minY), area.maxY - size.height),
+                      width: size.width, height: size.height)
+    }
+
+    /// Before quitting: Today tabs moved out of the main window go back to it, to be saved.
+    func returnMovedTabs() {
+        guard let profiles = profileManager else { return }
+        for controller in windowControllers where !controller.session.isSaved && !controller.session.isIncognito {
+            for (profileID, state) in controller.session.states where !state.isShuttingDown {
+                profiles.sidebars.returnToMain(state.tabsForMainWindow, profileID: profileID)
+            }
+        }
     }
 
     /// Usun Browser › Settings… (⌘,).
@@ -710,6 +755,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
         }
         UBDownloads.shared.cancelAll()
+        returnMovedTabs()
         for controller in windowControllers {
             controller.profileMenu.commitOpenThemeEditor()
             controller.session.shutDown()

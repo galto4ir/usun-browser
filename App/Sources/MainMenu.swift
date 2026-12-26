@@ -42,6 +42,10 @@ enum MainMenu {
         edit.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
         edit.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
         edit.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+        edit.addItem(.separator())
+        edit.addItem(item("Find in Page…", #selector(BrowserWindowController.usunFind(_:)), "f"))
+        edit.addItem(item("Find Next", #selector(BrowserWindowController.usunFindNext(_:)), "g"))
+        edit.addItem(item("Find Previous", #selector(BrowserWindowController.usunFindPrevious(_:)), "g", [.command, .shift]))
 
         let view = submenu(in: main, title: "View")
         view.addItem(item("Hide Sidebar", #selector(BrowserWindowController.usunToggleSidebar(_:)), "s"))
@@ -100,6 +104,8 @@ enum MainMenu {
         tab.addItem(item("Select Previous Tab", #selector(BrowserWindowController.usunPreviousTab(_:)), "{"))
         tab.addItem(hidden(item("Select Next Tab", #selector(BrowserWindowController.usunNextTab(_:)), "\t", [.control])))
         tab.addItem(hidden(item("Select Previous Tab", #selector(BrowserWindowController.usunPreviousTab(_:)), "\t", [.control, .shift])))
+        tab.addItem(.separator())
+        tab.addItem(item("Move Tab to New Window", #selector(BrowserWindowController.usunMoveTabToNewWindow(_:)), ""))
         for number in 1...9 {
             let select = item("Select Tab \(number)", #selector(BrowserWindowController.usunSelectTabNumber(_:)), "\(number)")
             select.tag = number

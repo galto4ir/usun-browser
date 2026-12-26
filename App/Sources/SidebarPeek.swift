@@ -81,18 +81,13 @@ struct SidebarPeek: View {
         if let entry = snapshot.splitRows[record.id] {
             let split = entry.split
             let isSelected = snapshot.selectedID.map(split.layout.contains) ?? false
-            HStack(spacing: 2) {
-                ForEach(entry.tabs) { tab in
-                    SplitCellLabel(
-                        icon: snapshot.favicons[tab.id], title: tab.displayTitle,
-                        isFocused: split.focusedTabID == tab.id, showsFocus: isSelected
-                    )
-                }
+            SplitCard(layout: split.layout, isSelected: isSelected) { index in
+                let tab = entry.tabs[index]
+                SplitCellLabel(
+                    icon: snapshot.favicons[tab.id], title: tab.displayTitle,
+                    isFocused: split.focusedTabID == tab.id, showsFocus: isSelected
+                )
             }
-            .font(Theme.rowFont)
-            .padding(3)
-            .frame(height: Theme.tabRowHeight)
-            .background { SplitRowBackground(isSelected: isSelected, hovering: false, selectionPill: nil) }
         } else {
             tabRow(record)
         }

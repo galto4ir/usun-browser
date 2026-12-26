@@ -93,6 +93,7 @@ with `security find-identity -v -p codesigning`.
 | | Reorder, pin, favorite | Drag a tab (onto a folder, the line above Today, or the favorites grid) |
 | **Sidebar** | Profile menu (icon, rename, theme, new folder) | Right-click the Profile label |
 | **Page** | Edit address (command bar) | <kbd>⌘</kbd><kbd>L</kbd> · click the address |
+| | Find in page · next / previous | <kbd>⌘</kbd><kbd>F</kbd> · <kbd>⌘</kbd><kbd>G</kbd> / <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> |
 | | Bookmark page | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd> |
 | | Back / Forward | <kbd>⌘</kbd><kbd>[</kbd> / <kbd>⌘</kbd><kbd>]</kbd> |
 | | Reload | <kbd>⌘</kbd><kbd>R</kbd> |
@@ -104,11 +105,14 @@ with `security find-identity -v -p codesigning`.
 | **History** | Show full history (`chrome://history`) | <kbd>⌘</kbd><kbd>Y</kbd> · History › Show Full History |
 | **Split view** | Split right / down | <kbd>⌘</kbd><kbd>D</kbd> / <kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> · drag a sidebar tab onto a pane's edge |
 | | Focus previous / next pane | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>←</kbd> / <kbd>→</kbd> · click a pane |
+| | Move a pane | Drag its half of the sidebar row onto a page's edge · right-click it › Move Pane |
 | | Resize · equalize | Drag a divider · double-click it |
+| | Arrange · separate · close | Point at the split in the sidebar: its buttons |
 | | Separate tabs | View › Separate Tabs · right-click the split |
 | **Command bar** | Choose · open · close | <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>Return</kbd> · <kbd>Esc</kbd> |
 | **Import** | Import from another browser | File › Import from Another Browser… |
-| **Windows** | Settings | <kbd>⌘</kbd><kbd>,</kbd> |
+| **Windows** | Move a tab to a new window | Drag it out of the window, or the current tab onto its page · right-click › Move to New Window |
+| | Settings | <kbd>⌘</kbd><kbd>,</kbd> |
 | | New window | <kbd>⌘</kbd><kbd>N</kbd> |
 | | New incognito window | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>N</kbd> |
 | | Close window | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>W</kbd> |

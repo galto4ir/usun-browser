@@ -56,6 +56,38 @@ public indirect enum SplitLayout: Equatable, Sendable {
         return ids.filter { seen.insert($0).inserted }
     }
 
+    // MARK: Arrangements
+
+    /// The simple layouts the split's header offers.
+    public enum Arrangement: CaseIterable, Sendable {
+        case sideBySide, stacked, grid
+    }
+
+    /// The same panes, in reading order, with equal shares. A grid has two columns and an
+    /// odd last pane as wide as both; it needs 3 panes or more (nil).
+    public func arranged(_ arrangement: Arrangement) -> SplitLayout? {
+        let ids = tabIDs
+        guard ids.count > 1 else { return nil }
+        func line(_ axis: SplitAxis, _ children: [SplitLayout]) -> SplitLayout {
+            .split(axis, children, Array(repeating: 1 / Double(children.count), count: children.count))
+        }
+        switch arrangement {
+        case .sideBySide: return line(.row, ids.map { .pane($0) })
+        case .stacked: return line(.column, ids.map { .pane($0) })
+        case .grid:
+            guard ids.count > 2 else { return nil }
+            return line(.column, stride(from: 0, to: ids.count, by: 2).map { start in
+                let pair = ids[start..<min(start + 2, ids.count)].map { SplitLayout.pane($0) }
+                return pair.count == 1 ? pair[0] : line(.row, pair)
+            })
+        }
+    }
+
+    /// The arrangement its panes are in, whatever their shares; nil: another one.
+    public var arrangement: Arrangement? {
+        Arrangement.allCases.first { arranged($0)?.hasSamePlaces(as: self) == true }
+    }
+
     // MARK: Changing
 
     /// The layout with `tabID` beside pane `paneID` on `edge`. In a parent of the same
@@ -122,6 +154,38 @@ public indirect enum SplitLayout: Equatable, Sendable {
             }
         }
         return .split(axis, children, clamped(shares))
+    }
+
+    /// The layout with its pane `tabID` moved beside pane `paneID` on `edge`; beside itself
+    /// means that edge of the whole split. Nil if it isn't there or nothing would move.
+    public func moving(_ tabID: String, beside paneID: String, edge: SplitEdge) -> SplitLayout? {
+        guard contains(tabID), contains(paneID), let rest = removing(tabID) else { return nil }
+        let moved = tabID == paneID ? rest.addingAtEdge(tabID, edge) : rest.inserting(tabID, beside: paneID, edge: edge)
+        guard let moved, !moved.hasSamePlaces(as: self) else { return nil }
+        return moved
+    }
+
+    private func addingAtEdge(_ tabID: String, _ edge: SplitEdge) -> SplitLayout {
+        let isRow = if case .split(edge.axis, _, _) = self { true } else { false }
+        // In a split of the same axis the pane gets an equal share; else half.
+        let share = isRow ? 1 / Double(childCount + 1) : 0.5
+        let items: [(SplitLayout, Double)] = [(.pane(tabID), share), (self, 1 - share)]
+        return Self.flattened(edge.axis, edge.isBefore ? items : items.reversed())
+    }
+
+    private var childCount: Int {
+        if case .split(_, let children, _) = self { return children.count }
+        return 1
+    }
+
+    /// The same panes in the same places, whatever their shares.
+    private func hasSamePlaces(as other: SplitLayout) -> Bool {
+        switch (self, other) {
+        case (.pane(let a), .pane(let b)): return a == b
+        case (.split(let axis, let a, _), .split(let otherAxis, let b, _)):
+            return axis == otherAxis && a.count == b.count && zip(a, b).allSatisfy { $0.hasSamePlaces(as: $1) }
+        default: return false
+        }
     }
 
     /// The child at `path` (indices from the root; [] is the root itself), or nil.

@@ -20,6 +20,7 @@ class UBTabClient : public CefClient,
                     public CefLoadHandler,
                     public CefDisplayHandler,
                     public CefRequestHandler,
+                    public CefFindHandler,
                     public CefFocusHandler,
                     public CefPermissionHandler {
  public:
@@ -32,6 +33,7 @@ class UBTabClient : public CefClient,
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  CefRefPtr<CefFindHandler> GetFindHandler() override { return this; }
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return this; }
   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override;
@@ -84,6 +86,14 @@ class UBTabClient : public CefClient,
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   bool DoClose(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
+
+  // CefFindHandler
+  void OnFindResult(CefRefPtr<CefBrowser> browser,
+                    int identifier,
+                    int count,
+                    const CefRect& selectionRect,
+                    int activeMatchOrdinal,
+                    bool finalUpdate) override;
 
   // CefFocusHandler
   bool OnSetFocus(CefRefPtr<CefBrowser> browser, FocusSource source) override;

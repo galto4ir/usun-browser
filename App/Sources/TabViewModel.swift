@@ -33,6 +33,10 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         willSet { if (newValue == nil) != (tab == nil) { objectWillChange.send() } }
     }
 
+    /// A Today tab of the main window that was moved to another window: quitting puts it back
+    /// (other windows' Today tabs aren't saved).
+    var returnsToMainWindow = false
+
     /// The record changed (URL, title, name or last use): the window saves.
     var onChange: (() -> Void)?
     /// The browser closed; the tab can no longer show anything.
@@ -64,6 +68,11 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     private var liveFavicon: NSImage?
     private var cachedFavicon: NSImage?
     private var cachedHost: String?
+
+    /// Find in Page (⌘F).
+    private(set) lazy var find = FindSession { [weak self] in self?.tab }
+    /// The find bar closed: the window hands the keyboard to the page.
+    var onWantsPageFocus: (() -> Void)?
 
     init(record: TabRecord, favicons: FaviconCache? = nil) {
         id = record.id
@@ -110,6 +119,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
     /// tab shows its saved icon and loads its URL again on the next `load`. For favorites.
     func unload() {
         guard let tab else { return }
+        find.close()
         PasswordController.shared.tabEnded(self)
         PermissionController.shared.pageLeft(self)
         tab.delegate = nil
@@ -224,6 +234,7 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
         let shown = liveFavicon ?? cachedFavicon
         if favicon !== shown { favicon = shown }
         if isCrashed != tab.isCrashed { isCrashed = tab.isCrashed }
+        if isCrashed { find.close() }
         if isUnresponsive != tab.isUnresponsive { isUnresponsive = tab.isUnresponsive }
         let connection = tab.connection
         if self.connection != connection { self.connection = connection }
@@ -240,6 +251,8 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
 
     func tab(_ tab: UBTab, didCommitURL url: String) {
         guard !url.isEmpty, url != visitedURL else { return }
+        // Another page (not a place in this one, nor a change the page made itself).
+        if tab.isLoading, url.prefix(while: { $0 != "#" }) != visitedURL.prefix(while: { $0 != "#" }) { find.close() }
         visitedURL = url
         PasswordController.shared.hidePicker(of: self)
         PermissionController.shared.pageLeft(self, for: url)
@@ -248,6 +261,16 @@ final class TabViewModel: NSObject, ObservableObject, Identifiable, UBTabDelegat
 
     func tab(_ tab: UBTab, loginEvent event: UBLoginEvent) {
         PasswordController.shared.handle(event, in: self)
+    }
+
+    func tab(_ tab: UBTab, foundMatch active: Int, of count: Int, isFinal: Bool) {
+        find.result(active: active, count: count, isFinal: isFinal)
+    }
+
+    /// Whether ⌘F can search the tab: a loaded web page.
+    var canFind: Bool {
+        guard let tab, !tab.isClosed, !isCrashed else { return false }
+        return !url.isEmpty && url != "about:blank" && InternalPage(url: url) == nil
     }
 
     func tab(_ tab: UBTab, requestsPermission request: UBPermissionRequest) {

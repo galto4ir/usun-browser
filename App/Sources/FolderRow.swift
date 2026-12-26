@@ -126,7 +126,7 @@ struct FolderRow: View {
         }
         .onDrag {
             actions?.onDragStart()
-            return NSItemProvider(object: SidebarDragItem.folder(folder.id).payload as NSString)
+            return SidebarDragItem.folder(folder.id).itemProvider
         }
         .help(folder.isOpen ? "Close Folder" : "Open Folder")
         .accessibilityElement(children: .combine)

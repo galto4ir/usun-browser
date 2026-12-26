@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Usun Find</title>
+<p>A needle here.</p>
+<p>And a NEEDLE there.</p>
+<div id="box" style="height: 100px; overflow: auto"><div style="height: 2000px"></div><p>A thimble in a box that scrolls.</p></div>
+<div style="height: 4000px"></div>
+<p>The last needle is far below.</p>
+<!-- A timer, not the scroll event: that one waits for a frame, which a covered window never draws. -->
+<script>
+setInterval(() => {
+  document.title = scrollY > 1000 ? "Usun Find Below" : box.scrollTop > 1000 ? "Usun Find Inside" : "Usun Find";
+}, 50);
+</script>

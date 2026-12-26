@@ -196,13 +196,15 @@ final class SmokeRunner {
                     finish(ok: true)
                 }
             }
-        case .newWindow, .incognito, .searchField, .pageMenu, .externalLink, .downloadList:
+        case .newWindow, .tabToWindow, .find, .incognito, .searchField, .pageMenu, .externalLink, .downloadList:
             guard dockStep == 0, title == config.expectedTitle, !selected.isLoading, let window else { return }
             dockStep = 1
             Task { @MainActor [self] in
                 let check = WindowsCheck(session: session, window: window)
                 let problem = switch config.scenario {
                 case .newWindow: await check.newWindow(second: secondPageURL)
+                case .find: await FindCheck(session: session, window: window).run(second: secondPageURL)
+                case .tabToWindow: await TabToWindowCheck(session: session, window: window).run(page: config.url)
                 case .incognito: await check.incognito(url: config.url)
                 case .downloadList: await check.downloadList()
                 case .externalLink: await check.externalLink()
