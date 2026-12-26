@@ -4,11 +4,15 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 
 ## Unreleased
 
+## [0.6.0] - 2026-12-27
+
+Find in page, and tabs that move to their own window.
+
 **New**
 - Find in Page (⌘F): a bar at the page's top right with the number of matches. Return or ⌘G goes
   to the next one, ⇧⌘G to the previous one, Esc closes it. Each tab keeps its own search.
-- Drag a tab out of the window, or drop the current tab on its own page, to give it a window of its own, as in Arc. The page moves as it
-  is, without loading again. Also "Move to New Window" in the tab's menu and the Tab menu.
+- Drag a tab out of the window, or drop the current tab on its own page, to give it a window
+  of its own, as in Arc. The page moves as it is, without loading again. Also "Move to New Window" in the tab's menu and the Tab menu.
   Favorites and pinned tabs stay in both windows.
 - Move a pane of a split: drag its half of the split's row onto the left, right, top or bottom
   edge of a page, or right-click it › Move Pane.
@@ -20,7 +24,15 @@ All notable changes to Usun Browser. Newest first. Each plan lands on `main` as 
 - Dragging a sidebar tab onto the left, right, top or bottom edge of a page makes a split
   again: macOS refused every such drop.
 
-**Development**
+**Known limits**
+- Find in Page may not scroll fully to a match inside a frame from another website.
+- A whole split or a folder can't be dragged out to a new window yet.
+- The app is not notarized yet: the first launch needs System Settings › Privacy & Security
+  › Open Anyway.
+- Apple silicon only.
+
+## Development notes for 0.6.0
+
 - `make smoke`: `tab-to-window` and `find` scenarios; played drags now allow only what real ones do.
 
 ## [0.5.0] - 2026-12-24
